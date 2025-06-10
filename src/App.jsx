@@ -1,59 +1,109 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import ChatHeader from './components/ChatHeader';
 import ChatMessage from './components/ChatMessage';
 import ChatInput from './components/ChatInput';
 import { buildDemoReply } from './constants/demoReplies';
 
+const sleepWithAbort = (ms, signal) =>
+  new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+
 export default function App() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
-  const stopFlagRef = useRef(false);
+
+  const abortRef = useRef(null);
   const messagesEndRef = useRef(null);
+
+  const cancelStream = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setIsStreaming(false);
+  }, []);
+
+  // 组件卸载时主动清理流式定时器，防止卸载后仍触发 setState
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const handleNewChat = () => {
-    stopFlagRef.current = true;
-    setIsStreaming(false);
+  const handleNewChat = useCallback(() => {
+    cancelStream();
     setMessages([]);
     setInput('');
-  };
+  }, [cancelStream]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (isStreaming) {
-      stopFlagRef.current = true;
-      setIsStreaming(false);
-      return;
-    }
+  // Alt+N 快捷新建对话
+  useEffect(() => {
+    const onGlobalKeyDown = (e) => {
+      if (e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        handleNewChat();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [handleNewChat]);
 
-    const userMsg = { id: `u-${Date.now()}`, text: input, isUser: true };
-    const aiId = `a-${Date.now() + 1}`;
-    const aiMsg = { id: aiId, text: '', isUser: false };
-    const nextHistory = [...messages, userMsg];
+  const handleSubmit = useCallback(
+    async (e) => {
+      e.preventDefault();
+      if (isStreaming) {
+        cancelStream();
+        return;
+      }
+      const trimmed = input.trim();
+      if (!trimmed) return;
 
-    setMessages([...nextHistory, aiMsg]);
-    setInput('');
-    setIsStreaming(true);
-    stopFlagRef.current = false;
+      const controller = new AbortController();
+      abortRef.current = controller;
+  
+      const userMsg = { id: `u-${Date.now()}`, text: trimmed, isUser: true };
+      const aiId = `a-${Date.now() + 1}`;
+      const aiMsg = { id: aiId, text: '', isUser: false };
+      const nextHistory = [...messages, userMsg];
 
-    const reply = buildDemoReply(
-      nextHistory.map((m) => ({ role: m.isUser ? 'user' : 'assistant', content: m.text }))
-    );
+      setMessages([...nextHistory, aiMsg]);
+      setInput('');
+      setIsStreaming(true);
 
-    for (const ch of reply) {
-      if (stopFlagRef.current) break;
-      await new Promise((r) => setTimeout(r, 24));
-      if (stopFlagRef.current) break;
-      setMessages((prev) =>
-        prev.map((m) => (m.id === aiId ? { ...m, text: m.text + ch } : m))
+      const reply = buildDemoReply(
+        nextHistory.map((m) => ({ role: m.isUser ? 'user' : 'assistant', content: m.text }))
       );
-    }
-    setIsStreaming(false);
-  };
+
+      for (const ch of reply) {
+        if (controller.signal.aborted) break;
+        await sleepWithAbort(24, controller.signal);
+        if (controller.signal.aborted) break;
+        setMessages((prev) =>
+          prev.map((m) => (m.id === aiId ? { ...m, text: m.text + ch } : m))
+        );
+      }
+
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setIsStreaming(false);
+      }
+    },
+    [input, isStreaming, messages, cancelStream]
+  );
 
   const isEmpty = messages.length === 0 && !isStreaming;
 
