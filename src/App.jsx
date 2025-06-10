@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import ChatHeader from './components/ChatHeader';
 import ChatMessage from './components/ChatMessage';
 import ChatInput from './components/ChatInput';
+import { useTheme } from './contexts/ThemeContext';
 import { buildDemoReply } from './constants/demoReplies';
 
 const NEAR_BOTTOM_PX = 80;
@@ -24,6 +25,7 @@ const sleepWithAbort = (ms, signal) =>
   });
 
 export default function App() {
+  const { classes } = useTheme();
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
@@ -41,10 +43,8 @@ export default function App() {
     setIsStreaming(false);
   }, []);
 
-  // 组件卸载时主动清理流式定时器，防止卸载后仍触发 setState
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  // 仅当用户停留在底部附近时自动跟随，向上翻阅历史时不抢占滚动位置
   useEffect(() => {
     if (isNearBottomRef.current) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -54,8 +54,7 @@ export default function App() {
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    isNearBottomRef.current = distance < NEAR_BOTTOM_PX;
+    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
   }, []);
 
   const handleNewChat = useCallback(() => {
@@ -65,7 +64,6 @@ export default function App() {
     isNearBottomRef.current = true;
   }, [cancelStream]);
 
-  // Alt+N 快捷新建对话
   useEffect(() => {
     const onGlobalKeyDown = (e) => {
       if (e.altKey && e.key.toLowerCase() === 'n') {
@@ -124,7 +122,7 @@ export default function App() {
   const isEmpty = messages.length === 0 && !isStreaming;
 
   return (
-    <div className="flex h-screen flex-col bg-[#f7f7f8] text-[#1f1f1f]">
+    <div className={`flex h-screen flex-col ${classes.bg} ${classes.text} ${classes.themeTransition}`}>
       <ChatHeader onNewChat={handleNewChat} />
       <div className="relative flex-1 overflow-hidden">
         <div
@@ -134,20 +132,8 @@ export default function App() {
         >
           <div className="mx-auto min-h-full max-w-3xl pb-36 pt-10">
             {isEmpty && (
-              <div className="flex h-[36vh] flex-col items-center justify-end gap-4 pb-8">
-                <div className="text-2xl text-gray-600">今天想聊些什么呢？</div>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {['帮我写一段防抖函数', '解释 React useEffect 清理时机', '把这段话润色得更简洁'].map((tip) => (
-                    <button
-                      key={tip}
-                      type="button"
-                      onClick={() => setInput(tip)}
-                      className="rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
-                    >
-                      {tip}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex h-[36vh] items-end justify-center pb-10">
+                <div className={`select-none text-2xl ${classes.mutedText}`}>今天想聊些什么呢？</div>
               </div>
             )}
             {messages.map((msg, idx) => (

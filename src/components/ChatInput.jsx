@@ -1,7 +1,9 @@
 import React from 'react';
 import { Send, CircleStop } from 'lucide-react';
+import { useTheme } from '../contexts/ThemeContext';
 
 export default function ChatInput({ input, setInput, handleSubmit, isStreaming, isEmpty }) {
+  const { classes, isDark } = useTheme();
   const canSend = isStreaming || Boolean(input.trim());
 
   const handleKeyDown = (e) => {
@@ -18,30 +20,34 @@ export default function ChatInput({ input, setInput, handleSubmit, isStreaming, 
 
   return (
     <div
-      className={`inset-x-0 z-20 px-4 ${
-        isEmpty
-          ? 'absolute top-1/2 -translate-y-1/2'
-          : 'absolute bottom-0 bg-gradient-to-t from-[#f7f7f8] via-[#f7f7f8]/95 to-transparent pb-6 pt-8'
+      className={`inset-x-0 z-20 px-4 ${classes.themeTransition} ${
+        isEmpty ? 'absolute top-1/2 -translate-y-1/2' : 'absolute bottom-0 pb-6 pt-10'
       }`}
     >
       <form onSubmit={handleSubmit} className="mx-auto max-w-3xl">
-        <div className="flex items-center gap-3 rounded-[28px] border border-gray-300 bg-white px-4 py-2.5 shadow-sm">
+        <div
+          className={`flex items-center gap-3 rounded-[28px] border px-4 py-3 ${classes.input} ${classes.border} ${classes.themeTransition}`}
+        >
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            className="flex-1 bg-transparent text-base outline-none placeholder:text-gray-400"
-            placeholder="输入你的问题...（Enter 发送，Esc 清空）"
+            className="flex-1 bg-transparent text-base outline-none"
+            placeholder="输入你的问题..."
           />
           <button
             type="submit"
             disabled={!canSend}
             aria-label={isStreaming ? '停止生成' : '发送消息'}
-            className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+            className={`flex h-11 w-11 items-center justify-center rounded-full ${classes.themeTransition} ${
               canSend
-                ? 'bg-[#1f1f1f] text-white hover:bg-black/85'
-                : 'cursor-not-allowed bg-black/10 text-black/40'
+                ? isDark
+                  ? 'bg-white text-[#212121]'
+                  : 'bg-[#1f1f1f] text-white'
+                : isDark
+                  ? 'cursor-not-allowed bg-white/10 text-white/60'
+                  : 'cursor-not-allowed bg-black/10 text-black/40'
             }`}
           >
             {isStreaming ? <CircleStop size={18} /> : <Send size={18} />}
