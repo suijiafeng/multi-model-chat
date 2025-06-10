@@ -134,8 +134,20 @@ export default function App() {
         >
           <div className="mx-auto min-h-full max-w-3xl pb-36 pt-10">
             {isEmpty && (
-              <div className="flex h-[36vh] items-end justify-center pb-10">
-                <div className="text-2xl text-gray-500">今天想聊些什么呢？</div>
+              <div className="flex h-[36vh] flex-col items-center justify-end gap-4 pb-8">
+                <div className="text-2xl text-gray-600">今天想聊些什么呢？</div>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {['帮我写一段防抖函数', '解释 React useEffect 清理时机', '把这段话润色得更简洁'].map((tip) => (
+                    <button
+                      key={tip}
+                      type="button"
+                      onClick={() => setInput(tip)}
+                      className="rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+                    >
+                      {tip}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             {messages.map((msg, idx) => (
