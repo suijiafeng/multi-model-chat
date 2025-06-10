@@ -1,9 +1,11 @@
 import React from 'react';
 import { Send, CircleStop } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
+import { useLanguage } from '../hooks';
 
 export default function ChatInput({ input, setInput, handleSubmit, isStreaming, isEmpty }) {
   const { classes, isDark } = useTheme();
+  const { t } = useLanguage();
   const canSend = isStreaming || Boolean(input.trim());
 
   const handleKeyDown = (e) => {
@@ -34,12 +36,12 @@ export default function ChatInput({ input, setInput, handleSubmit, isStreaming, 
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             className="flex-1 bg-transparent text-base outline-none"
-            placeholder="输入你的问题..."
+            placeholder={t('enterMessage')}
           />
           <button
             type="submit"
             disabled={!canSend}
-            aria-label={isStreaming ? '停止生成' : '发送消息'}
+            aria-label={isStreaming ? '停止生成' : t('send')}
             className={`flex h-11 w-11 items-center justify-center rounded-full ${classes.themeTransition} ${
               canSend
                 ? isDark
