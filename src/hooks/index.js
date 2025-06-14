@@ -18,3 +18,5 @@ export const useLanguage = () => {
 
   return { t, language: i18n.language, changeLanguage };
 };
+
+export * from './useChat';

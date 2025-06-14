@@ -1,7 +1,7 @@
 {
   "name": "react-chat-gpt",
   "private": true,
-  "version": "0.1.0-alpha.4",
+  "version": "0.1.0-beta.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,12 +12,15 @@
   "dependencies": {
     "autoprefixer": "^10.4.20",
     "i18next": "^23.15.1",
+    "idb": "^8.0.0",
     "lucide-react": "^0.441.0",
     "postcss": "^8.4.45",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-i18next": "^15.0.1",
-    "tailwindcss": "^3.4.11"
+    "react-router-dom": "^6.26.2",
+    "tailwindcss": "^3.4.11",
+    "uuid": "^10.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.9.0",
