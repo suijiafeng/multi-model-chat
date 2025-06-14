@@ -10,6 +10,33 @@ import { createSession } from '../store/db';
 
 const NEAR_BOTTOM_PX = 80;
 
+// 抽离独立的记忆化消息列表，避免输入区每次按键重绘整棵历史消息树
+const MessageList = React.memo(({ messages, isStreaming, mutedTextClass, messagesEndRef }) => {
+  const isEmpty = messages.length === 0 && !isStreaming;
+  return (
+    <div className="mx-auto min-h-full max-w-3xl pb-44 pt-10">
+      {isEmpty && (
+        <div className="flex h-[40vh] items-end justify-center">
+          <div className="select-none pb-10 text-center">
+            <div className={`text-lg md:text-4xl ${mutedTextClass}`}>今天想聊些什么呢？</div>
+          </div>
+        </div>
+      )}
+      {messages.map((message, index) => (
+        <ChatMessage
+          key={message.id}
+          message={message.text}
+          isUser={message.isUser}
+          isTyping={!message.isUser && index === messages.length - 1 && isStreaming}
+        />
+      ))}
+      <div ref={messagesEndRef} />
+    </div>
+  );
+});
+
+MessageList.displayName = 'MessageList';
+
 const ChatInterface = () => {
   const { chatId } = useParams();
   const navigate = useNavigate();
@@ -112,24 +139,12 @@ const ChatInterface = () => {
             onScroll={handleScroll}
             className="h-full overflow-y-auto px-4 md:px-8"
           >
-            <div className="mx-auto min-h-full max-w-3xl pb-44 pt-10">
-              {isEmpty && (
-                <div className="flex h-[40vh] items-end justify-center">
-                  <div className="select-none pb-10 text-center">
-                    <div className={`text-lg md:text-4xl ${classes.mutedText}`}>今天想聊些什么呢？</div>
-                  </div>
-                </div>
-              )}
-              {messages.map((message, index) => (
-                <ChatMessage
-                  key={message.id}
-                  message={message.text}
-                  isUser={message.isUser}
-                  isTyping={!message.isUser && index === messages.length - 1 && isStreaming}
-                />
-              ))}
-              <div ref={messagesEndRef} />
-            </div>
+            <MessageList
+              messages={messages}
+              isStreaming={isStreaming}
+              mutedTextClass={classes.mutedText}
+              messagesEndRef={messagesEndRef}
+            />
           </div>
           <ChatInput
             input={input}
