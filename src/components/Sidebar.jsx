@@ -1,26 +1,64 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { MessageSquare, X, PenSquare, Trash2 } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import {
+  MessageSquare,
+  X,
+  LogOut,
+  PenSquare,
+  ChevronUp,
+} from 'lucide-react';
 import AppLogo from './AppLogo';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
+import { userStore } from '../store';
 import { getAllSessions, deleteSession } from '../store/db';
+import { userSignOut } from '../apis/auths';
+import { logoutDemo } from '../hooks';
+import { APP_NAME } from '../constants';
 
-const Sidebar = ({ isOpen, onClose, refreshKey }) => {
+const Sidebar = React.memo(({ isOpen, onClose, refreshKey }) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const { chatId } = useParams();
+  const { userProfile } = userStore;
   const [sessions, setSessions] = useState([]);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const userMenuRef = useRef(null);
 
-  const fetchSessions = useCallback(async () => {
-    const list = await getAllSessions();
-    setSessions(list);
+  const loadSessions = useCallback(async () => {
+    const all = await getAllSessions();
+    setSessions(all);
   }, []);
 
   useEffect(() => {
-    fetchSessions();
-  }, [fetchSessions, refreshKey, chatId]);
+    loadSessions();
+  }, [loadSessions, refreshKey]);
+
+  useEffect(() => {
+    if (!isUserMenuOpen) return;
+
+    const handlePointerDown = (event) => {
+      if (!userMenuRef.current?.contains(event.target)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [isUserMenuOpen]);
+
+  const quickLinks = useMemo(
+    () => [
+      { icon: PenSquare, label: t('newChat') },
+      // { icon: Search, label: '搜索聊天' },
+      // { icon: ImageIcon, label: '图片' },
+      // { icon: FolderOpen, label: '库' },
+      // { icon: Blocks, label: '应用' },
+      // { icon: Compass, label: '深度研究' },
+    ],
+    [t]
+  );
 
   const handleNewChat = useCallback(() => {
     navigate('/new');
@@ -40,76 +78,163 @@ const Sidebar = ({ isOpen, onClose, refreshKey }) => {
       e.stopPropagation();
       await deleteSession(id);
       setSessions((prev) => prev.filter((s) => s.id !== id));
+      // 如果删除的是当前会话，跳到新对话
       if (chatId === id) navigate('/new');
     },
     [chatId, navigate]
   );
 
+  const handleSignOut = useCallback(() => {
+    setIsUserMenuOpen(false);
+    userSignOut();
+    logoutDemo();
+    userStore.clearUser();
+    navigate('/login', { replace: true });
+  }, [navigate]);
+
   return (
-    <aside
-      className={`fixed inset-y-0 left-0 z-30 flex w-64 flex-col border-r transition-transform duration-200 lg:static ${
-        isOpen ? 'translate-x-0' : '-translate-x-full lg:hidden'
-      } ${classes.panel} ${classes.border} ${classes.text}`}
+    <div
+      className={`fixed lg:relative top-0 left-0 flex flex-col h-full border-r ${classes.panel
+        } ${classes.text} ${classes.border} ${classes.themeTransition} transition-[width,background-color,border-color,color,box-shadow] duration-200 ease-out ${isOpen ? 'w-[308px]' : 'w-0'
+        } overflow-hidden z-50`}
     >
-      <div className={`flex h-16 items-center justify-between border-b px-4 ${classes.border}`}>
-        <div className="flex items-center gap-2 font-semibold">
-          <AppLogo size={24} />
-          <span>AI Chat</span>
+      <div className="w-[308px] flex-1 flex flex-col min-h-0">
+        <div className="px-5 pt-4 pb-3 flex justify-between items-center flex-shrink-0">
+          <AppLogo name={APP_NAME} />
+          <button
+            onClick={onClose}
+            className={`${classes.buttonText} ${classes.buttonHover} rounded-lg p-2 lg:hidden`}
+          >
+            <X size={18} />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className={`rounded-lg p-1.5 lg:hidden ${classes.buttonText} ${classes.buttonHover}`}
-        >
-          <X size={18} />
-        </button>
-      </div>
 
-      <div className="p-3">
-        <button
-          type="button"
-          onClick={handleNewChat}
-          className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium ${classes.border} ${classes.buttonHover}`}
-        >
-          <PenSquare size={16} />
-          <span>{t('newChat')}</span>
-        </button>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-2 pb-4">
-        <div className={`px-2 py-1.5 text-xs ${classes.mutedText}`}>{t('recentChats')}</div>
-        {sessions.map((s) => {
-          const active = chatId === s.id;
-          return (
-            <div
-              key={s.id}
-              onClick={() => handleSelectSession(s.id)}
-              className={`group mt-1 flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm ${
-                active
-                  ? isDark
-                    ? 'bg-white/10 text-white'
-                    : 'bg-black/5 font-medium text-black'
-                  : classes.buttonHover
-              }`}
+        <div className="px-3 pt-4 flex-shrink-0 space-y-1">
+          {quickLinks.map(({ icon: Icon, label }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={handleNewChat}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${classes.themeTransition} ${classes.buttonHover}`}
             >
-              <div className="flex min-w-0 items-center gap-2">
-                <MessageSquare size={15} className="shrink-0 opacity-70" />
-                <span className="truncate">{s.title}</span>
+              <Icon size={18} className="shrink-0" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        <div className={`border-b h-[8px] ${isDark ? 'border-white/10' : 'border-black/10'}`}></div>
+        <div className={`px-5 pt-5 pb-2 text-xs font-medium uppercase tracking-[0.2em] ${isDark
+          ? 'text-white/35'
+          : 'text-black/35'}`}>
+          {t('recentChats')}
+        </div>
+
+        <div className="px-3 pb-4 overflow-y-auto flex-1 min-h-0">
+          {sessions.length === 0 ? (
+            <div className={`px-3 py-6 text-sm ${classes.mutedText}`}>暂无聊天记录</div>
+          ) : (
+            <div className="space-y-1">
+              {sessions.map((session) => (
+                <button
+                  key={session.id}
+                  onClick={() => handleSelectSession(session.id)}
+                  className={`group flex items-center justify-between w-full rounded-xl px-3 py-2.5 text-left text-sm ${classes.themeTransition} ${chatId === session.id
+                    ? isDark
+                      ? 'bg-white/[0.08] text-white'
+                      : 'bg-black/[0.05] text-black'
+                    : `${classes.text} ${classes.buttonHover}`
+                    }`}
+                >
+                  <div className="flex items-center min-w-0 gap-3">
+                    <MessageSquare size={16} className="shrink-0 opacity-70" />
+                    <span className="truncate">{session.title || '新对话'}</span>
+                  </div>
+                  <span
+                    onClick={(e) => handleDeleteSession(e, session.id)}
+                    className={`ml-2 shrink-0 rounded-md p-1 opacity-0 transition-opacity duration-200 ease-out group-hover:opacity-100 ${isDark ? 'text-white/45 hover:bg-white/10 hover:text-red-300' : 'text-gray-400 hover:bg-black/5 hover:text-red-500'
+                      }`}
+                    title="删除"
+                  >
+                    <X size={14} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {userProfile && (
+          <div className="p-2 flex-shrink-0 mt-auto">
+            <div ref={userMenuRef} className="relative">
+              <div
+                className={`pointer-events-none absolute inset-x-0 bottom-full mb-2 origin-bottom ${
+                  classes.themeTransition
+                } ${
+                  isUserMenuOpen
+                    ? 'translate-y-0 opacity-100'
+                    : 'translate-y-2 opacity-0'
+                }`}
+              >
+                <div
+                  className={`pointer-events-auto rounded-xl border p-1 shadow-lg ${
+                    classes.border
+                  } ${isDark ? 'bg-[#222222]' : 'bg-white'}`}
+                >
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm ${classes.themeTransition} ${
+                      isDark
+                        ? 'text-white/70 hover:bg-white/10 hover:text-red-300'
+                        : 'text-gray-600 hover:bg-black/5 hover:text-red-500'
+                    }`}
+                  >
+                    <LogOut size={18} />
+                    <span>退出登录</span>
+                  </button>
+                </div>
               </div>
+              <div
+                className={`border rounded-md px-3 py-3 ${classes.border} ${
+                  isDark ? 'bg-white/[0.04]' : 'bg-black/[0.02]'
+                }`}
+              >
               <button
                 type="button"
-                onClick={(e) => handleDeleteSession(e, s.id)}
-                className="rounded p-1 opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100"
-                aria-label="删除会话"
+                onClick={() => setIsUserMenuOpen((prev) => !prev)}
+                className={`flex w-full items-center justify-between gap-3 rounded-md text-left ${classes.themeTransition} ${classes.buttonHover}`}
               >
-                <Trash2 size={14} />
+                <div className="flex items-center min-w-0">
+                  {userProfile?.profile_image_url ? (
+                    <img
+                      src={userProfile.profile_image_url}
+                      alt="User Avatar"
+                      className="w-10 h-10 rounded-full object-cover flex-shrink-0"
+                    />
+                  ) : (
+                    <div className="rounded-full w-10 h-10 bg-[#c2410c] flex items-center justify-center flex-shrink-0 text-white text-xs font-semibold">
+                      {(userProfile.name || userProfile.email || 'U').slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="ml-3 min-w-0">
+                    <div className="truncate text-sm font-medium">{userProfile.name || 'Demo User'}</div>
+                    <div className={`truncate text-xs ${classes.mutedText}`}>{userProfile.email}</div>
+                  </div>
+                </div>
+                <ChevronUp
+                  size={16}
+                  className={`${classes.mutedText} ${classes.themeTransition} ${isUserMenuOpen ? 'rotate-0' : 'rotate-180'}`}
+                />
               </button>
+              </div>
             </div>
-          );
-        })}
+          </div>
+        )}
       </div>
-    </aside>
+    </div>
   );
-};
+});
+
+Sidebar.displayName = 'Sidebar';
 
 export default Sidebar;
