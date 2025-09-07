@@ -25,5 +25,17 @@ export const OLLAMA_API_BASE_URL = `${WEBUI_BASE_URL}/ollama`;
 
 // 默认的 LLM provider / model：部署时可通过环境变量覆盖，
 // 用户在设置弹窗里保存过的选择始终优先于这两个默认值
+// ──────────────────────────────────────────────
+// 演示账号：本地演示构建首次启动时预置，登录页提示的也是这一份。
+// 集中在这里定义，避免账号密码散落在 db/hooks/登录页三处、改一处漏两处。
+// aichat.local 用保留域名，不会误指向任何真实邮箱；口令也不再是 demo123 这种
+// 一眼弱口令——这套凭据会随演示构建公开，值得写得像样一点。
+// ──────────────────────────────────────────────
+export const DEMO_ACCOUNT = {
+  email: 'demo@aichat.local',
+  password: 'Demo@2025',
+  name: 'Demo User',
+};
+
 export const DEFAULT_LLM_PROVIDER = import.meta.env.VITE_DEFAULT_LLM_PROVIDER || 'demo';
 export const DEFAULT_LLM_MODEL = import.meta.env.VITE_DEFAULT_LLM_MODEL || 'gpt-4o-mini';
