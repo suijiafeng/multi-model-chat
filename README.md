@@ -15,7 +15,7 @@
 
 ![登录页](./screenshot/login.png)
 
-![用户区下拉菜单](./screenshot/user-menu.png)
+![用户区模型设置菜单](./screenshot/settings-menu.png)
 
 ## 项目简介
 
