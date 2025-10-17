@@ -60,7 +60,7 @@ export const PROVIDER_PRESETS = [
     id: 'openrouter',
     name: 'OpenRouter',
     apiUrl: 'https://openrouter.ai/api/v1',
-    fallbackModels: ['openai/gpt-4o', 'anthropic/claude-sonnet-4'],
+    fallbackModels: ['openai/gpt-4o', 'anthropic/claude-sonnet-4-5'],
     docs: 'https://openrouter.ai/keys',
   },
   {
