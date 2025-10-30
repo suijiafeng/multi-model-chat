@@ -6,8 +6,8 @@ import { WEBUI_API_BASE_URL } from '../constants';
 export const getBackendLlmConfig = () => request.get(`${WEBUI_API_BASE_URL}/llm/config`);
 
 // provider 区分上游接口类型：'custom'=OpenAI 兼容层，'ollama'=Ollama 原生 /api/chat。
-export const saveBackendLlmConfig = ({ apiUrl, apiKey, model, provider = 'custom' }) =>
-  request.put(`${WEBUI_API_BASE_URL}/llm/config`, { provider, apiUrl, apiKey, model });
+export const saveBackendLlmConfig = ({ apiUrl, apiKey, model, provider = 'custom', clearApiKey = false }) =>
+  request.put(`${WEBUI_API_BASE_URL}/llm/config`, { provider, apiUrl, apiKey, model, clearApiKey });
 
 // 设置页"测试连接"：让后端用表单里的临时地址/密钥去拉上游模型列表，
 // 未填 apiKey 时后端回退到已保存的加密 Key。返回 { data: [{ id }] }。

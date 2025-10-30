@@ -8,48 +8,82 @@ import { getBackendLlmConfig, saveBackendLlmConfig, testBackendLlmConfig } from 
 import { USE_LOCAL_DATA } from '../constants';
 import { PROVIDER_PRESETS } from '../constants/providerPresets';
 import { WebCryptoUnavailableError } from '../utils/keyVault';
+import i18n from '../locales/i18n';
+import {
+  normalizeOpenAiUrls,
+  filterChatModels,
+  pickProbeModel,
+  usesMaxCompletionTokens,
+  buildProbeBody,
+  isTokenLimitParamError,
+} from '../utils/modelList';
 
 // 从任意 OpenAI 兼容平台拉取模型 id 列表（浏览器直连，用于 custom 模式）。
 const fetchOpenAiModelIds = async (baseUrl, apiKey) => {
-  const base = baseUrl.trim().replace(/\/+$/, '');
+  const { modelsUrl } = normalizeOpenAiUrls(baseUrl);
   const headers = {};
   if (apiKey.trim()) headers['Authorization'] = `Bearer ${apiKey.trim()}`;
-  const res = await fetch(`${base}/models`, { headers, signal: AbortSignal.timeout(10000) });
+  let res;
+  try {
+    res = await fetch(modelsUrl, { headers, signal: AbortSignal.timeout(10000) });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(i18n.t('set.networkOrCorsError'));
+    }
+    throw error;
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
-  return (data?.data || []).map((m) => m.id).filter(Boolean);
+  return filterChatModels((data?.data || []).map((m) => m.id).filter(Boolean));
 };
 
 // 模型可用性探测（浏览器直连，custom 模式）：向所选模型发一条最小对话请求。
 // 接口连通 ≠ 模型可用——模型名拼错、无权限、欠费只有真正调用一次才会暴露。
-// 非流式、max_tokens 压到个位数，代价可忽略；返回耗时毫秒数。
+// 非流式、限制 token 数为个位数/极小值，代价可忽略；返回耗时毫秒数。
 const probeModelCompletion = async (baseUrl, apiKey, model, abortSignal) => {
-  const base = baseUrl.trim().replace(/\/+$/, '');
+  const { chatUrl } = normalizeOpenAiUrls(baseUrl);
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey.trim()) headers['Authorization'] = `Bearer ${apiKey.trim()}`;
   const startedAt = Date.now();
   // 真跑一次推理比 /models 慢得多，超时放宽；外部 abortSignal（切换服务商等）可提前终止
   const timeout = AbortSignal.timeout(30000);
-  const res = await fetch(`${base}/chat/completions`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'user', content: 'Hi' }],
-      stream: false,
-      max_tokens: 8,
-    }),
-    signal: abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout,
-  });
-  if (!res.ok) {
+  const signal = abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout;
+
+  const sendProbe = async (useCompletionTokens) => {
+    let res;
+    try {
+      res = await fetch(chatUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(buildProbeBody(model, useCompletionTokens)),
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof TypeError && !abortSignal?.aborted) {
+        throw new Error(i18n.t('set.networkOrCorsError'));
+      }
+      throw error;
+    }
+    if (res.ok) {
+      await res.json();
+      return { ok: true };
+    }
     let detail = `HTTP ${res.status}`;
     try {
       const data = await res.json();
       detail = data?.error?.message || data?.message || detail;
     } catch { /* 上游错误体不是 JSON 时保留状态码 */ }
-    throw new Error(detail);
+    return { ok: false, status: res.status, detail };
+  };
+
+  const initialUseCompletion = usesMaxCompletionTokens(model);
+  let result = await sendProbe(initialUseCompletion);
+  if (!result.ok && isTokenLimitParamError(result.status, result.detail)) {
+    result = await sendProbe(!initialUseCompletion);
   }
-  await res.json();
+  if (!result.ok) {
+    throw new Error(result.detail);
+  }
   return Date.now() - startedAt;
 };
 
@@ -88,6 +122,7 @@ const snapshotOf = ({
   profiles,
   backendApiUrl,
   backendApiKey,
+  backendClearApiKey,
   backendModel,
   backendProvider,
 }) =>
@@ -101,10 +136,17 @@ const snapshotOf = ({
       name: p.name,
       apiUrl: p.apiUrl,
       apiKey: p.apiKey,
+      clearApiKey: Boolean(p.clearApiKey),
       models: p.models,
       enabledModels: p.enabledModels,
     })),
-    backend: { backendApiUrl, backendApiKey, backendModel, backendProvider },
+    backend: {
+      backendApiUrl,
+      backendApiKey,
+      backendClearApiKey: Boolean(backendClearApiKey),
+      backendModel,
+      backendProvider,
+    },
   });
 
 let customSeq = 0;
@@ -149,6 +191,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const [backendModel, setBackendModel] = useState('');
   const [backendProvider, setBackendProvider] = useState('custom'); // custom=OpenAI 兼容 | ollama=原生
   const [backendHasApiKey, setBackendHasApiKey] = useState(false);
+  const [backendClearApiKey, setBackendClearApiKey] = useState(false);
   const [backendLoading, setBackendLoading] = useState(false);
   const [backendLoadError, setBackendLoadError] = useState('');
   const [backendTestState, setBackendTestState] = useState('idle');
@@ -168,11 +211,15 @@ const SettingsModal = ({ isOpen, onClose }) => {
 
   // 表单里的 key（新输入）为空时，取配置中心内存缓存里的已存明文——
   // 测试连接 / 自动拉模型需要真实 key，但它不进入表单、不渲染到 DOM
-  const effectiveKey = (profile) =>
-    (profile.apiKey || '').trim() ||
-    (profile.hasApiKey
-      ? getConfig().profiles.find((p) => p.id === profile.id)?.apiKey || ''
-      : '');
+  const effectiveKey = (profile) => {
+    if (profile.clearApiKey) return '';
+    return (
+      (profile.apiKey || '').trim() ||
+      (profile.hasApiKey
+        ? getConfig().profiles.find((p) => p.id === profile.id)?.apiKey || ''
+        : '')
+    );
+  };
 
   // 打开弹窗时从配置中心加载当前值
   useEffect(() => {
@@ -183,7 +230,9 @@ const SettingsModal = ({ isOpen, onClose }) => {
     const nextProfiles = config.profiles.map((p) => ({
       ...p,
       apiKey: '',
+      apiKeyMask: p.apiKeyMask || '',
       hasApiKey: Boolean(p.hasApiKey || p.apiKey),
+      clearApiKey: false,
       models: [...p.models],
       enabledModels: [...(p.enabledModels || [])],
     }));
@@ -202,6 +251,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
     setTestState('idle');
     setTestMessage('');
     setBackendLoadError('');
+    setBackendClearApiKey(false);
     // 基线 = 刚加载进来的这份值，之后任何差异都算"未保存的修改"
     setBaseline(
       snapshotOf({
@@ -212,6 +262,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         profiles: nextProfiles,
         backendApiUrl,
         backendApiKey,
+        backendClearApiKey: false,
         backendModel,
         backendProvider,
       })
@@ -235,6 +286,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
           setBackendProvider(bp);
           setBackendHasApiKey(Boolean(res.data?.hasApiKey));
           setBackendApiKey('');
+          setBackendClearApiKey(false);
           backendModelEditedRef.current = Boolean(res.data?.model);
           // 后端配置是异步落地的，并进基线，避免被当成"用户改动"
           setBaseline((prev) => {
@@ -242,7 +294,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
             const obj = JSON.parse(prev);
             return JSON.stringify({
               ...obj,
-              backend: { backendApiUrl: url, backendApiKey: '', backendModel: model, backendProvider: bp },
+              backend: {
+                backendApiUrl: url,
+                backendApiKey: '',
+                backendClearApiKey: false,
+                backendModel: model,
+                backendProvider: bp,
+              },
             });
           });
         })
@@ -267,6 +325,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
     profiles,
     backendApiUrl,
     backendApiKey,
+    backendClearApiKey,
     backendModel,
     backendProvider,
   });
@@ -288,6 +347,9 @@ const SettingsModal = ({ isOpen, onClose }) => {
         name: preset.name,
         apiUrl: preset.apiUrl,
         apiKey: '',
+        apiKeyMask: '',
+        hasApiKey: false,
+        clearApiKey: false,
         models: [...preset.fallbackModels],
         // 启用模型一律由用户手动勾选，不默认补选
         enabledModels: [],
@@ -310,7 +372,18 @@ const SettingsModal = ({ isOpen, onClose }) => {
     const id = newCustomId();
     setProfiles((prev) => [
       ...prev,
-      { id, name: t('set.customProviderDefaultName'), apiUrl: '', apiKey: '', models: [], model: '' },
+      {
+        id,
+        name: t('set.customProviderDefaultName'),
+        apiUrl: '',
+        apiKey: '',
+        apiKeyMask: '',
+        hasApiKey: false,
+        clearApiKey: false,
+        models: [],
+        enabledModels: [],
+        model: '',
+      },
     ]);
     setSelectedId(id);
     setTestState('idle');
@@ -327,11 +400,11 @@ const SettingsModal = ({ isOpen, onClose }) => {
     setTestMessage('');
   };
 
-  // 把拉取到的模型 id 列表写入选中 profile（最多 200 个，作为勾选候选项）。
+  // 把拉取到的模型 id 列表写入选中 profile（作为勾选候选项，已过滤非对话模型）。
   // 用户手输的自定义模型名不在拉取结果里也保留；启用模型不做任何默认补选，
   // 完全由用户手动勾选
   const applyFetchedModels = (ids) => {
-    const list = ids.slice(0, 200);
+    const list = filterChatModels(ids);
     setProfiles((prev) =>
       prev.map((p) => {
         if (p.id !== selectedId) return p;
@@ -375,14 +448,20 @@ const SettingsModal = ({ isOpen, onClose }) => {
       fetchedIds = await fetchOpenAiModelIds(selected.apiUrl, apiKey);
       if (fetchedIds.length > 0) {
         applyFetchedModels(fetchedIds);
-        lastFetchSigRef.current.set(selected.id, selected.apiUrl.trim() + '|' + selected.apiKey.trim());
+        lastFetchSigRef.current.set(selected.id, selected.apiUrl.trim() + '|' + apiKey);
       }
     } catch (error) {
       modelsError = error;
     }
 
-    // 待验证的模型：已选默认模型 > 启用列表第一个 > 刚拉到的第一个
-    const modelToProbe = selected.model || selected.enabledModels?.[0] || fetchedIds[0] || '';
+    // 待验证的模型：已选默认模型 > 启用列表 > 预设匹配模型 > 过滤后的首个对话模型
+    const preset = PROVIDER_PRESETS.find((p) => p.id === selected.id);
+    const modelToProbe = pickProbeModel({
+      selectedModel: selected.model,
+      enabledModels: selected.enabledModels,
+      fetchedIds,
+      fallbackModels: preset?.fallbackModels,
+    });
     if (!modelToProbe) {
       if (modelsError) {
         setTestState('fail');
@@ -397,8 +476,30 @@ const SettingsModal = ({ isOpen, onClose }) => {
 
     try {
       const elapsedMs = await probeModelCompletion(selected.apiUrl, apiKey, modelToProbe, controller.signal);
+      if (controller.signal.aborted) return;
+      const needAutoEnable = !(selected.enabledModels || []).length;
+      if (needAutoEnable) {
+        const targetId = selected.id;
+        setProfiles((prev) =>
+          prev.map((p) => {
+            if (p.id !== targetId) return p;
+            const currentEnabled = p.enabledModels || [];
+            if (currentEnabled.length > 0) return p;
+            return {
+              ...p,
+              models: [...new Set([...(p.models || []), modelToProbe])],
+              enabledModels: [modelToProbe],
+              model: modelToProbe,
+            };
+          })
+        );
+      }
       setTestState('ok');
-      setTestMessage(t('set.modelUsable', { model: modelToProbe, ms: elapsedMs }));
+      setTestMessage(
+        needAutoEnable
+          ? t('set.modelUsableAutoEnabled', { model: modelToProbe, ms: elapsedMs })
+          : t('set.modelUsable', { model: modelToProbe, ms: elapsedMs })
+      );
     } catch (error) {
       if (controller.signal.aborted) return; // 被切换服务商终止：状态由切换方重置
       setTestState('fail');
@@ -496,12 +597,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
     if (provider !== 'custom' || !selected) return;
     const base = selected.apiUrl?.trim();
     if (!base) return;
-    const sig = base + '|' + (selected.apiKey || '').trim();
+    const apiKey = effectiveKey(selected);
+    const sig = base + '|' + apiKey;
     if (sig === lastFetchSigRef.current.get(selected.id)) return;
 
     setModelsAutoLoading(true);
     try {
-      const ids = await fetchOpenAiModelIds(selected.apiUrl, effectiveKey(selected));
+      const ids = await fetchOpenAiModelIds(selected.apiUrl, apiKey);
       lastFetchSigRef.current.set(selected.id, sig);
       if (ids.length) {
         applyFetchedModels(ids);
@@ -620,6 +722,16 @@ const SettingsModal = ({ isOpen, onClose }) => {
         normalized.find((p) => p.id === selectedId && p.enabledModels.length) ||
         normalized.find((p) => p.enabledModels.length) ||
         null;
+      const selectedHasKeyWithoutModel = Boolean(
+        selected &&
+          selected.apiUrl?.trim() &&
+          selected.apiKey?.trim() &&
+          !(selected.enabledModels?.length)
+      );
+      if (selectedHasKeyWithoutModel || (active === null && normalized.some((p) => p.apiKey))) {
+        message.warning(t('set.selectModelBeforeSave'));
+        return;
+      }
       try {
         await saveProfiles(normalized, active?.id || '');
       } catch (error) {
@@ -652,12 +764,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
         return;
       }
       try {
-        // apiKey 为空表示"沿用后端已保存的旧值"，避免每次打开都要求重新输入
+        // apiKey 为空表示"沿用后端已保存的旧值"，除非用户显式点击清除密钥
         await saveBackendLlmConfig({
           apiUrl: backendApiUrl,
           apiKey: backendApiKey,
           model: backendModel,
           provider: backendProvider,
+          clearApiKey: backendClearApiKey,
         });
       } catch (error) {
         message.error(t('set.saveToServerFailed', { msg: error.response?.data?.message || error.message }));
@@ -975,15 +1088,38 @@ const SettingsModal = ({ isOpen, onClose }) => {
                     placeholder="https://api.deepseek.com/v1"
                     className={inputCls}
                   />
-                  <Input.Password
-                    value={selected.apiKey}
-                    onChange={(e) => {
-                      updateSelected({ apiKey: e.target.value });
-                      setTestState('idle');
-                    }}
-                    placeholder={selected.hasApiKey ? t('set.keySavedPlaceholder') : 'sk-xxxxxxxx'}
-                    className={inputCls}
-                  />
+                  <div className="flex items-center gap-2">
+                    <Input.Password
+                      value={selected.apiKey}
+                      onChange={(e) => {
+                        updateSelected({ apiKey: e.target.value, clearApiKey: false });
+                        setTestState('idle');
+                      }}
+                      placeholder={
+                        selected.hasApiKey
+                          ? selected.apiKeyMask
+                            ? t('set.keySavedMaskedPlaceholder', { mask: selected.apiKeyMask })
+                            : t('set.keySavedPlaceholder')
+                          : 'sk-xxxxxxxx'
+                      }
+                      className={`flex-1 ${inputCls}`}
+                    />
+                    {selected.hasApiKey && !selected.clearApiKey && !selected.apiKey && (
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          updateSelected({ apiKey: '', hasApiKey: false, apiKeyMask: '', clearApiKey: true });
+                          setTestState('idle');
+                          setTestMessage('');
+                        }}
+                        className={`shrink-0 ${
+                          isDark ? 'bg-[#121212] text-zinc-300 border-white/10 hover:text-white' : ''
+                        }`}
+                      >
+                        {t('set.clearKey')}
+                      </Button>
+                    )}
+                  </div>
                   <Select
                     mode="tags"
                     value={selected.enabledModels || []}
@@ -1010,6 +1146,11 @@ const SettingsModal = ({ isOpen, onClose }) => {
                     allowClear
                     tokenSeparators={[',']}
                   />
+                  {selected.apiUrl?.trim() &&
+                    (selected.apiKey?.trim() || selected.hasApiKey) &&
+                    !(selected.enabledModels?.length) && (
+                      <p className={helpTextCls}>{t('set.pickModelHint')}</p>
+                    )}
                   
                   {/* 三项填完再验证，所以放在它们下方；按钮右对齐，结果文案排在它左侧 */}
                   <div className="flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-1">
@@ -1133,10 +1274,32 @@ const SettingsModal = ({ isOpen, onClose }) => {
             </div>
 
             <div className={`${sectionCls} space-y-2`}>
-              <label className={labelCls}>{t('apiKey')}</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className={labelCls}>{t('apiKey')}</label>
+                {backendHasApiKey && !backendClearApiKey && !backendApiKey && (
+                  <Button
+                    size="small"
+                    disabled={backendLoading}
+                    onClick={() => {
+                      setBackendClearApiKey(true);
+                      setBackendHasApiKey(false);
+                      setBackendApiKey('');
+                      setBackendTestState('idle');
+                      setBackendTestMessage('');
+                    }}
+                    className={isDark ? 'bg-[#121212] text-zinc-300 border-white/10 hover:text-white' : ''}
+                  >
+                    {t('set.clearKey')}
+                  </Button>
+                )}
+              </div>
               <Input.Password
                 value={backendApiKey}
-                onChange={(e) => { setBackendApiKey(e.target.value); setBackendTestState('idle'); }}
+                onChange={(e) => {
+                  setBackendApiKey(e.target.value);
+                  setBackendClearApiKey(false);
+                  setBackendTestState('idle');
+                }}
                 placeholder={backendHasApiKey ? t('set.keySavedOnServer') : 'sk-xxxxxxxxxxxxxxxxxxxxxxxx'}
                 disabled={backendLoading}
                 className={inputCls}

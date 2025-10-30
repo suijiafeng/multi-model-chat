@@ -34,15 +34,41 @@ before(async () => {
       res.end(JSON.stringify({ data: [{ id: 'fake-a' }, { id: 'fake-b' }] }));
       return;
     }
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.write('data: {"choices":[{"delta":{"content":"你好，"}}]}\n\n');
-    res.write('data: {"choices":[{"delta":{"content":"世界"}}]}\n\n');
-    if (upstreamMode === 'die') {
-      setTimeout(() => res.destroy(), 100); // 不发 [DONE]，硬断
-    } else {
-      res.write('data: [DONE]\n\n');
-      res.end();
-    }
+    let rawBody = '';
+    req.on('data', (chunk) => {
+      rawBody += chunk;
+    });
+    req.on('end', () => {
+      let body = {};
+      try {
+        body = JSON.parse(rawBody || '{}');
+      } catch {
+        body = {};
+      }
+      if (body.stream === false) {
+        if (body.model === 'gpt-strict-completion' && body.max_tokens !== undefined) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: { message: "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead." },
+            })
+          );
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('data: {"choices":[{"delta":{"content":"你好，"}}]}\n\n');
+      res.write('data: {"choices":[{"delta":{"content":"世界"}}]}\n\n');
+      if (upstreamMode === 'die') {
+        setTimeout(() => res.destroy(), 100); // 不发 [DONE]，硬断
+      } else {
+        res.write('data: [DONE]\n\n');
+        res.end();
+      }
+    });
   });
   await new Promise((r) => fakeUpstream.listen(0, r));
   fakeUpstreamPort = fakeUpstream.address().port;
@@ -151,6 +177,19 @@ test('LLM 配置：密文落库、不回显、留空保留旧 Key', async () => 
   ).get();
   assert.equal(row2.api_key_encrypted, row.api_key_encrypted, '留空应保留旧 Key');
   assert.equal(row2.model, 'fake-b');
+
+  // clearApiKey: true → 清空密文，GET 返回 hasApiKey: false
+  const clr = await fetch(`${base}/llm/config`, {
+    method: 'PUT', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({ provider: 'custom', apiUrl, apiKey: '', clearApiKey: true, model: 'fake-b' }),
+  });
+  assert.equal(clr.status, 200);
+  const row3 = db.prepare(
+    "SELECT api_key_encrypted FROM llm_configs WHERE user_id=(SELECT id FROM users WHERE email='t2@e.com')"
+  ).get();
+  assert.equal(row3.api_key_encrypted, '', 'clearApiKey 应清空密文');
+  const cgAfter = await fetch(`${base}/llm/config`, { headers: { Cookie: cookie } });
+  assert.equal((await cgAfter.json()).hasApiKey, false);
 });
 
 test('模型列表：GET 用已存配置，POST /models/test 用临时参数（密钥在 body）', async () => {
@@ -212,6 +251,15 @@ test('对话代理：正常流式透传；上游中断时补发错误块与 [DON
   assert.ok(raw.includes('你好，'), '已收内容保留');
   assert.ok(raw.includes('上游连接中断'), '补发错误块');
   assert.ok(raw.includes('data: [DONE]'), '补发 [DONE]');
+
+  // 探测要求 max_completion_tokens 的模型：自动回退重试并返回成功
+  const apiUrl = `http://localhost:${fakeUpstreamPort}/v1`;
+  const probe = await fetch(`${base}/llm/models/test`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({ apiUrl, apiKey: 'sk-x', model: 'gpt-strict-completion' }),
+  });
+  assert.equal(probe.status, 200);
+  assert.equal((await probe.json()).modelOk, true);
 
   const health = await fetch(`${base.replace('/api/v1', '')}/api/v1/health`);
   assert.equal((await health.json()).ok, true, '服务进程仍存活');

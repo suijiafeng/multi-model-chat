@@ -16,6 +16,7 @@ import { useSyncExternalStore } from 'react';
 import { USE_LOCAL_DATA, DEFAULT_LLM_PROVIDER, DEFAULT_LLM_MODEL } from '../constants';
 import { PROVIDER_PRESETS } from '../constants/providerPresets';
 import { encryptString, decryptString, isEncrypted } from '../utils/keyVault';
+import { maskApiKey } from '../utils/modelList';
 
 const KEYS = {
   provider: 'llm_provider',
@@ -260,13 +261,15 @@ export const getConfig = () => {
     const enabledModels = Array.isArray(p.enabledModels)
       ? p.enabledModels.filter((m) => models.includes(m))
       : [];
+    const resolvedKey = keyCache.has(p.id)
+      ? keyCache.get(p.id)
+      : isEncrypted(p.apiKey)
+      ? ''
+      : decodeLegacyKey(p.apiKey);
     return {
       ...p,
-      apiKey: keyCache.has(p.id)
-        ? keyCache.get(p.id)
-        : isEncrypted(p.apiKey)
-        ? ''
-        : decodeLegacyKey(p.apiKey),
+      apiKey: resolvedKey,
+      apiKeyMask: maskApiKey(resolvedKey),
       hasApiKey: Boolean(p.apiKey),
       models,
       enabledModels,
@@ -366,17 +369,16 @@ export const setCurrentModel = (model) => {
 /**
  * 跨服务商切换模型：激活指定 profile 并选中其中一个模型。
  * 模型选择器里点击任意服务商分组下的模型时调用。
+ * 直接更新原始存储态里的 activeProfile 与对应 profile 的 model，避免在
+ * initKeyCache() 尚未完成时重走 saveProfiles() 把加密密钥覆盖成空串。
  */
 export const setCurrentSelection = (profileId, model) => {
-  const { profiles } = getConfig();
-  const target = profiles.find((p) => p.id === profileId);
+  const stored = readStoredProfiles();
+  const target = stored.find((p) => p.id === profileId);
   if (!target) return;
+  const updated = stored.map((p) => (p.id === profileId ? { ...p, model } : p));
+  accountScopedStorage.set(KEYS.profiles, JSON.stringify(updated));
   accountScopedStorage.set(KEYS.activeProfile, profileId);
-  // 把选中的模型写回该 profile 的默认模型，请求层直接读 getConfig().model
-  saveProfiles(
-    profiles.map((p) => (p.id === profileId ? { ...p, model } : p)),
-    profileId
-  );
   saveConfig({ model, currentModel: model });
 };
 

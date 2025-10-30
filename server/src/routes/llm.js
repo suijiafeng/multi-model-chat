@@ -51,9 +51,10 @@ router.get('/config', (req, res) => {
   });
 });
 
-// 保存/更新配置。apiKey 为空字符串时表示"保留原有 Key 不变"（避免每次保存都要求重新输入）。
+// 保存/更新配置。apiKey 为空字符串时默认"保留原有 Key 不变"（避免每次保存都要求重新输入）；
+// 显式传入 clearApiKey: true 时清空已保存密钥。
 router.put('/config', (req, res) => {
-  const { provider = 'custom', apiUrl = '', apiKey, model = '' } = req.body || {};
+  const { provider = 'custom', apiUrl = '', apiKey, model = '', clearApiKey = false } = req.body || {};
   if (!model.trim()) return res.status(400).json({ message: '请填写模型名称' });
 
   // 在落库这一步就把地址挡住：存进去的都是已校验的地址，后续每个转发点仍会再校验一次
@@ -68,7 +69,11 @@ router.put('/config', (req, res) => {
 
   const existing = getLlmConfig(req.session.userId);
   const apiKeyEncrypted =
-    apiKey && apiKey.trim() ? encrypt(apiKey.trim()) : existing?.api_key_encrypted || '';
+    apiKey && apiKey.trim()
+      ? encrypt(apiKey.trim())
+      : clearApiKey === true
+      ? ''
+      : existing?.api_key_encrypted || '';
 
   upsertLlmConfig(req.session.userId, { provider, apiUrl: normalized, apiKeyEncrypted, model: model.trim() });
   res.json({ ok: true });
@@ -77,7 +82,8 @@ router.put('/config', (req, res) => {
 // 向上游请求可用模型列表并统一响应格式。
 // 由服务端发起请求：既能带上加密存储的 Key，又绕开浏览器直连各模型商 /models 的 CORS 限制。
 const fetchUpstreamModels = async (apiUrl, apiKey, res) => {
-  const url = `${apiUrl.replace(/\/+$/, '')}/models`;
+  const base = apiUrl.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
+  const url = `${base}/models`;
   try {
     const upstream = await safeFetch(url, {
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
@@ -117,26 +123,46 @@ const probeUpstreamModel = async ({ apiUrl, apiKey, model, provider }, res) => {
   const isOllamaNativeApi = provider === 'ollama' || /:11434\b/.test(base);
   const url = isOllamaNativeApi
     ? `${base.replace(/\/v1$/, '')}/api/chat`
+    : /\/chat\/completions$/i.test(base)
+    ? base
     : `${base}/chat/completions`;
-  const body = isOllamaNativeApi
-    ? { model, messages: [{ role: 'user', content: 'Hi' }], stream: false, think: false, options: { num_predict: 8 } }
-    : { model, messages: [{ role: 'user', content: 'Hi' }], stream: false, max_tokens: 8 };
+  const buildBody = (useCompletionTokens) =>
+    isOllamaNativeApi
+      ? { model, messages: [{ role: 'user', content: 'Hi' }], stream: false, think: false, options: { num_predict: 8 } }
+      : {
+          model,
+          messages: [{ role: 'user', content: 'Hi' }],
+          stream: false,
+          ...(useCompletionTokens ? { max_completion_tokens: 32 } : { max_tokens: 16 }),
+        };
 
   const startedAt = Date.now();
   try {
-    const upstream = await safeFetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-      },
-      body: JSON.stringify(body),
-      // 对话探测比 /models 慢得多（要真跑一次推理），超时放宽
-      signal: AbortSignal.timeout(30000),
-    });
+    const sendProbe = (useCompletionTokens) =>
+      safeFetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        },
+        body: JSON.stringify(buildBody(useCompletionTokens)),
+        // 对话探测比 /models 慢得多（要真跑一次推理），超时放宽
+        signal: AbortSignal.timeout(30000),
+      });
+
+    const initialUseCompletion = /(?:^|\/)(?:o[134](?:-|\b)|gpt-[5-9])/i.test(model || '');
+    let upstream = await sendProbe(initialUseCompletion);
+    let detail = '';
+    if (!upstream.ok && !isOllamaNativeApi && upstream.status === 400) {
+      detail = await readUpstreamError(upstream);
+      if (/max_(?:completion_)?tokens/i.test(detail)) {
+        upstream = await sendProbe(!initialUseCompletion);
+        detail = '';
+      }
+    }
     if (!upstream.ok) {
-      const detail = await readUpstreamError(upstream);
-      return res.status(upstream.status).json({ message: `模型调用失败 (${upstream.status}): ${detail}` });
+      const errDetail = detail || (await readUpstreamError(upstream));
+      return res.status(upstream.status).json({ message: `模型调用失败 (${upstream.status}): ${errDetail}` });
     }
     await upstream.json();
     res.json({ modelOk: true, elapsedMs: Date.now() - startedAt });

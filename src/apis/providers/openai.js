@@ -1,6 +1,7 @@
 import { BaseProvider } from './base';
 import { getConfig } from '../../store/llmConfig';
 import { createSseThinkAdapter, buildProviderThinkParams } from './thinkTags';
+import i18n from '../../locales/i18n';
 
 // 是否 Ollama 端点（默认端口判断）。think 参数只有 Ollama 认；
 // OpenAI 官方等严格校验的平台会对未知参数直接 400，不能无脑携带。
@@ -27,25 +28,33 @@ export class OpenAIProvider extends BaseProvider {
       headers['Authorization'] = `Bearer ${apiKey}`;
     }
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: params.model || customModel,
-        messages: messages.map(msg => ({
-          role: msg.role,
-          content: msg.content
-        })),
-        stream: true,
-        // think 参数只发给 Ollama（其兼容层支持）；其他有明确开关参数的平台
-        // （Anthropic / Gemini / 通义千问 / 智谱）按各自字段拼装，
-        // 其余平台不携带——OpenAI 官方 API 对未知参数严格校验会 400
-        ...(isOllamaUrl(apiUrl)
-          ? { think: thinkEnabled }
-          : buildProviderThinkParams(apiUrl, thinkEnabled)),
-      }),
-      signal,
-    });
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: params.model || customModel,
+          messages: messages.map(msg => ({
+            role: msg.role,
+            content: msg.content
+          })),
+          stream: true,
+          // think 参数只发给 Ollama（其兼容层支持）；其他有明确开关参数的平台
+          // （Anthropic / Gemini / 通义千问 / 智谱）按各自字段拼装，
+          // 其余平台不携带——OpenAI 官方 API 对未知参数严格校验会 400
+          ...(isOllamaUrl(apiUrl)
+            ? { think: thinkEnabled }
+            : buildProviderThinkParams(apiUrl, thinkEnabled)),
+        }),
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof TypeError && !signal?.aborted) {
+        throw new Error(i18n.t('set.networkOrCorsError'));
+      }
+      throw error;
+    }
 
     if (!response.ok) {
       const errorText = await response.text();
