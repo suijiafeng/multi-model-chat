@@ -45,6 +45,21 @@ before(async () => {
       } catch {
         body = {};
       }
+      if (req.url.endsWith('/messages')) {
+        if (body.stream === false) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ id: 'msg_1', content: [{ type: 'text', text: 'ok' }] }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write('event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":12}}}\n\n');
+        res.write('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"想一想"}}\n\n');
+        res.write('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Claude 回复"}}\n\n');
+        res.write('event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":7}}\n\n');
+        res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+        res.end();
+        return;
+      }
       if (body.stream === false) {
         if (body.model === 'gpt-strict-completion' && body.max_tokens !== undefined) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -263,4 +278,116 @@ test('对话代理：正常流式透传；上游中断时补发错误块与 [DON
 
   const health = await fetch(`${base.replace('/api/v1', '')}/api/v1/health`);
   assert.equal((await health.json()).ok, true, '服务进程仍存活');
+});
+
+test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
+  const su = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 't5', email: 't5@e.com', password: 'secret1' }),
+  });
+  const cookie = cookieOf(su);
+  const apiUrl = `http://localhost:${fakeUpstreamPort}/v1`;
+
+  const saveRes = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-claude',
+      profiles: [
+        {
+          id: 'p-openai',
+          name: 'OpenAI',
+          provider: 'custom',
+          apiUrl,
+          apiKey: 'sk-openai-1234',
+          models: ['fake-a'],
+          enabledModels: ['fake-a'],
+          model: 'fake-a',
+        },
+        {
+          id: 'p-claude',
+          name: 'Anthropic',
+          provider: 'anthropic',
+          apiUrl,
+          apiKey: 'sk-ant-9876',
+          models: ['claude-sonnet-4-5'],
+          enabledModels: ['claude-sonnet-4-5'],
+          model: 'claude-sonnet-4-5',
+        },
+      ],
+    }),
+  });
+  assert.equal(saveRes.status, 200);
+
+  const getRes = await fetch(`${base}/llm/profiles`, { headers: { Cookie: cookie } });
+  assert.equal(getRes.status, 200);
+  const got = await getRes.json();
+  assert.equal(got.activeProfileId, 'p-claude');
+  assert.equal(got.profiles.length, 2);
+  assert.equal(got.profiles[0].apiKeyMask, '••••1234');
+  assert.equal(got.profiles[1].apiKeyMask, '••••9876');
+  assert.ok(!JSON.stringify(got).includes('sk-ant-9876'));
+
+  // 更新时留空保留密钥，clearApiKey: true 清除指定密钥
+  await fetch(`${base}/llm/profiles`, {
+    method: 'PUT', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-claude',
+      profiles: [
+        {
+          id: 'p-openai',
+          name: 'OpenAI',
+          provider: 'custom',
+          apiUrl,
+          apiKey: '',
+          clearApiKey: true,
+          models: ['fake-a'],
+          enabledModels: ['fake-a'],
+          model: 'fake-a',
+        },
+        {
+          id: 'p-claude',
+          name: 'Anthropic',
+          provider: 'anthropic',
+          apiUrl,
+          apiKey: '',
+          models: ['claude-sonnet-4-5'],
+          enabledModels: ['claude-sonnet-4-5'],
+          model: 'claude-sonnet-4-5',
+        },
+      ],
+    }),
+  });
+  const afterRes = await (await fetch(`${base}/llm/profiles`, { headers: { Cookie: cookie } })).json();
+  assert.equal(afterRes.profiles[0].hasApiKey, false);
+  assert.equal(afterRes.profiles[1].hasApiKey, true);
+
+  // Anthropic 原生流转成 OpenAI SSE 格式并透传 usage 与 [DONE]
+  upstreamMode = 'ok';
+  const streamRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-claude',
+      model: 'claude-sonnet-4-5',
+      think: true,
+      messages: [{ role: 'system', content: 'Be brief' }, { role: 'user', content: 'hi' }],
+    }),
+  });
+  const raw = await readAll(streamRes);
+  assert.ok(raw.includes('想一想'));
+  assert.ok(raw.includes('Claude 回复'));
+  assert.ok(raw.includes('"prompt_tokens":12'));
+  assert.ok(raw.includes('"completion_tokens":7'));
+  assert.ok(raw.includes('data: [DONE]'));
+
+  // 按 profileId 切换到 OpenAI 兼容服务商
+  const openaiRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-openai',
+      model: 'fake-a',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  const rawOpenai = await readAll(openaiRes);
+  assert.ok(rawOpenai.includes('你好，'));
 });
