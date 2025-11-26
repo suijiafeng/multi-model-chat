@@ -84,6 +84,7 @@ const ChatInterface = () => {
     continueGeneration,
     deleteMessage,
     autoFollowRef,
+    contextStats,
   } = useChat(currentModel, sessionId, handleSessionTouched, systemPrompt);
 
   const { classes } = useTheme();
@@ -454,6 +455,7 @@ const ChatInterface = () => {
                 canContinue={canContinue}
                 images={message.images}
                 attachments={message.attachments}
+                usage={message.usage}
                 onRegenerate={regenerate}
                 onContinue={continueGeneration}
                 onEdit={editAndResend}
@@ -475,6 +477,7 @@ const ChatInterface = () => {
             onRemoveFile={removePendingFile}
             isReadingFiles={isReadingFiles}
             visionWarning={pendingImages.length > 0 && !isLikelyVisionModel(currentModel)}
+            contextStats={contextStats}
             showSystemPrompt={Boolean(sessionId)}
             hasSystemPrompt={Boolean(systemPrompt)}
             onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}

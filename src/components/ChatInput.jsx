@@ -18,6 +18,7 @@ const ChatInput = ({
   onRemoveFile,
   isReadingFiles = false,
   visionWarning = false,
+  contextStats = null,
   // 每会话系统提示词入口（仅已持久化的会话展示；Modal 由 ChatInterface 管理）
   showSystemPrompt = false,
   hasSystemPrompt = false,
@@ -252,6 +253,30 @@ const ChatInput = ({
             </button>
           </div>
         </div>
+        {/* 上下文预算提醒（占用 >= 75% 或已裁剪较早消息时展示） */}
+        {contextStats &&
+          contextStats.totalTokens > 0 &&
+          (contextStats.droppedCount > 0 || contextStats.ratio >= 0.75) && (
+            <div
+              className={`mt-1.5 text-center text-xs tabular-nums ${
+                contextStats.droppedCount > 0
+                  ? isDark
+                    ? 'text-amber-300/90'
+                    : 'text-amber-700'
+                  : classes.mutedText
+              }`}
+            >
+              {t('contextUsage', {
+                used: contextStats.keptTokens.toLocaleString(),
+                budget: contextStats.budget.toLocaleString(),
+              })}
+              {contextStats.droppedCount > 0 && (
+                <span className="ml-1">
+                  {t('contextTrimmed', { n: contextStats.droppedCount })}
+                </span>
+              )}
+            </div>
+          )}
         {/* 小屏收起免责提示，把纵向空间留给对话内容 */}
         <div className={`mt-2 text-center text-[13px] hidden sm:block ${classes.mutedText}`}>
           {t('disclaimer')}

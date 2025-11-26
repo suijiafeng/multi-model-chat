@@ -51,6 +51,7 @@ const ChatMessage = React.memo(
     canContinue = false,
     images,
     attachments,
+    usage,
     onRegenerate,
     onContinue,
     onEdit,
@@ -376,6 +377,24 @@ const ChatMessage = React.memo(
                     <Trash2 size={16} strokeWidth={1.75} />
                   </button>
                 </Popconfirm>
+              )}
+              {!isUser && !isError && usage && (
+                <span
+                  title={t('usageTokensDetail', {
+                    prompt: usage.promptTokens || 0,
+                    completion: usage.completionTokens || 0,
+                    total: usage.totalTokens || 0,
+                  })}
+                  className={`ml-2 text-xs tabular-nums select-none whitespace-nowrap ${classes.mutedText}`}
+                >
+                  {usage.estimated ? t('usageEstimatedPrefix') : ''}
+                  {usage.promptTokens || usage.completionTokens
+                    ? `↑${usage.promptTokens || 0} ↓${usage.completionTokens || 0}`
+                    : `${usage.totalTokens || 0} tok`}
+                  {typeof usage.durationMs === 'number'
+                    ? ` · ${(usage.durationMs / 1000).toFixed(1)}s`
+                    : ''}
+                </span>
               )}
             </div>
           )}

@@ -11,8 +11,22 @@ vi.mock('../store/db', () => ({
   deleteMessageFromDB: vi.fn(),
   deleteMessagesByIds: vi.fn(),
 }));
-vi.mock('../store/llmConfig', () => ({ getConfig: vi.fn(() => ({})) }));
-vi.mock('../utils/context', () => ({ trimConversation: vi.fn((m) => m) }));
+vi.mock('../store/llmConfig', () => ({
+  getConfig: vi.fn(() => ({})),
+  useLlmConfig: vi.fn(() => ({ contextTokens: 8000 })),
+}));
+vi.mock('../utils/context', () => ({
+  trimConversation: vi.fn((m) => m),
+  trimConversationWithStats: vi.fn((m) => ({
+    messages: m,
+    totalTokens: 0,
+    keptTokens: 0,
+    droppedCount: 0,
+    budget: 8000,
+    ratio: 0,
+  })),
+  estimateTokens: vi.fn(() => 0),
+}));
 vi.mock('../utils/attachments', () => ({ buildUserContent: vi.fn((t) => t) }));
 
 import { withSystemPrompt } from './useChat';

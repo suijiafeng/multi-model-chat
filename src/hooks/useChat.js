@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useReducer } from 'react';
+import { useState, useEffect, useRef, useCallback, useReducer, useMemo } from 'react';
 import { message as antdMessage } from 'antd';
 import { v4 as uuidv4 } from 'uuid';
 import { generateChatCompletion, generateTitle } from '../apis/chat';
@@ -10,8 +10,8 @@ import {
   deleteMessageFromDB,
   deleteMessagesByIds,
 } from '../store/db';
-import { getConfig } from '../store/llmConfig';
-import { trimConversation } from '../utils/context';
+import { getConfig, useLlmConfig } from '../store/llmConfig';
+import { trimConversationWithStats, estimateTokens } from '../utils/context';
 import { buildUserContent } from '../utils/attachments';
 
 // 消息落库的兜底封装：写入失败（最常见是 base64 图片撑爆存储配额）时
@@ -67,6 +67,10 @@ const messagesReducer = (state, action) => {
       return state.map((msg) =>
         msg.id === action.id ? { ...msg, text: action.payload, isError: false } : msg
       );
+    case 'SET_USAGE':
+      return state.map((msg) =>
+        msg.id === action.id ? { ...msg, usage: action.payload } : msg
+      );
     case 'REMOVE_MESSAGE':
       return state.filter((msg) => msg.id !== action.id);
     case 'TRUNCATE_AFTER': {
@@ -100,6 +104,7 @@ export const withSystemPrompt = (conversation, systemPrompt) => {
 
 export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt = '') => {
   const [messages, dispatchMessages] = useReducer(messagesReducer, []);
+  const llmConfig = useLlmConfig();
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   // 上一次生成被用户手动停止且已有部分内容时为 true，此时展示"继续生成"入口
@@ -282,8 +287,22 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
 
       let aiMessageContent = existingText;
       let hadError = false;
+      let capturedUsage = null;
+      const startedAt = Date.now();
       const abortController = new AbortController();
-      const { think, temperature, topP, maxTokens, reasoningEffort, backendActiveProfileId } = getConfig();
+      const {
+        think,
+        temperature,
+        topP,
+        maxTokens,
+        reasoningEffort,
+        contextTokens,
+        backendActiveProfileId,
+      } = getConfig();
+      const trimStats = trimConversationWithStats(
+        withSystemPrompt(conversation, systemPromptRef.current),
+        contextTokens
+      );
       streamingRef.current = {
         messageId: aiMessageId,
         sessionId: activeSessionId,
@@ -340,9 +359,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           {
             stream: true,
             model: currentModel,
-            // 注入每会话 system prompt 后，按 token 预算截断历史
-            // （trimConversation 会保留开头的 system 消息）
-            messages: trimConversation(withSystemPrompt(conversation, systemPromptRef.current)),
+            messages: trimStats.messages,
             options: { temperature, topP, maxTokens, reasoningEffort },
             think,
             profileId: backendActiveProfileId,
@@ -364,6 +381,26 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
                 streamingRef.current = null;
               }
 
+              const durationMs = Date.now() - startedAt;
+              const estOut = estimateTokens(aiMessageContent);
+              const finalUsage = hadError
+                ? null
+                : capturedUsage
+                ? { ...capturedUsage, durationMs }
+                : aiMessageContent
+                ? {
+                    promptTokens: trimStats.keptTokens,
+                    completionTokens: estOut,
+                    totalTokens: trimStats.keptTokens + estOut,
+                    estimated: true,
+                    durationMs,
+                  }
+                : null;
+
+              if (finalUsage) {
+                dispatchMessages({ type: 'SET_USAGE', id: aiMessageId, payload: finalUsage });
+              }
+
               // interrupted: false 显式覆盖——"继续生成"补完后清除中断标记
               await persistMessage(
                 {
@@ -372,6 +409,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
                   isUser: false,
                   isError: hadError,
                   interrupted: false,
+                  ...(finalUsage ? { usage: finalUsage } : {}),
                 },
                 activeSessionId
               );
@@ -414,6 +452,11 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
               hadError = true;
               aiMessageContent = aiMessageContent ? `${aiMessageContent}\n\n${chunk}` : chunk;
               dispatchMessages({ type: 'APPEND_ERROR', id: aiMessageId, payload: chunk });
+              return;
+            }
+
+            if (meta?.usage) {
+              capturedUsage = meta.usage;
               return;
             }
 
@@ -606,6 +649,11 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     abortAndPersistPending(pending);
   }, [abortAndPersistPending]);
 
+  const contextStats = useMemo(() => {
+    const conv = withSystemPrompt(toConversation(messages), systemPrompt);
+    return trimConversationWithStats(conv, llmConfig.contextTokens);
+  }, [messages, systemPrompt, llmConfig.contextTokens]);
+
   return {
     messages,
     input,
@@ -625,5 +673,6 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     continueGeneration,
     deleteMessage,
     autoFollowRef,
+    contextStats,
   };
 };
