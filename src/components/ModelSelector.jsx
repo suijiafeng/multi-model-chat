@@ -7,10 +7,12 @@ import {
   useLlmConfig,
   setCurrentModel,
   setCurrentSelection,
+  saveConfig,
   resolveProviderName,
   resolveCurrentModel,
   DEMO_MODELS,
 } from '../store/llmConfig';
+import { getBackendLlmProfiles } from '../apis/llm';
 
 const ModelSelector = React.memo(() => {
   const { isDark, classes } = useTheme();
@@ -38,9 +40,13 @@ const ModelSelector = React.memo(() => {
 
   // 跨服务商选择：切换激活 profile + 模型
   const handleProfileModelSelect = useCallback((profileId, model) => {
-    setCurrentSelection(profileId, model);
+    if (providerName === 'backend') {
+      saveConfig({ backendActiveProfileId: profileId, model, currentModel: model });
+    } else {
+      setCurrentSelection(profileId, model);
+    }
     setIsOpen(false);
-  }, []);
+  }, [providerName]);
 
   // 点击组件外部时收起下拉
   useEffect(() => {
@@ -156,12 +162,24 @@ const EmptyHint = ({ isDark, children, onClear, clearLabel }) => (
 const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSelect, isDark, onOpenSettings }) => {
   const { t } = useLanguage();
   const [remoteModels, setRemoteModels] = useState(null);
+  const [backendProfiles, setBackendProfiles] = useState(null);
   const [query, setQuery] = useState('');
 
   // ollama / backend（服务器托管）模式的模型列表来自后端，需异步拉取
   useEffect(() => {
     if (providerName !== 'ollama' && providerName !== 'backend') return;
     let cancelled = false;
+    if (providerName === 'backend') {
+      getBackendLlmProfiles()
+        .then((res) => {
+          if (cancelled) return;
+          const list = Array.isArray(res?.data?.profiles) ? res.data.profiles : [];
+          if (list.length > 0) {
+            setBackendProfiles(list);
+          }
+        })
+        .catch(() => {});
+    }
     import('../apis/models').then(({ getModels }) =>
       getModels()
         .then((res) => {
@@ -173,18 +191,28 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
     return () => {
       cancelled = true;
     };
-  }, [providerName]);
+  }, [providerName, config.backendActiveProfileId, config.currentModel]);
 
-  // custom：按服务商分组展示。每组只列"启用的模型"（设置里勾选的子集）；
-  // 全部取消勾选的服务商整组隐藏，保持切换列表干净
+  // custom / backend（多服务商托管）：按服务商分组展示
   const customGroups = useMemo(() => {
-    if (providerName !== 'custom') return null;
-    return config.profiles
-      .map((p) => ({ ...p, displayModels: p.enabledModels || [] }))
-      .filter((p) => p.displayModels.length > 0);
-  }, [providerName, config.profiles]);
+    if (providerName === 'custom') {
+      return config.profiles
+        .map((p) => ({ ...p, displayModels: p.enabledModels || [] }))
+        .filter((p) => p.displayModels.length > 0);
+    }
+    if (providerName === 'backend' && backendProfiles?.length) {
+      return backendProfiles
+        .map((p) => ({
+          ...p,
+          displayModels: p.enabledModels?.length ? p.enabledModels : p.model ? [p.model] : [],
+        }))
+        .filter((p) => p.displayModels.length > 0);
+    }
+    return null;
+  }, [providerName, config.profiles, backendProfiles]);
 
   const flatModels = useMemo(() => {
+    if (customGroups) return null;
     if (providerName === 'custom') return null;
     if (providerName === 'demo') return DEMO_MODELS;
     if (providerName === 'backend') {
@@ -192,7 +220,7 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
       return remoteModels || (config.model ? [config.model] : []);
     }
     return remoteModels || config.models;
-  }, [providerName, remoteModels, config.model, config.models]);
+  }, [customGroups, providerName, remoteModels, config.model, config.models]);
 
   // 搜索框常驻：曾按"模型多于 8 个才显示"做过降噪，实际反而让用户找不到搜索入口，
   // 且面板头布局会随模型数量变化跳动，得不偿失
@@ -213,8 +241,8 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
     : flatModels;
 
   const body = (() => {
-    if (providerName === 'custom') {
-      if (!customGroups || customGroups.length === 0) {
+    if (customGroups !== null) {
+      if (customGroups.length === 0) {
         return <EmptyHint isDark={isDark}>{t('noModelsCustom')}</EmptyHint>;
       }
       if (!filteredGroups || filteredGroups.length === 0) {
@@ -224,6 +252,10 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
           </EmptyHint>
         );
       }
+      const activeId =
+        providerName === 'backend'
+          ? config.backendActiveProfileId || customGroups[0]?.id
+          : config.activeProfileId;
       return filteredGroups.map((profile, idx) => (
         <div key={profile.id}>
           <GroupLabel name={profile.name} isDark={isDark} first={idx === 0} />
@@ -231,7 +263,7 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
             <ModelItem
               key={`${profile.id}:${model}`}
               model={model}
-              isActive={profile.id === config.activeProfileId && currentModel === model}
+              isActive={profile.id === activeId && currentModel === model}
               onClick={() => onProfileSelect(profile.id, model)}
               isDark={isDark}
             />

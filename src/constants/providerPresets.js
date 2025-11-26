@@ -15,6 +15,14 @@ export const PROVIDER_PRESETS = [
     docs: 'https://platform.openai.com/api-keys',
   },
   {
+    id: 'anthropic',
+    name: 'Anthropic (Claude)',
+    apiUrl: 'https://api.anthropic.com/v1',
+    apiFormat: 'anthropic',
+    fallbackModels: ['claude-sonnet-4-5', 'claude-opus-4-5', 'claude-haiku-4-5'],
+    docs: 'https://console.anthropic.com/settings/keys',
+  },
+  {
     id: 'gemini',
     name: 'Google Gemini',
     apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',

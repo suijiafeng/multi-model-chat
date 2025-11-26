@@ -283,7 +283,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       let aiMessageContent = existingText;
       let hadError = false;
       const abortController = new AbortController();
-      const { think } = getConfig();
+      const { think, temperature, topP, maxTokens, reasoningEffort, backendActiveProfileId } = getConfig();
       streamingRef.current = {
         messageId: aiMessageId,
         sessionId: activeSessionId,
@@ -343,8 +343,9 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
             // 注入每会话 system prompt 后，按 token 预算截断历史
             // （trimConversation 会保留开头的 system 消息）
             messages: trimConversation(withSystemPrompt(conversation, systemPromptRef.current)),
-            options: {},
+            options: { temperature, topP, maxTokens, reasoningEffort },
             think,
+            profileId: backendActiveProfileId,
             session_id: activeSessionId,
             chat_id: activeSessionId,
             id: uuidv4(),

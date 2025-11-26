@@ -2,7 +2,13 @@
 // 覆盖：跨 chunk 半截标签、流结束冲刷、尾部字符不丢失（旧实现的回归 bug）、
 // 以及 reasoning 字段的跨平台兼容（reasoning_content / reasoning）。
 import { describe, it, expect } from 'vitest';
-import { createThinkSplitter, deltaReasoning } from './thinkTags';
+import {
+  createThinkSplitter,
+  deltaReasoning,
+  buildProviderThinkParams,
+  buildSamplingParams,
+  createSseThinkAdapter,
+} from './thinkTags';
 
 // 把若干 chunk 依次喂给分流器并 flush，聚合出最终的可见文本与思考文本
 const run = (chunks) => {
@@ -76,5 +82,49 @@ describe('deltaReasoning', () => {
   it('无思考字段时返回空串', () => {
     expect(deltaReasoning({ content: 'c' })).toBe('');
     expect(deltaReasoning(undefined)).toBe('');
+  });
+});
+
+describe('buildProviderThinkParams & buildSamplingParams & usage', () => {
+  it('applies reasoningEffort to Anthropic, Gemini, and OpenAI reasoning models', () => {
+    expect(buildProviderThinkParams('https://api.anthropic.com/v1', true, 'high')).toEqual({
+      thinking: { type: 'enabled', budget_tokens: 8192 },
+    });
+    expect(buildProviderThinkParams('https://generativelanguage.googleapis.com/v1beta/openai', true, 'low')).toEqual({
+      reasoning_effort: 'low',
+    });
+    expect(buildProviderThinkParams('https://api.openai.com/v1', true, 'high', 'gpt-5')).toEqual({
+      reasoning_effort: 'high',
+    });
+  });
+
+  it('builds sampling params and switches max_tokens vs max_completion_tokens', () => {
+    expect(buildSamplingParams({ model: 'gpt-5', temperature: 0.7, topP: 0.9, maxTokens: 1024 })).toEqual({
+      temperature: 0.7,
+      top_p: 0.9,
+      max_completion_tokens: 1024,
+    });
+    expect(buildSamplingParams({ model: 'o3', temperature: 0.7, topP: 0.9, maxTokens: 512 })).toEqual({
+      top_p: 0.9,
+      max_completion_tokens: 512,
+    });
+    expect(buildSamplingParams({ model: 'deepseek-chat', temperature: 0.5, maxTokens: 2048 })).toEqual({
+      temperature: 0.5,
+      max_tokens: 2048,
+    });
+  });
+
+  it('emits usage metadata from SSE chunk', () => {
+    const { dataParser } = createSseThinkAdapter(() => {}, false);
+    const res = dataParser({
+      choices: [],
+      usage: { prompt_tokens: 120, completion_tokens: 45, total_tokens: 165 },
+    });
+    expect(res).toEqual([
+      {
+        content: '',
+        meta: { usage: { promptTokens: 120, completionTokens: 45, totalTokens: 165 } },
+      },
+    ]);
   });
 });

@@ -4,11 +4,17 @@ import { Zap, CheckCircle2, XCircle, Loader2, Trash2, Plus, ExternalLink, X } fr
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { getConfig, saveConfig, saveProfiles, resolveProviderName } from '../store/llmConfig';
-import { getBackendLlmConfig, saveBackendLlmConfig, testBackendLlmConfig } from '../apis/llm';
+import {
+  getBackendLlmConfig,
+  getBackendLlmProfiles,
+  saveBackendLlmProfiles,
+  testBackendLlmConfig,
+} from '../apis/llm';
 import { USE_LOCAL_DATA } from '../constants';
 import { PROVIDER_PRESETS } from '../constants/providerPresets';
 import { WebCryptoUnavailableError } from '../utils/keyVault';
 import i18n from '../locales/i18n';
+import { isAnthropicApi, normalizeAnthropicUrls, ANTHROPIC_VERSION } from '../apis/providers/anthropic';
 import {
   normalizeOpenAiUrls,
   filterChatModels,
@@ -18,11 +24,21 @@ import {
   isTokenLimitParamError,
 } from '../utils/modelList';
 
-// 从任意 OpenAI 兼容平台拉取模型 id 列表（浏览器直连，用于 custom 模式）。
-const fetchOpenAiModelIds = async (baseUrl, apiKey) => {
-  const { modelsUrl } = normalizeOpenAiUrls(baseUrl);
-  const headers = {};
-  if (apiKey.trim()) headers['Authorization'] = `Bearer ${apiKey.trim()}`;
+// 从任意 OpenAI 兼容或 Anthropic 平台拉取模型 id 列表（浏览器直连，用于 custom 模式）。
+const fetchOpenAiModelIds = async (baseUrl, apiKey, apiFormat = '') => {
+  const isAnthropic = isAnthropicApi(baseUrl, apiFormat);
+  const modelsUrl = isAnthropic
+    ? normalizeAnthropicUrls(baseUrl).modelsUrl
+    : normalizeOpenAiUrls(baseUrl).modelsUrl;
+  const headers = isAnthropic
+    ? {
+        'anthropic-version': ANTHROPIC_VERSION,
+        'anthropic-dangerous-direct-browser-access': 'true',
+        ...(apiKey.trim() ? { 'x-api-key': apiKey.trim() } : {}),
+      }
+    : apiKey.trim()
+    ? { Authorization: `Bearer ${apiKey.trim()}` }
+    : {};
   let res;
   try {
     res = await fetch(modelsUrl, { headers, signal: AbortSignal.timeout(10000) });
@@ -40,22 +56,37 @@ const fetchOpenAiModelIds = async (baseUrl, apiKey) => {
 // 模型可用性探测（浏览器直连，custom 模式）：向所选模型发一条最小对话请求。
 // 接口连通 ≠ 模型可用——模型名拼错、无权限、欠费只有真正调用一次才会暴露。
 // 非流式、限制 token 数为个位数/极小值，代价可忽略；返回耗时毫秒数。
-const probeModelCompletion = async (baseUrl, apiKey, model, abortSignal) => {
-  const { chatUrl } = normalizeOpenAiUrls(baseUrl);
-  const headers = { 'Content-Type': 'application/json' };
-  if (apiKey.trim()) headers['Authorization'] = `Bearer ${apiKey.trim()}`;
+const probeModelCompletion = async (baseUrl, apiKey, model, abortSignal, apiFormat = '') => {
+  const isAnthropic = isAnthropicApi(baseUrl, apiFormat);
+  const chatUrl = isAnthropic
+    ? normalizeAnthropicUrls(baseUrl).messagesUrl
+    : normalizeOpenAiUrls(baseUrl).chatUrl;
+  const headers = isAnthropic
+    ? {
+        'Content-Type': 'application/json',
+        'anthropic-version': ANTHROPIC_VERSION,
+        'anthropic-dangerous-direct-browser-access': 'true',
+        ...(apiKey.trim() ? { 'x-api-key': apiKey.trim() } : {}),
+      }
+    : {
+        'Content-Type': 'application/json',
+        ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}),
+      };
   const startedAt = Date.now();
   // 真跑一次推理比 /models 慢得多，超时放宽；外部 abortSignal（切换服务商等）可提前终止
   const timeout = AbortSignal.timeout(30000);
   const signal = abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout;
 
   const sendProbe = async (useCompletionTokens) => {
+    const body = isAnthropic
+      ? { model, max_tokens: 16, messages: [{ role: 'user', content: 'Hi' }] }
+      : buildProbeBody(model, useCompletionTokens);
     let res;
     try {
       res = await fetch(chatUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify(buildProbeBody(model, useCompletionTokens)),
+        body: JSON.stringify(body),
         signal,
       });
     } catch (error) {
@@ -76,9 +107,9 @@ const probeModelCompletion = async (baseUrl, apiKey, model, abortSignal) => {
     return { ok: false, status: res.status, detail };
   };
 
-  const initialUseCompletion = usesMaxCompletionTokens(model);
+  const initialUseCompletion = !isAnthropic && usesMaxCompletionTokens(model);
   let result = await sendProbe(initialUseCompletion);
-  if (!result.ok && isTokenLimitParamError(result.status, result.detail)) {
+  if (!isAnthropic && !result.ok && isTokenLimitParamError(result.status, result.detail)) {
     result = await sendProbe(!initialUseCompletion);
   }
   if (!result.ok) {
@@ -118,22 +149,28 @@ const snapshotOf = ({
   provider,
   contextTokens,
   think,
+  temperature,
+  topP,
+  maxTokens,
+  reasoningEffort,
   selectedId,
   profiles,
-  backendApiUrl,
-  backendApiKey,
-  backendClearApiKey,
-  backendModel,
-  backendProvider,
+  backendActiveId,
+  backendProfiles,
 }) =>
   JSON.stringify({
     provider,
     contextTokens,
     think,
+    temperature,
+    topP,
+    maxTokens,
+    reasoningEffort,
     selectedId,
     profiles: (profiles || []).map((p) => ({
       id: p.id,
       name: p.name,
+      apiFormat: p.apiFormat || '',
       apiUrl: p.apiUrl,
       apiKey: p.apiKey,
       clearApiKey: Boolean(p.clearApiKey),
@@ -141,11 +178,18 @@ const snapshotOf = ({
       enabledModels: p.enabledModels,
     })),
     backend: {
-      backendApiUrl,
-      backendApiKey,
-      backendClearApiKey: Boolean(backendClearApiKey),
-      backendModel,
-      backendProvider,
+      backendActiveId,
+      backendProfiles: (backendProfiles || []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        provider: p.provider,
+        apiUrl: p.apiUrl,
+        apiKey: p.apiKey,
+        clearApiKey: Boolean(p.clearApiKey),
+        models: p.models,
+        enabledModels: p.enabledModels,
+        model: p.model,
+      })),
     },
   });
 
@@ -168,6 +212,10 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const [selectedId, setSelectedId] = useState('');
   const [contextTokens, setContextTokens] = useState(8000);
   const [think, setThink] = useState(false);
+  const [temperature, setTemperature] = useState(null);
+  const [topP, setTopP] = useState(null);
+  const [maxTokens, setMaxTokens] = useState(null);
+  const [reasoningEffort, setReasoningEffort] = useState('medium');
   // 连接测试状态：idle | testing | ok | fail
   const [testState, setTestState] = useState('idle');
   const [testMessage, setTestMessage] = useState('');
@@ -185,21 +233,18 @@ const SettingsModal = ({ isOpen, onClose }) => {
   // 验证期间切换服务商/关闭弹窗时终止在途探测请求（否则过期结果会写回新卡片的状态）
   const verifyAbortRef = useRef(null);
 
-  // "服务器托管"模式专用状态：配置存在后端账号下，不进 localStorage
-  const [backendApiUrl, setBackendApiUrl] = useState('');
-  const [backendApiKey, setBackendApiKey] = useState('');
-  const [backendModel, setBackendModel] = useState('');
-  const [backendProvider, setBackendProvider] = useState('custom'); // custom=OpenAI 兼容 | ollama=原生
-  const [backendHasApiKey, setBackendHasApiKey] = useState(false);
-  const [backendClearApiKey, setBackendClearApiKey] = useState(false);
+  // "服务器托管"模式专用状态：多服务商 Profile 存在后端账号下，不进 localStorage
+  const [backendProfiles, setBackendProfiles] = useState([]);
+  const [backendActiveId, setBackendActiveId] = useState('');
   const [backendLoading, setBackendLoading] = useState(false);
   const [backendLoadError, setBackendLoadError] = useState('');
   const [backendTestState, setBackendTestState] = useState('idle');
   const [backendTestMessage, setBackendTestMessage] = useState('');
-  const backendModelEditedRef = useRef(false);
-  const lastBackendFetchRef = useRef('');
+  const [backendModelsLoading, setBackendModelsLoading] = useState(false);
+  const lastBackendFetchSigRef = useRef(new Map());
 
   const selected = profiles.find((p) => p.id === selectedId) || null;
+  const selectedBackend = backendProfiles.find((p) => p.id === backendActiveId) || backendProfiles[0] || null;
 
   // provider 不再是用户显式选的"模式"，而是从选中的服务商推导出来的结果：
   //   选中「服务器托管」→ backend；选中任意模型服务商 → custom；
@@ -248,58 +293,91 @@ const SettingsModal = ({ isOpen, onClose }) => {
     setSelectedId(nextSelectedId);
     setContextTokens(config.contextTokens);
     setThink(config.think);
+    setTemperature(config.temperature ?? null);
+    setTopP(config.topP ?? null);
+    setMaxTokens(config.maxTokens ?? null);
+    setReasoningEffort(config.reasoningEffort || 'medium');
     setTestState('idle');
     setTestMessage('');
     setBackendLoadError('');
-    setBackendClearApiKey(false);
     // 基线 = 刚加载进来的这份值，之后任何差异都算"未保存的修改"
     setBaseline(
       snapshotOf({
         provider: nextProvider,
         contextTokens: config.contextTokens,
         think: config.think,
+        temperature: config.temperature ?? null,
+        topP: config.topP ?? null,
+        maxTokens: config.maxTokens ?? null,
+        reasoningEffort: config.reasoningEffort || 'medium',
         selectedId: nextSelectedId,
         profiles: nextProfiles,
-        backendApiUrl,
-        backendApiKey,
-        backendClearApiKey: false,
-        backendModel,
-        backendProvider,
+        backendActiveId,
+        backendProfiles,
       })
     );
     lastFetchSigRef.current = new Map();
-    backendModelEditedRef.current = false;
-    lastBackendFetchRef.current = '';
+    lastBackendFetchSigRef.current = new Map();
 
     // 服务器托管模式的配置存在后端，需要单独拉取（依赖登录 session）
     if (!USE_LOCAL_DATA) {
       setBackendLoading(true);
       setBackendTestState('idle');
       setBackendTestMessage('');
-      getBackendLlmConfig()
+      getBackendLlmProfiles()
+        .catch(() => getBackendLlmConfig().then((r) => ({
+          data: {
+            activeProfileId: 'default',
+            profiles: r.data?.apiUrl
+              ? [{
+                  id: 'default',
+                  name: r.data.provider === 'ollama' ? 'Ollama' : r.data.provider === 'anthropic' ? 'Anthropic' : 'Default',
+                  provider: r.data.provider || 'custom',
+                  apiUrl: r.data.apiUrl,
+                  hasApiKey: Boolean(r.data.hasApiKey),
+                  apiKeyMask: '',
+                  models: r.data.model ? [r.data.model] : [],
+                  enabledModels: r.data.model ? [r.data.model] : [],
+                  model: r.data.model || '',
+                }]
+              : [],
+          },
+        })))
         .then((res) => {
-          const url = res.data?.apiUrl || '';
-          const model = res.data?.model || '';
-          const bp = res.data?.provider === 'ollama' ? 'ollama' : 'custom';
-          setBackendApiUrl(url);
-          setBackendModel(model);
-          setBackendProvider(bp);
-          setBackendHasApiKey(Boolean(res.data?.hasApiKey));
-          setBackendApiKey('');
-          setBackendClearApiKey(false);
-          backendModelEditedRef.current = Boolean(res.data?.model);
-          // 后端配置是异步落地的，并进基线，避免被当成"用户改动"
+          const loaded = (res.data?.profiles || []).map((p) => ({
+            id: p.id,
+            name: p.name || 'Custom',
+            provider: p.provider || 'custom',
+            apiUrl: p.apiUrl || '',
+            apiKey: '',
+            apiKeyMask: p.apiKeyMask || '',
+            hasApiKey: Boolean(p.hasApiKey),
+            clearApiKey: false,
+            models: Array.isArray(p.models) ? p.models : [],
+            enabledModels: Array.isArray(p.enabledModels) ? p.enabledModels : [],
+            model: p.model || '',
+          }));
+          const activeId = res.data?.activeProfileId || loaded[0]?.id || '';
+          setBackendProfiles(loaded);
+          setBackendActiveId(activeId);
           setBaseline((prev) => {
             if (prev === null) return prev;
             const obj = JSON.parse(prev);
             return JSON.stringify({
               ...obj,
               backend: {
-                backendApiUrl: url,
-                backendApiKey: '',
-                backendClearApiKey: false,
-                backendModel: model,
-                backendProvider: bp,
+                backendActiveId: activeId,
+                backendProfiles: loaded.map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  provider: p.provider,
+                  apiUrl: p.apiUrl,
+                  apiKey: '',
+                  clearApiKey: false,
+                  models: p.models,
+                  enabledModels: p.enabledModels,
+                  model: p.model,
+                })),
               },
             });
           });
@@ -321,13 +399,14 @@ const SettingsModal = ({ isOpen, onClose }) => {
     provider,
     contextTokens,
     think,
+    temperature,
+    topP,
+    maxTokens,
+    reasoningEffort,
     selectedId,
     profiles,
-    backendApiUrl,
-    backendApiKey,
-    backendClearApiKey,
-    backendModel,
-    backendProvider,
+    backendActiveId,
+    backendProfiles,
   });
   const dirty = baseline !== null && baseline !== formSnapshot;
 
@@ -345,6 +424,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       const profile = {
         id: preset.id,
         name: preset.name,
+        apiFormat: preset.apiFormat || '',
         apiUrl: preset.apiUrl,
         apiKey: '',
         apiKeyMask: '',
@@ -375,6 +455,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       {
         id,
         name: t('set.customProviderDefaultName'),
+        apiFormat: '',
         apiUrl: '',
         apiKey: '',
         apiKeyMask: '',
@@ -445,7 +526,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
     let fetchedIds = [];
     let modelsError = null;
     try {
-      fetchedIds = await fetchOpenAiModelIds(selected.apiUrl, apiKey);
+      fetchedIds = await fetchOpenAiModelIds(selected.apiUrl, apiKey, selected.apiFormat);
       if (fetchedIds.length > 0) {
         applyFetchedModels(fetchedIds);
         lastFetchSigRef.current.set(selected.id, selected.apiUrl.trim() + '|' + apiKey);
@@ -475,7 +556,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
     }
 
     try {
-      const elapsedMs = await probeModelCompletion(selected.apiUrl, apiKey, modelToProbe, controller.signal);
+      const elapsedMs = await probeModelCompletion(
+        selected.apiUrl,
+        apiKey,
+        modelToProbe,
+        controller.signal,
+        selected.apiFormat
+      );
       if (controller.signal.aborted) return;
       const needAutoEnable = !(selected.enabledModels || []).length;
       if (needAutoEnable) {
@@ -542,7 +629,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
       const model = modelsToVerify[i];
       setBatchResults((prev) => ({ ...prev, [model]: { status: 'testing' } }));
       try {
-        const ms = await probeModelCompletion(selected.apiUrl, apiKey, model, controller.signal);
+        const ms = await probeModelCompletion(
+          selected.apiUrl,
+          apiKey,
+          model,
+          controller.signal,
+          selected.apiFormat
+        );
         setBatchResults((prev) => ({ ...prev, [model]: { status: 'ok', ms } }));
       } catch (error) {
         if (controller.signal.aborted) return; // 被终止：直接退出，状态由切换方重置
@@ -603,7 +696,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
 
     setModelsAutoLoading(true);
     try {
-      const ids = await fetchOpenAiModelIds(selected.apiUrl, apiKey);
+      const ids = await fetchOpenAiModelIds(selected.apiUrl, apiKey, selected.apiFormat);
       lastFetchSigRef.current.set(selected.id, sig);
       if (ids.length) {
         applyFetchedModels(ids);
@@ -618,66 +711,160 @@ const SettingsModal = ({ isOpen, onClose }) => {
     }
   };
 
-  // 自动拉取模型：backend 模式下由服务端拉取（绕开浏览器 CORS），填好地址后防抖触发，
-  // 仅在用户还没填模型名时自动填充。
-  useEffect(() => {
-    if (provider !== 'backend' || USE_LOCAL_DATA) return;
-    const base = backendApiUrl.trim();
-    if (!base || backendLoading || backendModelEditedRef.current) return;
-    const sig = base + '|' + backendApiKey.trim();
-    if (sig === lastBackendFetchRef.current) return;
+  const updateSelectedBackend = (patch) => {
+    setBackendProfiles((prev) =>
+      prev.map((p) => (p.id === (selectedBackend?.id || backendActiveId) ? { ...p, ...patch } : p))
+    );
+  };
 
-    const timer = setTimeout(async () => {
-      try {
-        const res = await testBackendLlmConfig({ apiUrl: base, apiKey: backendApiKey.trim() });
-        lastBackendFetchRef.current = sig;
-        const ids = (res.data?.data || []).map((m) => m.id).filter(Boolean);
-        if (ids.length && !backendModelEditedRef.current) {
-          setBackendModel((prev) => (ids.includes(prev) ? prev : ids[0]));
-          setBackendTestState('ok');
-          setBackendTestMessage(t('set.modelsAutoFetched', { n: ids.length }));
-        }
-      } catch {
-        lastBackendFetchRef.current = sig; // 静默，用户可手动点"测试连接"看具体错误
+  const addBackendProfile = (preset = null) => {
+    const id = `hosted-${Date.now()}-${customSeq++}`;
+    const providerType =
+      preset?.apiFormat === 'anthropic'
+        ? 'anthropic'
+        : preset?.id === 'ollama-local'
+        ? 'ollama'
+        : 'custom';
+    const next = {
+      id,
+      name: preset ? preset.name : t('set.customProviderDefaultName'),
+      provider: providerType,
+      apiUrl: preset ? preset.apiUrl : '',
+      apiKey: '',
+      apiKeyMask: '',
+      hasApiKey: false,
+      clearApiKey: false,
+      models: preset ? [...preset.fallbackModels] : [],
+      enabledModels: [],
+      model: '',
+    };
+    setBackendProfiles((prev) => [...prev, next]);
+    setBackendActiveId(id);
+    setBackendTestState('idle');
+    setBackendTestMessage('');
+  };
+
+  const removeSelectedBackend = () => {
+    if (!selectedBackend) return;
+    setBackendProfiles((prev) => {
+      const next = prev.filter((p) => p.id !== selectedBackend.id);
+      setBackendActiveId(next[0]?.id || '');
+      return next;
+    });
+    setBackendTestState('idle');
+    setBackendTestMessage('');
+  };
+
+  const loadBackendModelsOnDemand = async () => {
+    if (provider !== 'backend' || USE_LOCAL_DATA || !selectedBackend) return;
+    const base = selectedBackend.apiUrl?.trim();
+    if (!base) return;
+    const sig = `${base}|${selectedBackend.apiKey?.trim() || ''}|${selectedBackend.provider}`;
+    if (sig === lastBackendFetchSigRef.current.get(selectedBackend.id)) return;
+
+    setBackendModelsLoading(true);
+    try {
+      const res = await testBackendLlmConfig({
+        apiUrl: base,
+        apiKey: selectedBackend.clearApiKey ? '' : selectedBackend.apiKey?.trim() || '',
+        provider: selectedBackend.provider,
+        profileId: selectedBackend.id,
+      });
+      lastBackendFetchSigRef.current.set(selectedBackend.id, sig);
+      const rawIds = (res.data?.data || []).map((m) => m.id).filter(Boolean);
+      const ids = filterChatModels(rawIds);
+      if (ids.length) {
+        const targetId = selectedBackend.id;
+        setBackendProfiles((prev) =>
+          prev.map((p) =>
+            p.id === targetId
+              ? { ...p, models: [...new Set([...ids, ...(p.enabledModels || [])])] }
+              : p
+          )
+        );
+        setBackendTestState('ok');
+        setBackendTestMessage(t('set.modelsFetched', { n: ids.length }));
       }
-    }, 900);
-    return () => clearTimeout(timer);
-  }, [provider, backendApiUrl, backendApiKey, backendLoading, t]);
+    } catch {
+      lastBackendFetchSigRef.current.set(selectedBackend.id, sig);
+    } finally {
+      setBackendModelsLoading(false);
+    }
+  };
 
-  // 后端模式连接测试：让服务端用当前表单里的地址/密钥去拉模型列表（绕开浏览器 CORS）。
+  // 后端模式连接测试：让服务端用当前托管服务的地址/密钥去拉模型列表并探测可用性（绕开浏览器 CORS）。
   const handleBackendTest = async () => {
-    if (!backendApiUrl.trim()) {
+    if (!selectedBackend?.apiUrl?.trim()) {
       message.warning(t('set.fillApiUrlFirst'));
       return;
     }
     setBackendTestState('testing');
     setBackendTestMessage('');
+    const targetId = selectedBackend.id;
+    const apiUrlTrimmed = selectedBackend.apiUrl.trim();
+    const apiKeyTrimmed = selectedBackend.clearApiKey ? '' : selectedBackend.apiKey?.trim() || '';
     try {
-      const res = await testBackendLlmConfig({
-        apiUrl: backendApiUrl.trim(),
-        apiKey: backendApiKey.trim(),
-      });
-      const ids = (res.data?.data || []).map((m) => m.id).filter(Boolean);
-      if (ids.length > 0) {
-        setBackendModel((prev) => (ids.includes(prev) ? prev : ids[0]));
+      let fetchedIds = [];
+      try {
+        const res = await testBackendLlmConfig({
+          apiUrl: apiUrlTrimmed,
+          apiKey: apiKeyTrimmed,
+          provider: selectedBackend.provider,
+          profileId: targetId,
+        });
+        fetchedIds = filterChatModels((res.data?.data || []).map((m) => m.id).filter(Boolean));
+        if (fetchedIds.length > 0) {
+          setBackendProfiles((prev) =>
+            prev.map((p) =>
+              p.id === targetId
+                ? { ...p, models: [...new Set([...fetchedIds, ...(p.enabledModels || [])])] }
+                : p
+            )
+          );
+        }
+      } catch {
+        // 部分平台不开放 /models，仍继续尝试探测已填模型
       }
 
-      // 第二步：有确定的模型就让服务端向它发一条最小对话请求，验证模型真实可用
-      const modelToProbe = (backendModel || ids[0] || '').trim();
+      const modelToProbe = pickProbeModel({
+        selectedModel: selectedBackend.model,
+        enabledModels: selectedBackend.enabledModels,
+        fetchedIds,
+      });
       if (modelToProbe) {
         const probe = await testBackendLlmConfig({
-          apiUrl: backendApiUrl.trim(),
-          apiKey: backendApiKey.trim(),
+          apiUrl: apiUrlTrimmed,
+          apiKey: apiKeyTrimmed,
           model: modelToProbe,
-          provider: backendProvider,
+          provider: selectedBackend.provider,
+          profileId: targetId,
         });
+        const needAutoEnable = !(selectedBackend.enabledModels || []).length;
+        if (needAutoEnable) {
+          setBackendProfiles((prev) =>
+            prev.map((p) =>
+              p.id === targetId
+                ? {
+                    ...p,
+                    models: [...new Set([...(p.models || []), modelToProbe])],
+                    enabledModels: [modelToProbe],
+                    model: modelToProbe,
+                  }
+                : p
+            )
+          );
+        }
         setBackendTestState('ok');
         setBackendTestMessage(
-          t('set.modelUsable', { model: modelToProbe, ms: probe.data?.elapsedMs ?? '?' })
+          needAutoEnable
+            ? t('set.modelUsableAutoEnabled', { model: modelToProbe, ms: probe.data?.elapsedMs ?? '?' })
+            : t('set.modelUsable', { model: modelToProbe, ms: probe.data?.elapsedMs ?? '?' })
         );
       } else {
         setBackendTestState('ok');
-        setBackendTestMessage(ids.length > 0 ? t('set.connOkWithModels', { n: ids.length }) : t('set.connOkNoModel'));
+        setBackendTestMessage(
+          fetchedIds.length > 0 ? t('set.connOkWithModels', { n: fetchedIds.length }) : t('set.connOkNoModel')
+        );
       }
     } catch (error) {
       setBackendTestState('fail');
@@ -699,6 +886,10 @@ const SettingsModal = ({ isOpen, onClose }) => {
           currentModel: 'demo-assistant',
           contextTokens: contextTokens || 8000,
           think,
+          temperature,
+          topP,
+          maxTokens,
+          reasoningEffort,
         });
         message.success(t('settingsSaved'));
         setBaseline(formSnapshot);
@@ -746,43 +937,75 @@ const SettingsModal = ({ isOpen, onClose }) => {
               currentModel: active.model,
               contextTokens: contextTokens || 8000,
               think,
+              temperature,
+              topP,
+              maxTokens,
+              reasoningEffort,
             }
           : {
               provider: 'demo',
               currentModel: 'demo-assistant',
               contextTokens: contextTokens || 8000,
               think,
+              temperature,
+              topP,
+              maxTokens,
+              reasoningEffort,
             }
       );
     } else if (provider === 'backend') {
-      if (!backendApiUrl.trim()) {
+      const validHosted = backendProfiles
+        .map((p) => {
+          const models = [...new Set((p.models || []).map((m) => m.trim()).filter(Boolean))];
+          const enabled = (p.enabledModels || []).filter((m) => models.includes(m));
+          const fallbackModel = (p.model || '').trim() || enabled[0] || '';
+          const mergedModels = fallbackModel && !models.includes(fallbackModel) ? [...models, fallbackModel] : models;
+          const mergedEnabled = enabled.length ? enabled : fallbackModel ? [fallbackModel] : [];
+          return {
+            ...p,
+            apiUrl: (p.apiUrl || '').trim(),
+            apiKey: p.clearApiKey ? '' : (p.apiKey || '').trim(),
+            models: mergedModels,
+            enabledModels: mergedEnabled,
+            model: mergedEnabled.includes(p.model) ? p.model : mergedEnabled[0] || '',
+          };
+        })
+        .filter((p) => p.apiUrl);
+
+      if (validHosted.length === 0) {
         message.warning(t('set.fillApiUrl'));
         return;
       }
-      if (!backendModel.trim()) {
+      const activeHosted =
+        validHosted.find((p) => p.id === backendActiveId && p.enabledModels.length) ||
+        validHosted.find((p) => p.enabledModels.length) ||
+        null;
+      if (!activeHosted) {
         message.warning(t('set.fillModelName'));
         return;
       }
+      let savedRes;
       try {
-        // apiKey 为空表示"沿用后端已保存的旧值"，除非用户显式点击清除密钥
-        await saveBackendLlmConfig({
-          apiUrl: backendApiUrl,
-          apiKey: backendApiKey,
-          model: backendModel,
-          provider: backendProvider,
-          clearApiKey: backendClearApiKey,
+        savedRes = await saveBackendLlmProfiles({
+          profiles: validHosted,
+          activeProfileId: activeHosted.id,
         });
       } catch (error) {
         message.error(t('set.saveToServerFailed', { msg: error.response?.data?.message || error.message }));
         return;
       }
-      // 本地只记一个指针：当前用的是 backend 模式 + 展示哪个模型，真正的 Key 留在服务端
+      const savedActiveId = savedRes?.data?.activeProfileId || activeHosted.id;
       saveConfig({
         provider: 'backend',
-        currentModel: backendModel.trim(),
-        model: backendModel.trim(),
+        backendActiveProfileId: savedActiveId,
+        currentModel: activeHosted.model,
+        model: activeHosted.model,
         contextTokens: contextTokens || 8000,
         think,
+        temperature,
+        topP,
+        maxTokens,
+        reasoningEffort,
       });
     }
     message.success(t('settingsSaved'));
@@ -871,21 +1094,18 @@ const SettingsModal = ({ isOpen, onClose }) => {
             id: BACKEND_ID,
             isBackend: true,
             name: t('backendHosted'),
-            hasKey: backendHasApiKey,
-            hasEnabledModels: Boolean(backendModel),
+            hasKey: backendProfiles.some((p) => p.hasApiKey || p.apiKey),
+            hasEnabledModels: backendProfiles.some((p) => p.enabledModels?.length || p.model),
           },
         ]
       : []),
   ];
 
-  // 通用参数一行：上下文预算靠左，展示思考过程贴右。
-  // 免登录/演示回复状态（没有任何可用服务商）下这两个参数不会被消费——
-  // 演示 provider 不读上下文预算也没有思考流，整行置灰并说明原因，
-  // 避免用户在无效配置上浪费时间
+  // 通用参数：上下文预算、思考开关与深度、Temperature / Top P / Max Tokens
   const generalParams = (
-    <div className={nothingConfigured ? 'opacity-50' : ''}>
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
-        <div className="flex flex-wrap items-center gap-3">
+    <div className={`space-y-3 ${nothingConfigured ? 'opacity-50' : ''}`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className={labelCls}>{t('set.contextBudget')}</span>
           <InputNumber
             value={contextTokens}
@@ -898,9 +1118,71 @@ const SettingsModal = ({ isOpen, onClose }) => {
             className="tabular-nums"
           />
         </div>
-        <div className="flex items-center gap-3">
-          <span className={labelCls}>{t('set.showThinking')}</span>
-          <Switch checked={think} onChange={setThink} disabled={nothingConfigured} />
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className={labelCls}>{t('set.showThinking')}</span>
+            <Switch checked={think} onChange={setThink} disabled={nothingConfigured} />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={labelCls}>{t('set.reasoningEffort')}</span>
+            <Select
+              size="small"
+              value={reasoningEffort}
+              onChange={(v) => setReasoningEffort(v)}
+              disabled={nothingConfigured || !think}
+              className="w-20"
+              classNames={{ popup: { root: dropdownPopupClass } }}
+              options={[
+                { value: 'low', label: t('set.effortLow') },
+                { value: 'medium', label: t('set.effortMedium') },
+                { value: 'high', label: t('set.effortHigh') },
+              ]}
+            />
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="flex items-center justify-between sm:justify-start gap-2">
+          <span className={labelCls}>{t('set.temperature')}</span>
+          <InputNumber
+            value={temperature}
+            onChange={(v) => setTemperature(v)}
+            min={0}
+            max={2}
+            step={0.1}
+            size="small"
+            placeholder={t('set.defaultPlaceholder')}
+            disabled={nothingConfigured}
+            className="w-24 tabular-nums"
+          />
+        </div>
+        <div className="flex items-center justify-between sm:justify-start gap-2">
+          <span className={labelCls}>{t('set.topP')}</span>
+          <InputNumber
+            value={topP}
+            onChange={(v) => setTopP(v)}
+            min={0}
+            max={1}
+            step={0.05}
+            size="small"
+            placeholder={t('set.defaultPlaceholder')}
+            disabled={nothingConfigured}
+            className="w-24 tabular-nums"
+          />
+        </div>
+        <div className="flex items-center justify-between sm:justify-start gap-2">
+          <span className={labelCls}>{t('set.maxTokens')}</span>
+          <InputNumber
+            value={maxTokens}
+            onChange={(v) => setMaxTokens(v)}
+            min={64}
+            max={128000}
+            step={256}
+            size="small"
+            placeholder={t('set.defaultPlaceholder')}
+            disabled={nothingConfigured}
+            className="w-28 tabular-nums"
+          />
         </div>
       </div>
       {nothingConfigured && (
@@ -1072,12 +1354,24 @@ const SettingsModal = ({ isOpen, onClose }) => {
                     </div>
                   </div>
                   {!selectedPreset && (
-                    <Input
-                      value={selected.name}
-                      onChange={(e) => updateSelected({ name: e.target.value })}
-                      placeholder={t('set.providerNamePlaceholder')}
-                      className={inputCls}
-                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <Input
+                        value={selected.name}
+                        onChange={(e) => updateSelected({ name: e.target.value })}
+                        placeholder={t('set.providerNamePlaceholder')}
+                        className={inputCls}
+                      />
+                      <Select
+                        value={selected.apiFormat || 'openai'}
+                        onChange={(val) => updateSelected({ apiFormat: val === 'anthropic' ? 'anthropic' : '' })}
+                        className={`w-full ${inputCls}`}
+                        classNames={{ popup: { root: dropdownPopupClass } }}
+                        options={[
+                          { value: 'openai', label: t('set.openaiCompatible') },
+                          { value: 'anthropic', label: t('set.anthropicNative') },
+                        ]}
+                      />
+                    </div>
                   )}
                   <Input
                     value={selected.apiUrl}
@@ -1236,100 +1530,214 @@ const SettingsModal = ({ isOpen, onClose }) => {
             )}
 
             <div className={`${sectionCls} space-y-3`}>
-              <label className={labelCls}>{t('set.apiType')}</label>
-              <Radio.Group
-                value={backendProvider}
-                onChange={(e) => { setBackendProvider(e.target.value); setBackendTestState('idle'); }}
-                disabled={backendLoading}
-                className="flex gap-3 w-full"
-              >
-                {[
-                  { value: 'custom', label: t('set.openaiCompatible') },
-                  { value: 'ollama', label: t('set.ollamaNative') },
-                ].map((opt) => (
-                  <Radio.Button
-                    key={opt.value}
-                    value={opt.value}
-                    className={`flex-1 text-center py-1 h-auto rounded-md ${classes.themeTransition} ${
-                      isDark
-                        ? 'bg-[#121212] text-zinc-200 border-white/10 hover:text-white hover:border-zinc-500'
-                        : 'bg-white text-zinc-700 border-zinc-200 hover:text-zinc-950 hover:border-zinc-300'
-                    }`}
-                  >
-                    {opt.label}
-                  </Radio.Button>
-                ))}
-              </Radio.Group>
-            </div>
-
-            <div className={`${sectionCls} space-y-2`}>
-              <label className={labelCls}>{t('apiUrl')}</label>
-              <Input
-                value={backendApiUrl}
-                onChange={(e) => { setBackendApiUrl(e.target.value); setBackendTestState('idle'); }}
-                placeholder="例如: https://api.deepseek.com/v1"
-                disabled={backendLoading}
-                className={inputCls}
-              />
-            </div>
-
-            <div className={`${sectionCls} space-y-2`}>
-              <div className="flex items-center justify-between gap-2">
-                <label className={labelCls}>{t('apiKey')}</label>
-                {backendHasApiKey && !backendClearApiKey && !backendApiKey && (
-                  <Button
-                    size="small"
-                    disabled={backendLoading}
-                    onClick={() => {
-                      setBackendClearApiKey(true);
-                      setBackendHasApiKey(false);
-                      setBackendApiKey('');
-                      setBackendTestState('idle');
-                      setBackendTestMessage('');
-                    }}
-                    className={isDark ? 'bg-[#121212] text-zinc-300 border-white/10 hover:text-white' : ''}
-                  >
-                    {t('set.clearKey')}
-                  </Button>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className={labelCls}>{t('set.hostedProviders')}</label>
+                <Select
+                  size="small"
+                  value={null}
+                  placeholder={t('set.selectHostedPreset')}
+                  disabled={backendLoading}
+                  onChange={(presetId) => {
+                    const preset = PROVIDER_PRESETS.find((p) => p.id === presetId);
+                    if (preset) addBackendProfile(preset);
+                  }}
+                  className="w-40"
+                  classNames={{ popup: { root: dropdownPopupClass } }}
+                  options={PROVIDER_PRESETS.map((p) => ({ value: p.id, label: p.name }))}
+                />
               </div>
-              <Input.Password
-                value={backendApiKey}
-                onChange={(e) => {
-                  setBackendApiKey(e.target.value);
-                  setBackendClearApiKey(false);
-                  setBackendTestState('idle');
-                }}
-                placeholder={backendHasApiKey ? t('set.keySavedOnServer') : 'sk-xxxxxxxxxxxxxxxxxxxxxxxx'}
-                disabled={backendLoading}
-                className={inputCls}
-              />
+              <div className="flex flex-wrap gap-2">
+                {backendProfiles.map((bp) => {
+                  const isActive = (selectedBackend?.id || '') === bp.id;
+                  return (
+                    <button
+                      key={bp.id}
+                      type="button"
+                      onClick={() => {
+                        setBackendActiveId(bp.id);
+                        setBackendTestState('idle');
+                        setBackendTestMessage('');
+                      }}
+                      className={`min-h-9 rounded-md border px-2.5 text-[13px] inline-flex items-center gap-1.5 transition-colors duration-150 ease-out ${
+                        isActive
+                          ? isDark
+                            ? 'border-blue-400 bg-blue-500/10 text-blue-300'
+                            : 'border-blue-500 bg-blue-50 text-blue-600'
+                          : isDark
+                          ? 'border-white/10 bg-black/20 text-zinc-300 hover:border-zinc-500 hover:text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-950'
+                      }`}
+                    >
+                      {(bp.enabledModels?.length > 0 || bp.model) && (
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            bp.hasApiKey || bp.apiKey ? 'bg-emerald-400' : 'bg-stone-400'
+                          }`}
+                        />
+                      )}
+                      {bp.name || t('set.customProviderDefaultName')}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  disabled={backendLoading}
+                  onClick={() => addBackendProfile(null)}
+                  className={`rounded-md border border-dashed px-2.5 py-1 text-[13px] inline-flex items-center gap-1 transition-colors duration-150 ease-out ${
+                    isDark
+                      ? 'border-white/20 text-zinc-400 hover:border-zinc-400 hover:text-zinc-100'
+                      : 'border-slate-300 text-slate-500 hover:border-slate-400 hover:text-slate-800'
+                  }`}
+                >
+                  <Plus size={14} strokeWidth={1.75} /> {t('set.addHostedProvider')}
+                </button>
+              </div>
             </div>
 
-            {/* 连接测试：由服务端拉取上游模型列表验证地址/密钥（不受浏览器 CORS 限制） */}
-            <div className={`${sectionCls} space-y-2`}>
-              <TestConnection
-                onTest={handleBackendTest}
-                state={backendTestState}
-                message={backendTestMessage}
-                disabled={!backendApiUrl.trim() || backendLoading}
-                isDark={isDark}
-                classes={classes}
-                successCls={successTextCls}
-                errorCls={errorTextCls}
-              />
-            </div>
+            {selectedBackend && (
+              <div className={`${sectionCls} space-y-3`}>
+                <div className="flex items-center justify-between gap-2">
+                  <Input
+                    value={selectedBackend.name}
+                    onChange={(e) => updateSelectedBackend({ name: e.target.value })}
+                    placeholder={t('set.providerNamePlaceholder')}
+                    disabled={backendLoading}
+                    className={`max-w-xs ${inputCls}`}
+                  />
+                  <Popconfirm
+                    title={t('set.deleteProviderConfirm', { name: selectedBackend.name })}
+                    onConfirm={removeSelectedBackend}
+                    okText={t('delete')}
+                    cancelText={t('cancel')}
+                  >
+                    <button
+                      type="button"
+                      className={`inline-flex items-center gap-1 text-sm ${
+                        isDark ? 'text-rose-300 hover:text-rose-200' : 'text-rose-500 hover:text-rose-400'
+                      }`}
+                    >
+                      <Trash2 size={14} strokeWidth={1.75} /> {t('delete')}
+                    </button>
+                  </Popconfirm>
+                </div>
 
-            <div className={`${sectionCls} space-y-2`}>
-              <label className={labelCls}>{t('modelName')}</label>
-              <Input
-                value={backendModel}
-                onChange={(e) => { backendModelEditedRef.current = true; setBackendModel(e.target.value); }}
-                placeholder={t('set.backendModelPlaceholder')}
-                disabled={backendLoading}
-                className={inputCls}
-              />
-            </div>
+                <Radio.Group
+                  value={selectedBackend.provider}
+                  onChange={(e) => {
+                    updateSelectedBackend({ provider: e.target.value });
+                    setBackendTestState('idle');
+                  }}
+                  disabled={backendLoading}
+                  className="flex gap-2 w-full"
+                >
+                  {[
+                    { value: 'custom', label: t('set.openaiCompatible') },
+                    { value: 'anthropic', label: t('set.anthropicNative') },
+                    { value: 'ollama', label: t('set.ollamaNative') },
+                  ].map((opt) => (
+                    <Radio.Button
+                      key={opt.value}
+                      value={opt.value}
+                      className={`flex-1 text-center py-1 h-auto rounded-md ${classes.themeTransition} ${
+                        isDark
+                          ? 'bg-[#121212] text-zinc-200 border-white/10 hover:text-white hover:border-zinc-500'
+                          : 'bg-white text-zinc-700 border-zinc-200 hover:text-zinc-950 hover:border-zinc-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </Radio.Button>
+                  ))}
+                </Radio.Group>
+
+                <Input
+                  value={selectedBackend.apiUrl}
+                  onChange={(e) => {
+                    updateSelectedBackend({ apiUrl: e.target.value });
+                    setBackendTestState('idle');
+                  }}
+                  placeholder="https://api.deepseek.com/v1"
+                  disabled={backendLoading}
+                  className={inputCls}
+                />
+
+                <div className="flex items-center gap-2">
+                  <Input.Password
+                    value={selectedBackend.apiKey}
+                    onChange={(e) => {
+                      updateSelectedBackend({ apiKey: e.target.value, clearApiKey: false });
+                      setBackendTestState('idle');
+                    }}
+                    placeholder={
+                      selectedBackend.hasApiKey
+                        ? selectedBackend.apiKeyMask
+                          ? t('set.keySavedMaskedPlaceholder', { mask: selectedBackend.apiKeyMask })
+                          : t('set.keySavedOnServer')
+                        : 'sk-xxxxxxxxxxxxxxxxxxxxxxxx'
+                    }
+                    disabled={backendLoading}
+                    className={`flex-1 ${inputCls}`}
+                  />
+                  {selectedBackend.hasApiKey && !selectedBackend.clearApiKey && !selectedBackend.apiKey && (
+                    <Button
+                      size="small"
+                      disabled={backendLoading}
+                      onClick={() => {
+                        updateSelectedBackend({
+                          apiKey: '',
+                          hasApiKey: false,
+                          apiKeyMask: '',
+                          clearApiKey: true,
+                        });
+                        setBackendTestState('idle');
+                        setBackendTestMessage('');
+                      }}
+                      className={isDark ? 'bg-[#121212] text-zinc-300 border-white/10 hover:text-white' : ''}
+                    >
+                      {t('set.clearKey')}
+                    </Button>
+                  )}
+                </div>
+
+                <Select
+                  mode="tags"
+                  value={selectedBackend.enabledModels || []}
+                  onChange={(vals) => {
+                    updateSelectedBackend({
+                      enabledModels: vals,
+                      models: [...new Set([...(selectedBackend.models || []), ...vals])],
+                      model: vals.includes(selectedBackend.model) ? selectedBackend.model : vals[0] || '',
+                    });
+                  }}
+                  options={(selectedBackend.models || []).map((m) => ({ value: m, label: m }))}
+                  onOpenChange={(open) => {
+                    if (open) loadBackendModelsOnDemand();
+                  }}
+                  loading={backendModelsLoading}
+                  notFoundContent={backendModelsLoading ? t('set.fetchingModels') : undefined}
+                  placeholder={t('set.backendModelsSelect')}
+                  disabled={backendLoading}
+                  className={`w-full ${inputCls}`}
+                  classNames={{ popup: { root: dropdownPopupClass } }}
+                  showSearch
+                  maxTagCount="responsive"
+                  allowClear
+                  tokenSeparators={[',']}
+                />
+
+                <div className="flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-1">
+                  <TestConnection
+                    onTest={handleBackendTest}
+                    state={backendTestState}
+                    message={backendTestMessage}
+                    disabled={!selectedBackend.apiUrl?.trim() || backendLoading}
+                    isDark={isDark}
+                    classes={classes}
+                    successCls={successTextCls}
+                    errorCls={errorTextCls}
+                  />
+                </div>
+              </div>
+            )}
           </>
         )}
 

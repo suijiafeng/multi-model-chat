@@ -7,9 +7,11 @@ const LOCAL_MODELS = { data: [] };
 
 // 拉取服务器托管模式下当前账号可用的模型列表。
 // 由后端向上游 /models 转发，既能带上加密存储的 Key，又绕开浏览器 CORS。
-export const getModels = () => {
+export const getModels = (profileId = '') => {
   if (USE_LOCAL_DATA) {
     return Promise.resolve({ data: LOCAL_MODELS, status: 200, statusText: 'OK' });
   }
-  return request.get(`${WEBUI_API_BASE_URL}/llm/models`);
+  return request.get(`${WEBUI_API_BASE_URL}/llm/models`, {
+    params: profileId ? { profileId } : undefined,
+  });
 };

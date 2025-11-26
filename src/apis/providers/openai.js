@@ -1,6 +1,12 @@
 import { BaseProvider } from './base';
 import { getConfig } from '../../store/llmConfig';
-import { createSseThinkAdapter, buildProviderThinkParams } from './thinkTags';
+import {
+  createSseThinkAdapter,
+  buildProviderThinkParams,
+  buildSamplingParams,
+  supportsStreamUsage,
+} from './thinkTags';
+import { AnthropicProvider, isAnthropicApi } from './anthropic';
 import i18n from '../../locales/i18n';
 
 // 是否 Ollama 端点（默认端口判断）。think 参数只有 Ollama 认；
@@ -9,13 +15,19 @@ const isOllamaUrl = (url) => /:11434\b/.test(url);
 
 export class OpenAIProvider extends BaseProvider {
   async complete(params, callback, signal) {
-    const { messages, think } = params;
+    const { messages, think, options = {} } = params;
     const thinkEnabled = Boolean(think);
 
-    // 统一从配置中心读取（内部已处理 b64 解码、默认值），
+    // 统一从配置中心读取（内部已处理解密、默认值），
     // 不再直接摸 localStorage，避免 key 名 / 编码方式散落多处
-    const { apiKey, apiUrl, model: customModel } = getConfig();
+    const config = getConfig();
+    const { apiKey, apiUrl, model: customModel, profiles, activeProfileId } = config;
+    const activeProfile = profiles?.find((p) => p.id === activeProfileId);
+    if (isAnthropicApi(apiUrl, activeProfile?.apiFormat)) {
+      return new AnthropicProvider().complete(params, callback, signal);
+    }
 
+    const targetModel = params.model || customModel;
     let url = apiUrl.replace(/\/+$/, '');
     if (!url.endsWith('/chat/completions')) {
       url = `${url}/chat/completions`;
@@ -34,18 +46,20 @@ export class OpenAIProvider extends BaseProvider {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          model: params.model || customModel,
+          model: targetModel,
           messages: messages.map(msg => ({
             role: msg.role,
             content: msg.content
           })),
           stream: true,
+          ...(supportsStreamUsage(apiUrl) ? { stream_options: { include_usage: true } } : {}),
+          ...buildSamplingParams({ model: targetModel, ...options }),
           // think 参数只发给 Ollama（其兼容层支持）；其他有明确开关参数的平台
-          // （Anthropic / Gemini / 通义千问 / 智谱）按各自字段拼装，
-          // 其余平台不携带——OpenAI 官方 API 对未知参数严格校验会 400
+          // （Anthropic / Gemini / 通义千问 / 智谱 / OpenAI 推理系）按各自字段拼装，
+          // 其余平台不携带——部分平台对未知参数严格校验会直接 400
           ...(isOllamaUrl(apiUrl)
             ? { think: thinkEnabled }
-            : buildProviderThinkParams(apiUrl, thinkEnabled)),
+            : buildProviderThinkParams(apiUrl, thinkEnabled, options.reasoningEffort, targetModel)),
         }),
         signal,
       });

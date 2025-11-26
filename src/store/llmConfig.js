@@ -29,6 +29,11 @@ const KEYS = {
   models: 'llm_models',
   contextTokens: 'llm_context_tokens',
   think: 'llm_think',
+  temperature: 'llm_temperature',
+  topP: 'llm_top_p',
+  maxTokens: 'llm_max_tokens',
+  reasoningEffort: 'llm_reasoning_effort',
+  backendActiveProfileId: 'llm_backend_active_profile',
   currentModel: 'currentModel',
 };
 
@@ -65,6 +70,11 @@ const ACCOUNT_SCOPED_KEYS = new Set([
   KEYS.activeProfile,
   KEYS.contextTokens,
   KEYS.think,
+  KEYS.temperature,
+  KEYS.topP,
+  KEYS.maxTokens,
+  KEYS.reasoningEffort,
+  KEYS.backendActiveProfileId,
   KEYS.currentModel,
 ]);
 
@@ -87,6 +97,9 @@ const accountScopedStorage = {
   },
   set(key, value) {
     localStorage.setItem(scopedKey(key), value);
+  },
+  remove(key) {
+    localStorage.removeItem(scopedKey(key));
   },
 };
 
@@ -268,6 +281,7 @@ export const getConfig = () => {
       : decodeLegacyKey(p.apiKey);
     return {
       ...p,
+      apiFormat: p.apiFormat || '',
       apiKey: resolvedKey,
       apiKeyMask: maskApiKey(resolvedKey),
       hasApiKey: Boolean(p.apiKey),
@@ -287,6 +301,15 @@ export const getConfig = () => {
   const activeList = active?.enabledModels;
   const models = activeList?.length ? activeList : [model];
 
+  const rawTemp = accountScopedStorage.get(KEYS.temperature);
+  const parsedTemp = rawTemp !== null && rawTemp !== '' ? parseFloat(rawTemp) : NaN;
+  const rawTopP = accountScopedStorage.get(KEYS.topP);
+  const parsedTopP = rawTopP !== null && rawTopP !== '' ? parseFloat(rawTopP) : NaN;
+  const rawMaxTokens = accountScopedStorage.get(KEYS.maxTokens);
+  const parsedMaxTokens = rawMaxTokens !== null && rawMaxTokens !== '' ? parseInt(rawMaxTokens, 10) : NaN;
+  const rawEffort = accountScopedStorage.get(KEYS.reasoningEffort);
+  const reasoningEffort = ['low', 'medium', 'high'].includes(rawEffort) ? rawEffort : 'medium';
+
   snapshot = {
     provider,
     profiles,
@@ -298,6 +321,11 @@ export const getConfig = () => {
     models,
     contextTokens: parseInt(accountScopedStorage.get(KEYS.contextTokens), 10) || 8000,
     think: accountScopedStorage.get(KEYS.think) === 'true',
+    temperature: Number.isFinite(parsedTemp) ? parsedTemp : null,
+    topP: Number.isFinite(parsedTopP) ? parsedTopP : null,
+    maxTokens: Number.isFinite(parsedMaxTokens) && parsedMaxTokens > 0 ? parsedMaxTokens : null,
+    reasoningEffort,
+    backendActiveProfileId: accountScopedStorage.get(KEYS.backendActiveProfileId) || '',
     currentModel: accountScopedStorage.get(KEYS.currentModel) || '',
   };
   return snapshot;
@@ -316,6 +344,26 @@ export const saveConfig = (partial) => {
   }
   if (partial.think !== undefined) {
     accountScopedStorage.set(KEYS.think, String(Boolean(partial.think)));
+  }
+  if (partial.temperature !== undefined) {
+    if (partial.temperature === null || partial.temperature === '') accountScopedStorage.remove(KEYS.temperature);
+    else accountScopedStorage.set(KEYS.temperature, String(partial.temperature));
+  }
+  if (partial.topP !== undefined) {
+    if (partial.topP === null || partial.topP === '') accountScopedStorage.remove(KEYS.topP);
+    else accountScopedStorage.set(KEYS.topP, String(partial.topP));
+  }
+  if (partial.maxTokens !== undefined) {
+    if (partial.maxTokens === null || partial.maxTokens === '') accountScopedStorage.remove(KEYS.maxTokens);
+    else accountScopedStorage.set(KEYS.maxTokens, String(partial.maxTokens));
+  }
+  if (partial.reasoningEffort !== undefined) {
+    if (!partial.reasoningEffort) accountScopedStorage.remove(KEYS.reasoningEffort);
+    else accountScopedStorage.set(KEYS.reasoningEffort, String(partial.reasoningEffort));
+  }
+  if (partial.backendActiveProfileId !== undefined) {
+    if (!partial.backendActiveProfileId) accountScopedStorage.remove(KEYS.backendActiveProfileId);
+    else accountScopedStorage.set(KEYS.backendActiveProfileId, String(partial.backendActiveProfileId));
   }
   if (partial.currentModel !== undefined) {
     accountScopedStorage.set(KEYS.currentModel, partial.currentModel);
@@ -339,6 +387,7 @@ export const saveProfiles = async (profiles, activeId) => {
       return {
         id: p.id,
         name: p.name,
+        apiFormat: p.apiFormat || '',
         apiUrl: (p.apiUrl || '').trim(),
         apiKey: plain ? await encryptString(plain) : '',
         models,

@@ -118,4 +118,37 @@ describe('resolveProviderName：演示模式只是兜底，不是一种可选模
     expect(stored[0].model).toBe('gpt-5-mini');
     expect(getConfig().currentModel).toBe('gpt-5-mini');
   });
+
+  it('saveConfig 支持保存与清空 temperature/topP/maxTokens/reasoningEffort', async () => {
+    const { saveConfig, getConfig } = await loadModule();
+    saveConfig({
+      temperature: 0.7,
+      topP: 0.9,
+      maxTokens: 2048,
+      reasoningEffort: 'high',
+      backendActiveProfileId: 'p1',
+    });
+    expect(getConfig()).toMatchObject({
+      temperature: 0.7,
+      topP: 0.9,
+      maxTokens: 2048,
+      reasoningEffort: 'high',
+      backendActiveProfileId: 'p1',
+    });
+
+    saveConfig({
+      temperature: null,
+      topP: null,
+      maxTokens: null,
+      reasoningEffort: '',
+      backendActiveProfileId: '',
+    });
+    expect(getConfig()).toMatchObject({
+      temperature: null,
+      topP: null,
+      maxTokens: null,
+      reasoningEffort: 'medium',
+      backendActiveProfileId: '',
+    });
+  });
 });

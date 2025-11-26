@@ -2,14 +2,16 @@ import { BaseProvider } from './base';
 import { WEBUI_API_BASE_URL } from '../../constants';
 import { handleSessionExpired } from '../../utils/session';
 import { createSseThinkAdapter } from './thinkTags';
+import { getConfig } from '../../store/llmConfig';
 
 // 走自建后端转发：真实 API Key 只存在服务端，浏览器完全接触不到；
 // 同时天然绕开各模型商的 CORS 限制（服务端对服务端请求不受同源策略约束）。
 // 后端需要登录后的 session cookie 才认，所以这里必须 credentials: 'include'。
 export class BackendProvider extends BaseProvider {
   async complete(params, callback, signal) {
-    const { messages, model, think } = params;
+    const { messages, model, think, options = {}, profileId } = params;
     const thinkEnabled = Boolean(think);
+    const activeProfileId = profileId || getConfig().backendActiveProfileId || '';
 
     const response = await fetch(`${WEBUI_API_BASE_URL}/llm/chat/completions`, {
       method: 'POST',
@@ -20,6 +22,8 @@ export class BackendProvider extends BaseProvider {
         messages: messages.map((m) => ({ role: m.role, content: m.content })),
         stream: true,
         think: thinkEnabled,
+        options,
+        ...(activeProfileId ? { profileId: activeProfileId } : {}),
       }),
       signal,
     });
