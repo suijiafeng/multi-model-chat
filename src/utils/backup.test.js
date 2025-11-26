@@ -1,0 +1,56 @@
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('../store/db', () => ({
+  getAllSessions: vi.fn(),
+  loadAllMessagesForSession: vi.fn(),
+  importBackupSessions: vi.fn(),
+}));
+
+import { validateBackupPayload } from './backup';
+
+describe('validateBackupPayload', () => {
+  it('validates and normalizes valid backup sessions and messages', () => {
+    const out = validateBackupPayload({
+      version: 1,
+      sessions: [
+        {
+          id: 's1',
+          title: '  测试会话  ',
+          model: 'gpt-5',
+          pinned: 1,
+          systemPrompt: 'keep brief',
+          messages: [
+            { id: 'm1', isUser: true, text: 'hello' },
+            { id: 'm2', isUser: false, text: 'hi', usage: { promptTokens: 5, completionTokens: 2 } },
+          ],
+        },
+      ],
+    });
+
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      id: 's1',
+      title: '测试会话',
+      model: 'gpt-5',
+      pinned: true,
+      systemPrompt: 'keep brief',
+    });
+    expect(out[0].messages).toHaveLength(2);
+    expect(out[0].messages[1].usage).toEqual({ promptTokens: 5, completionTokens: 2 });
+  });
+
+  it('rejects malformed backup payloads without sessions array', () => {
+    expect(() => validateBackupPayload(null)).toThrow('缺少 sessions 列表');
+    expect(() => validateBackupPayload({})).toThrow('缺少 sessions 列表');
+    expect(() => validateBackupPayload({ sessions: 'bad' })).toThrow('缺少 sessions 列表');
+  });
+
+  it('provides safe defaults for missing optional fields', () => {
+    const out = validateBackupPayload({
+      sessions: [{ messages: [{ text: 'orphan' }] }],
+    });
+    expect(out[0].title).toBe('新对话');
+    expect(out[0].pinned).toBe(false);
+    expect(out[0].messages[0]).toMatchObject({ id: '', isUser: false, text: 'orphan' });
+  });
+});
