@@ -5,6 +5,7 @@ import session from 'express-session';
 import { SqliteSessionStore } from './sessionStore.js';
 import authRoutes from './routes/auth.js';
 import llmRoutes from './routes/llm.js';
+import chatRoutes from './routes/chats.js';
 
 const app = express();
 
@@ -70,6 +71,7 @@ app.use(
 // 路由形状贴合前端 WEBUI_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1`
 app.use('/api/v1/auths', authRoutes);
 app.use('/api/v1/llm', llmRoutes);
+app.use('/api/v1/chats', express.json({ limit: '25mb' }), chatRoutes);
 
 app.get('/api/v1/health', (req, res) => res.json({ ok: true }));
 

@@ -391,3 +391,80 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
   const rawOpenai = await readAll(openaiRes);
   assert.ok(rawOpenai.includes('你好，'));
 });
+
+test('云端会话 CRUD、全文搜索、JSON 导入与账号隔离', async () => {
+  const suA = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 'ua', email: 'ua@e.com', password: 'secret1' }),
+  });
+  const cookieA = cookieOf(suA);
+
+  const suB = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 'ub', email: 'ub@e.com', password: 'secret1' }),
+  });
+  const cookieB = cookieOf(suB);
+
+  const created = await (
+    await fetch(`${base}/chats`, {
+      method: 'POST', headers: { ...json, Cookie: cookieA },
+      body: JSON.stringify({ title: '云端对话', model: 'gpt-5', systemPrompt: '只说要点' }),
+    })
+  ).json();
+  const sid = created.session.id;
+  assert.equal(created.session.systemPrompt, '只说要点');
+
+  await fetch(`${base}/chats/${sid}/messages`, {
+    method: 'POST', headers: { ...json, Cookie: cookieA },
+    body: JSON.stringify({
+      message: { id: 'm1', isUser: true, text: '关于量子纠缠的问题', timestamp: '2025-12-01T00:00:00.000Z' },
+    }),
+  });
+  await fetch(`${base}/chats/${sid}/messages`, {
+    method: 'POST', headers: { ...json, Cookie: cookieA },
+    body: JSON.stringify({
+      message: {
+        id: 'm2',
+        isUser: false,
+        text: '这里有一段关于贝尔不等式的详细解释',
+        usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+        timestamp: '2025-12-01T00:00:01.000Z',
+      },
+    }),
+  });
+
+  // 账号 B 看不到 A 的会话
+  const bRead = await fetch(`${base}/chats/${sid}`, { headers: { Cookie: cookieB } });
+  assert.equal(bRead.status, 404);
+
+  // 全文搜索正文关键词
+  const searched = await (
+    await fetch(`${base}/chats/search?q=${encodeURIComponent('贝尔不等式')}`, {
+      headers: { Cookie: cookieA },
+    })
+  ).json();
+  assert.equal(searched.sessions.length, 1);
+  assert.ok(searched.sessions[0].matchSnippet.includes('贝尔不等式'));
+
+  // 导入备份
+  const imp = await (
+    await fetch(`${base}/chats/import`, {
+      method: 'POST', headers: { ...json, Cookie: cookieA },
+      body: JSON.stringify({
+        sessions: [
+          {
+            id: sid, // 故意冲突，验证自动重新生成 ID
+            title: '导入会话',
+            model: 'gpt-5-mini',
+            messages: [{ id: 'm1', isUser: true, text: '导入消息正文' }],
+          },
+        ],
+      }),
+    })
+  ).json();
+  assert.equal(imp.importedSessions, 1);
+  assert.equal(imp.importedMessages, 1);
+
+  const listA = await (await fetch(`${base}/chats`, { headers: { Cookie: cookieA } })).json();
+  assert.equal(listA.sessions.length, 2);
+});
