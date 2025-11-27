@@ -36,6 +36,7 @@
   "submitting": "提交中...",
   "settings": "模型与 API 配置",
   "cancel": "取消",
+  "continuePrompt": "请直接从上一条回复中断处无缝继续输出，不要重复已输出的内容，也不要添加开场白。",
   "save": "保存",
   "secureChatRequired": "本地加密存储需要 HTTPS 或 localhost。请切换到安全地址后重试。",
   "sendChatFailed": "消息发送失败，请稍后重试。",

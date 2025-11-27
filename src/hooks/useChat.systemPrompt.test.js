@@ -28,8 +28,14 @@ vi.mock('../utils/context', () => ({
   estimateTokens: vi.fn(() => 0),
 }));
 vi.mock('../utils/attachments', () => ({ buildUserContent: vi.fn((t) => t) }));
+vi.mock('../locales/i18n', () => ({ default: { t: (k) => k } }));
 
-import { withSystemPrompt } from './useChat';
+import {
+  withSystemPrompt,
+  toConversation,
+  buildContinueConversation,
+  messagesReducer,
+} from './useChat';
 
 describe('withSystemPrompt', () => {
   const conversation = [{ role: 'user', content: 'hi' }];
@@ -49,5 +55,85 @@ describe('withSystemPrompt', () => {
 
   it('首尾空白被裁剪', () => {
     expect(withSystemPrompt(conversation, '  提示词  ')[0].content).toBe('提示词');
+  });
+});
+
+describe('toConversation', () => {
+  it('过滤错误消息与空消息，避免污染模型上下文', () => {
+    const res = toConversation([
+      { id: '1', isUser: true, text: '你好' },
+      { id: '2', isUser: false, text: '请求失败：429', isError: true },
+      { id: '3', isUser: false, text: '   ' },
+      { id: '4', isUser: false, text: '正常回复' },
+    ]);
+    expect(res).toEqual([
+      { role: 'user', content: '你好' },
+      { role: 'assistant', content: '正常回复' },
+    ]);
+  });
+});
+
+describe('buildContinueConversation', () => {
+  it('末尾为 assistant 消息时补充续写指令', () => {
+    const res = buildContinueConversation(
+      [
+        { id: '1', isUser: true, text: '写一段话' },
+        { id: '2', isUser: false, text: '第一部分' },
+      ],
+      '请继续'
+    );
+    expect(res).toEqual([
+      { role: 'user', content: '写一段话' },
+      { role: 'assistant', content: '第一部分' },
+      { role: 'user', content: '请继续' },
+    ]);
+  });
+
+  it('末尾为 user 或为空时不追加续写指令', () => {
+    expect(buildContinueConversation([{ id: '1', isUser: true, text: '你好' }], '请继续')).toEqual([
+      { role: 'user', content: '你好' },
+    ]);
+    expect(buildContinueConversation([], '请继续')).toEqual([]);
+  });
+});
+
+describe('messagesReducer SET_TEXT', () => {
+  it('重新生成清空 AI 回复时同步重置 reasoning、usage 与 interrupted', () => {
+    const state = [
+      {
+        id: 'u1',
+        isUser: true,
+        text: '旧问题',
+        images: [{ name: 'a.png' }],
+      },
+      {
+        id: 'a1',
+        isUser: false,
+        text: '旧回答',
+        reasoning: '旧思考',
+        usage: { totalTokens: 10 },
+        interrupted: true,
+        isError: true,
+      },
+    ];
+    const afterAiReset = messagesReducer(state, { type: 'SET_TEXT', id: 'a1', payload: '' });
+    expect(afterAiReset[1]).toEqual({
+      id: 'a1',
+      isUser: false,
+      text: '',
+      reasoning: '',
+      usage: null,
+      interrupted: false,
+      isError: false,
+    });
+
+    const afterUserEdit = messagesReducer(state, { type: 'SET_TEXT', id: 'u1', payload: '新问题' });
+    expect(afterUserEdit[0]).toEqual({
+      id: 'u1',
+      isUser: true,
+      text: '新问题',
+      images: [{ name: 'a.png' }],
+      isError: false,
+    });
   });
 });

@@ -150,7 +150,7 @@ export const createUser = async ({ name, email, passwordHash, salt, profile_imag
 // ──────────────────────────────────────────────
 
 // 消息里需要加密的内容字段；其余字段是元数据，原样保留
-const MESSAGE_SECRET_FIELDS = ['text', 'images', 'attachments'];
+const MESSAGE_SECRET_FIELDS = ['text', 'reasoning', 'images', 'attachments'];
 
 const encryptMessageRecord = async (message, sessionId) => {
   const { id, isUser, timestamp, ...rest } = message;

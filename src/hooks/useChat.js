@@ -13,6 +13,7 @@ import {
 import { getConfig, useLlmConfig } from '../store/llmConfig';
 import { trimConversationWithStats, estimateTokens } from '../utils/context';
 import { buildUserContent } from '../utils/attachments';
+import i18n from '../locales/i18n';
 
 // 消息落库的兜底封装：写入失败（最常见是 base64 图片撑爆存储配额）时
 // 提示用户但不抛出——本地持久化失败不应该中断正在进行的对话流
@@ -31,7 +32,7 @@ const persistMessage = async (msg, sessionId) => {
   }
 };
 
-const messagesReducer = (state, action) => {
+export const messagesReducer = (state, action) => {
   switch (action.type) {
     case 'SET_MESSAGES':
       return action.payload;
@@ -63,9 +64,16 @@ const messagesReducer = (state, action) => {
       );
     case 'SET_TEXT':
       // 直接替换整条消息文本（编辑消息 / 重新生成前清空旧回复），
-      // 顺带清掉上一次可能残留的错误标记——这条消息正在被重新生成
+      // 顺带清掉上一次可能残留的错误标记、思考过程、用量与中断标记
       return state.map((msg) =>
-        msg.id === action.id ? { ...msg, text: action.payload, isError: false } : msg
+        msg.id === action.id
+          ? {
+              ...msg,
+              text: action.payload,
+              isError: false,
+              ...(msg.isUser ? {} : { reasoning: '', usage: null, interrupted: false }),
+            }
+          : msg
       );
     case 'SET_USAGE':
       return state.map((msg) =>
@@ -86,13 +94,35 @@ const messagesReducer = (state, action) => {
 };
 
 // 内存中的消息数组 → 发给模型的 role/content 会话格式。
+// 过滤掉错误消息与空消息，避免错误提示污染后续对话上下文；
 // 用户消息若带图片/文件附件，组装成 OpenAI vision 兼容的 content（数组或注入文件文本）
 export const toConversation = (msgs) =>
-  msgs.map((msg) =>
-    msg.isUser
-      ? { role: 'user', content: buildUserContent(msg.text, msg.images, msg.attachments) }
-      : { role: 'assistant', content: msg.text }
-  );
+  (msgs || [])
+    .filter((msg) => msg && !msg.isError)
+    .map((msg) =>
+      msg.isUser
+        ? { role: 'user', content: buildUserContent(msg.text, msg.images, msg.attachments) }
+        : { role: 'assistant', content: msg.text }
+    )
+    .filter((msg) =>
+      typeof msg.content === 'string'
+        ? msg.content.trim().length > 0
+        : Array.isArray(msg.content) && msg.content.length > 0
+    );
+
+// "继续生成"上下文组装：对不支持 assistant prefill 的 OpenAI/Gemini 等接口，
+// 在末尾 assistant 消息后补一条明确续写指令，避免模型无响应或重复输出
+export const buildContinueConversation = (msgs, continuePrompt = i18n.t('continuePrompt')) => {
+  const conversation = toConversation(msgs);
+  if (
+    conversation.length > 0 &&
+    conversation[conversation.length - 1].role === 'assistant' &&
+    continuePrompt?.trim()
+  ) {
+    return [...conversation, { role: 'user', content: continuePrompt.trim() }];
+  }
+  return conversation;
+};
 
 // 每会话系统提示词注入：非空时前置一条 system 消息。
 // trimConversation 会始终保留开头的 system 消息，这里只负责拼装。
@@ -142,18 +172,25 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     sessionIdRef.current = sessionId;
   }, [sessionId]);
 
-  // 中止一个流式请求，并把它已经生成的部分内容保存下来。
+  // 中止一个流式请求，并把它已经生成的部分内容（含思考过程）保存下来。
   // 不管是用户主动点"停止"、切换到了别的会话，还是组件被卸载，统一走这一个函数，
   // 保证"离开一个还在生成中的会话"时的行为是一致、可预期的，不会丢内容。
   const abortAndPersistPending = useCallback((pending) => {
     if (!pending) return;
     pending.controller?.abort();
     const partialText = pending.getContent();
-    if (partialText) {
+    const partialReasoning = pending.getReasoning?.() || '';
+    if (partialText || partialReasoning) {
       // interrupted 标记：这条 AI 回复是被中断的半成品。
       // 切回该会话/刷新页面加载历史时，据此恢复"继续生成"入口
       saveMessageToDB(
-        { id: pending.messageId, text: partialText, isUser: false, interrupted: true },
+        {
+          id: pending.messageId,
+          text: partialText,
+          ...(partialReasoning ? { reasoning: partialReasoning } : {}),
+          isUser: false,
+          interrupted: true,
+        },
         pending.sessionId
       )
         .then(() => touchSession(pending.sessionId))
@@ -274,7 +311,14 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
   // - titlePrompt：非空时表示这是会话的首轮对话，结束后自动生成标题
   // ──────────────────────────────────────────────
   const runCompletion = useCallback(
-    async ({ conversation, aiMessageId, activeSessionId, existingText = '', titlePrompt = null }) => {
+    async ({
+      conversation,
+      aiMessageId,
+      activeSessionId,
+      existingText = '',
+      existingReasoning = '',
+      titlePrompt = null,
+    }) => {
       // 兜底：理论上不应该出现"上一个请求还没清理掉就开始新请求"，万一发生先结束它
       if (streamingRef.current) {
         const stalePending = streamingRef.current;
@@ -286,6 +330,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       setCanContinue(false);
 
       let aiMessageContent = existingText;
+      let aiReasoningContent = existingReasoning;
       let hadError = false;
       let capturedUsage = null;
       const startedAt = Date.now();
@@ -308,6 +353,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         sessionId: activeSessionId,
         controller: abortController,
         getContent: () => aiMessageContent,
+        getReasoning: () => aiReasoningContent,
       };
       // 判断"这次回调是否还对应着 hook 当前在追踪的请求"——
       // 避免一个已经被切走/取消的旧请求在竞态情况下反过来覆盖新请求的状态
@@ -345,13 +391,14 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       // 又不知道是该继续等还是该手动点停止。
       // 用带 reason 的 abort 触发，这样能在下面 catch 里和"用户手动点停止"区分开
       // （手动取消走的是无 reason 的 abort，产生标准 AbortError）。
-      const STALL_TIMEOUT_MS = 30000;
+      const FIRST_CHUNK_TIMEOUT_MS = think ? 90000 : 60000;
+      const STREAM_STALL_TIMEOUT_MS = 45000;
       const triggerStallAbort = () =>
         abortController.abort(new DOMException('模型长时间无响应', 'TimeoutError'));
-      let stallTimer = setTimeout(triggerStallAbort, STALL_TIMEOUT_MS);
+      let stallTimer = setTimeout(triggerStallAbort, FIRST_CHUNK_TIMEOUT_MS);
       const resetStallTimer = () => {
         clearTimeout(stallTimer);
-        stallTimer = setTimeout(triggerStallAbort, STALL_TIMEOUT_MS);
+        stallTimer = setTimeout(triggerStallAbort, STREAM_STALL_TIMEOUT_MS);
       };
 
       try {
@@ -406,6 +453,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
                 {
                   id: aiMessageId,
                   text: aiMessageContent,
+                  ...(aiReasoningContent ? { reasoning: aiReasoningContent } : {}),
                   isUser: false,
                   isError: hadError,
                   interrupted: false,
@@ -464,6 +512,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
             resetStallTimer();
 
             if (meta?.isReasoning) {
+              aiReasoningContent += chunk;
               pendingReasoningChunk += chunk;
               scheduleFlush();
               return;
@@ -616,10 +665,11 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     if (!last || last.isUser || !last.text) return;
 
     await runCompletion({
-      conversation: toConversation(messages),
+      conversation: buildContinueConversation(messages),
       aiMessageId: last.id,
       activeSessionId,
       existingText: last.text,
+      existingReasoning: last.reasoning || '',
     });
   }, [messages, isStreaming, runCompletion]);
 
@@ -638,11 +688,13 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     streamingRef.current = null;
     setIsStreaming(false);
     if (pending) {
-      if (pending.getContent()) {
+      const hasContent = Boolean(pending.getContent());
+      const hasReasoning = Boolean(pending.getReasoning?.());
+      if (hasContent) {
         // 有部分内容：保存下来，并允许"继续生成"
         setCanContinue(true);
-      } else {
-        // 一个字都没生成就停止了：移除空的 AI 消息气泡
+      } else if (!hasReasoning) {
+        // 既无正文又无思考过程时才移除空 AI 气泡；仅有思考过程则保留并持久化
         dispatchMessages({ type: 'REMOVE_MESSAGE', id: pending.messageId });
       }
     }

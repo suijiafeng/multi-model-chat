@@ -44,14 +44,20 @@ export const generateTitle = async (params) => {
     const provider = providerRegistry.getProvider(resolveProviderName());
     let titleText = '';
     let hadError = false;
+    const isEnglish = String(i18n.language || '').startsWith('en');
+    const titlePrompt = isEnglish
+      ? `Generate a concise title (max 6 words) for the conversation below. Output only the title without quotes or explanation:\n${(prompt || '').slice(0, 500)}`
+      : `用不超过10个字为下面的对话起一个简短标题，只输出标题本身，不要引号和解释：\n${(prompt || '').slice(0, 500)}`;
     await provider.complete(
       {
         stream: true,
+        think: false,
         model,
+        options: { maxTokens: 60 },
         messages: [
           {
             role: 'user',
-            content: `用不超过10个字为下面的对话起一个简短标题，只输出标题本身，不要引号和解释：\n${(prompt || '').slice(0, 500)}`,
+            content: titlePrompt,
           },
         ],
       },
@@ -64,7 +70,8 @@ export const generateTitle = async (params) => {
         // 思考流不属于标题正文
         if (meta?.isReasoning) return;
         titleText += chunk;
-      }
+      },
+      AbortSignal.timeout(15000)
     );
     if (hadError) return buildTitleResult(fallbackTitle(prompt));
     const title = titleText

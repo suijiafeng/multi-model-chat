@@ -77,4 +77,21 @@ describe('generateTitle', () => {
     const res = await generateTitle({ model: 'gpt', prompt: '  ', chat_id: 'c6' });
     expect(res.data.title).toBe('新对话');
   });
+
+  it('传递 think: false、maxTokens: 60 与超时 AbortSignal', async () => {
+    isDemoMode.mockReturnValue(false);
+    completeMock.mockImplementation(async (_params, callback) => {
+      callback('简短标题');
+      callback('[DONE]');
+    });
+    await generateTitle({ model: 'gpt', prompt: '帮我写个脚本', chat_id: 'c7' });
+    expect(completeMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        think: false,
+        options: { maxTokens: 60 },
+      }),
+      expect.any(Function),
+      expect.any(AbortSignal)
+    );
+  });
 });
