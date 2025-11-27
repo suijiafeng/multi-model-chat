@@ -426,6 +426,15 @@ const buildSamplingParams = ({ model = '', temperature, topP, maxTokens } = {}) 
   return params;
 };
 
+const toAnthropicBlocks = (content) =>
+  typeof content === 'string'
+    ? content
+      ? [{ type: 'text', text: content }]
+      : []
+    : Array.isArray(content)
+    ? content
+    : [];
+
 const toAnthropicMessages = (messages = []) => {
   const systemParts = [];
   const converted = [];
@@ -437,14 +446,16 @@ const toAnthropicMessages = (messages = []) => {
       continue;
     }
     const role = msg.role === 'assistant' ? 'assistant' : 'user';
+    let content = null;
     if (typeof msg.content === 'string') {
-      converted.push({ role, content: msg.content });
+      if (!msg.content.trim()) continue;
+      content = msg.content;
     } else if (Array.isArray(msg.content)) {
       const blocks = [];
       for (const part of msg.content) {
         if (!part) continue;
         if (part.type === 'text') {
-          blocks.push({ type: 'text', text: part.text || '' });
+          if (part.text) blocks.push({ type: 'text', text: part.text });
         } else if (part.type === 'image_url' && part.image_url?.url) {
           const url = String(part.image_url.url);
           const dataMatch = url.match(/^data:(image\/[^;]+);base64,(.+)$/i);
@@ -458,7 +469,23 @@ const toAnthropicMessages = (messages = []) => {
           }
         }
       }
-      converted.push({ role, content: blocks });
+      if (!blocks.length) continue;
+      content = blocks;
+    } else {
+      continue;
+    }
+
+    if (converted.length === 0 && role === 'assistant') continue;
+
+    const prev = converted[converted.length - 1];
+    if (prev && prev.role === role) {
+      if (typeof prev.content === 'string' && typeof content === 'string') {
+        prev.content = `${prev.content}\n\n${content}`;
+      } else {
+        prev.content = [...toAnthropicBlocks(prev.content), ...toAnthropicBlocks(content)];
+      }
+    } else {
+      converted.push({ role, content });
     }
   }
   return { system: systemParts.join('\n\n'), messages: converted };
@@ -638,6 +665,24 @@ async function proxyAnthropicNative({ config, apiKey, messages, model, think, op
   }
 }
 
+const toOllamaMessage = (msg) => {
+  if (typeof msg.content === 'string') return { role: msg.role, content: msg.content };
+  const parts = Array.isArray(msg.content) ? msg.content : [];
+  const text = parts
+    .filter((p) => p?.type === 'text' && p.text)
+    .map((p) => p.text)
+    .join('\n');
+  const images = parts
+    .filter((p) => p?.type === 'image_url')
+    .map((p) => p.image_url?.url?.replace(/^data:[^,]+,/, ''))
+    .filter(Boolean);
+  return {
+    role: msg.role,
+    content: text,
+    ...(images.length ? { images } : {}),
+  };
+};
+
 async function proxyOllamaNative({ config, messages, model, think, options = {}, signal, res }) {
   // apiUrl 通常配的是 OpenAI 兼容地址（.../v1），原生接口在同一 host 的 /api/chat 上
   const url = `${config.api_url.replace(/\/+$/, '').replace(/\/v1$/, '')}/api/chat`;
@@ -657,7 +702,7 @@ async function proxyOllamaNative({ config, messages, model, think, options = {},
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: model || config.model,
-      messages: messages.map((m) => ({ role: m.role, content: m.content })),
+      messages: messages.map(toOllamaMessage),
       stream: true,
       think: Boolean(think),
       ...(Object.keys(ollamaOptions).length ? { options: ollamaOptions } : {}),
@@ -683,6 +728,38 @@ async function proxyOllamaNative({ config, messages, model, think, options = {},
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
+  let sentDone = false;
+  const handleLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    try {
+      const chunk = JSON.parse(trimmed);
+      if (chunk.message?.thinking) res.write(toSseChunk({ reasoning: chunk.message.thinking }));
+      if (chunk.message?.content) res.write(toSseChunk({ content: chunk.message.content }));
+      if (chunk.done) {
+        if (typeof chunk.prompt_eval_count === 'number' || typeof chunk.eval_count === 'number') {
+          const promptTokens = chunk.prompt_eval_count || 0;
+          const completionTokens = chunk.eval_count || 0;
+          res.write(
+            `data: ${JSON.stringify({
+              choices: [],
+              usage: {
+                prompt_tokens: promptTokens,
+                completion_tokens: completionTokens,
+                total_tokens: promptTokens + completionTokens,
+              },
+            })}\n\n`
+          );
+        }
+        if (!sentDone) {
+          sentDone = true;
+          res.write('data: [DONE]\n\n');
+        }
+      }
+    } catch {
+      // 忽略无法解析的行（理论上不会出现，防御性处理）
+    }
+  };
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -690,19 +767,10 @@ async function proxyOllamaNative({ config, messages, model, think, options = {},
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const chunk = JSON.parse(trimmed);
-          if (chunk.message?.thinking) res.write(toSseChunk({ reasoning: chunk.message.thinking }));
-          if (chunk.message?.content) res.write(toSseChunk({ content: chunk.message.content }));
-          if (chunk.done) res.write('data: [DONE]\n\n');
-        } catch {
-          // 忽略无法解析的行（理论上不会出现，防御性处理）
-        }
-      }
+      lines.forEach(handleLine);
     }
+    if (buffer.trim()) handleLine(buffer);
+    if (!sentDone) res.write('data: [DONE]\n\n');
     // 同 proxyOpenAiCompat：正常走完才收尾，异常留给路由层补发错误块
     res.end();
   } finally {

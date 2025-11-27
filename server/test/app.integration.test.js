@@ -25,9 +25,11 @@ let fakeUpstream;
 let fakeUpstreamPort;
 // 假上游行为开关：'ok' 正常流式；'die' 发两块后断线；模型列表始终可用
 let upstreamMode = 'ok';
+let lastAnthropicBody = null;
+let lastOllamaBody = null;
 
 before(async () => {
-  // 假上游：模拟 OpenAI 兼容平台（/models + /chat/completions）
+  // 假上游：模拟 OpenAI 兼容平台（/models + /chat/completions）、Anthropic（/messages）与 Ollama（/api/chat）
   fakeUpstream = http.createServer((req, res) => {
     if (req.url.endsWith('/models')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -45,7 +47,18 @@ before(async () => {
       } catch {
         body = {};
       }
+      if (req.url.endsWith('/api/chat')) {
+        lastOllamaBody = body;
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+        res.write(JSON.stringify({ message: { role: 'assistant', thinking: 'ollama想' }, done: false }) + '\n');
+        res.write(JSON.stringify({ message: { role: 'assistant', content: 'Ollama回复' }, done: false }) + '\n');
+        // 故意不加末尾换行符，验证后端流结束冲刷尾部 buffer 并透传 usage
+        res.write(JSON.stringify({ done: true, prompt_eval_count: 15, eval_count: 9 }));
+        res.end();
+        return;
+      }
       if (req.url.endsWith('/messages')) {
+        lastAnthropicBody = body;
         if (body.stream === false) {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ id: 'msg_1', content: [{ type: 'text', text: 'ok' }] }));
@@ -361,7 +374,7 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
   assert.equal(afterRes.profiles[0].hasApiKey, false);
   assert.equal(afterRes.profiles[1].hasApiKey, true);
 
-  // Anthropic 原生流转成 OpenAI SSE 格式并透传 usage 与 [DONE]
+  // Anthropic 原生流转成 OpenAI SSE 格式、合并连续同角色消息并透传 usage 与 [DONE]
   upstreamMode = 'ok';
   const streamRes = await fetch(`${base}/llm/chat/completions`, {
     method: 'POST', headers: { ...json, Cookie: cookie },
@@ -369,7 +382,11 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
       profileId: 'p-claude',
       model: 'claude-sonnet-4-5',
       think: true,
-      messages: [{ role: 'system', content: 'Be brief' }, { role: 'user', content: 'hi' }],
+      messages: [
+        { role: 'system', content: 'Be brief' },
+        { role: 'user', content: 'hi' },
+        { role: 'user', content: 'again' },
+      ],
     }),
   });
   const raw = await readAll(streamRes);
@@ -378,6 +395,8 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
   assert.ok(raw.includes('"prompt_tokens":12'));
   assert.ok(raw.includes('"completion_tokens":7'));
   assert.ok(raw.includes('data: [DONE]'));
+  assert.equal(lastAnthropicBody?.messages?.length, 1);
+  assert.equal(lastAnthropicBody?.messages?.[0]?.content, 'hi\n\nagain');
 
   // 按 profileId 切换到 OpenAI 兼容服务商
   const openaiRes = await fetch(`${base}/llm/chat/completions`, {
@@ -390,6 +409,50 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
   });
   const rawOpenai = await readAll(openaiRes);
   assert.ok(rawOpenai.includes('你好，'));
+
+  // Ollama 原生代理：转换 OpenAI vision 数组、冲刷无换行尾部 buffer 并透传 usage
+  await fetch(`${base}/llm/profiles`, {
+    method: 'PUT', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-ollama',
+      profiles: [
+        {
+          id: 'p-ollama',
+          name: 'Ollama',
+          provider: 'ollama',
+          apiUrl,
+          models: ['qwen3'],
+          enabledModels: ['qwen3'],
+          model: 'qwen3',
+        },
+      ],
+    }),
+  });
+  const ollamaRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-ollama',
+      model: 'qwen3',
+      think: true,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: '看图' },
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJDRA==' } },
+          ],
+        },
+      ],
+    }),
+  });
+  const rawOllama = await readAll(ollamaRes);
+  assert.equal(lastOllamaBody?.messages?.[0]?.content, '看图');
+  assert.deepEqual(lastOllamaBody?.messages?.[0]?.images, ['QUJDRA==']);
+  assert.ok(rawOllama.includes('ollama想'));
+  assert.ok(rawOllama.includes('Ollama回复'));
+  assert.ok(rawOllama.includes('"prompt_tokens":15'));
+  assert.ok(rawOllama.includes('"completion_tokens":9'));
+  assert.ok(rawOllama.includes('data: [DONE]'));
 });
 
 test('云端会话 CRUD、全文搜索、JSON 导入与账号隔离', async () => {

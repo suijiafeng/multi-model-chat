@@ -25,8 +25,18 @@ export const normalizeAnthropicUrls = (baseUrl) => {
   };
 };
 
+const toAnthropicBlocks = (content) =>
+  typeof content === 'string'
+    ? content
+      ? [{ type: 'text', text: content }]
+      : []
+    : Array.isArray(content)
+    ? content
+    : [];
+
 /**
  * 将 OpenAI 风格的 messages（含 system 与 vision 图片块）转为 Anthropic Messages 请求结构。
+ * 自动过滤空消息、丢弃开头的 assistant 消息并合并相邻同角色消息，避免 Anthropic API 400。
  * @returns {{ system: string, messages: Array }}
  */
 export const toAnthropicMessages = (messages = []) => {
@@ -42,17 +52,16 @@ export const toAnthropicMessages = (messages = []) => {
     }
 
     const role = msg.role === 'assistant' ? 'assistant' : 'user';
+    let content = null;
     if (typeof msg.content === 'string') {
-      converted.push({ role, content: msg.content });
-      continue;
-    }
-
-    if (Array.isArray(msg.content)) {
+      if (!msg.content.trim()) continue;
+      content = msg.content;
+    } else if (Array.isArray(msg.content)) {
       const blocks = [];
       for (const part of msg.content) {
         if (!part) continue;
         if (part.type === 'text') {
-          blocks.push({ type: 'text', text: part.text || '' });
+          if (part.text) blocks.push({ type: 'text', text: part.text });
         } else if (part.type === 'image_url' && part.image_url?.url) {
           const url = String(part.image_url.url);
           const dataMatch = url.match(/^data:(image\/[^;]+);base64,(.+)$/i);
@@ -73,7 +82,23 @@ export const toAnthropicMessages = (messages = []) => {
           }
         }
       }
-      converted.push({ role, content: blocks });
+      if (!blocks.length) continue;
+      content = blocks;
+    } else {
+      continue;
+    }
+
+    if (converted.length === 0 && role === 'assistant') continue;
+
+    const prev = converted[converted.length - 1];
+    if (prev && prev.role === role) {
+      if (typeof prev.content === 'string' && typeof content === 'string') {
+        prev.content = `${prev.content}\n\n${content}`;
+      } else {
+        prev.content = [...toAnthropicBlocks(prev.content), ...toAnthropicBlocks(content)];
+      }
+    } else {
+      converted.push({ role, content });
     }
   }
 

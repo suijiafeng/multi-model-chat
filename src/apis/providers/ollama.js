@@ -61,6 +61,17 @@ export class OllamaProvider extends BaseProvider {
       try {
         const chunk = JSON.parse(trimmed);
         if (chunk.done) {
+          if (typeof chunk.prompt_eval_count === 'number' || typeof chunk.eval_count === 'number') {
+            const promptTokens = chunk.prompt_eval_count || 0;
+            const completionTokens = chunk.eval_count || 0;
+            callback('', {
+              usage: {
+                promptTokens,
+                completionTokens,
+                totalTokens: promptTokens + completionTokens,
+              },
+            });
+          }
           sendDone();
           return;
         }

@@ -110,4 +110,39 @@ describe('anthropic protocol helpers', () => {
       )
     ).toEqual({ content: '上游返回错误：overloaded', meta: { isError: true } });
   });
+
+  it('merges consecutive same-role messages, drops empty messages and leading assistant', () => {
+    const result = toAnthropicMessages([
+      { role: 'assistant', content: 'Leading assistant' },
+      { role: 'user', content: '   ' },
+      { role: 'user', content: 'First' },
+      { role: 'user', content: 'Second' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Third' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,BBBB' } },
+        ],
+      },
+      { role: 'assistant', content: 'Reply 1' },
+      { role: 'assistant', content: 'Reply 2' },
+    ]);
+    expect(result).toEqual({
+      system: '',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'First\n\nSecond' },
+            { type: 'text', text: 'Third' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'BBBB' } },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: 'Reply 1\n\nReply 2',
+        },
+      ],
+    });
+  });
 });
