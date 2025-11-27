@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { message as antdMessage } from 'antd';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -8,6 +9,7 @@ import MermaidBlock from './markdown/MermaidBlock';
 import { ChevronDown } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
+import { copyText } from '../utils/clipboard';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.css';
 
@@ -53,10 +55,14 @@ const CodeBlock = React.memo(({ lang, codeText, children }) => {
   const collapsible = lineCount > CODE_COLLAPSE_LINES;
   const collapsed = collapsible && !expanded;
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(codeText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    const ok = await copyText(codeText);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      antdMessage.error(t('copyFailed'));
+    }
   };
 
   return (

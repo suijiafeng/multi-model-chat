@@ -1,6 +1,7 @@
 import { useCallback, useState, useLayoutEffect, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { message as antdMessage } from 'antd';
+import { ChevronDown, Upload } from 'lucide-react';
 import { useChat, toConversation } from '../hooks';
 import {
   readImageFile,
@@ -102,6 +103,18 @@ const ChatInterface = () => {
   const [pendingImages, setPendingImages] = useState([]);
   const [pendingFiles, setPendingFiles] = useState([]);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const dragDepthRef = useRef(0);
+  const prevSessionIdRef = useRef(sessionId);
+
+  useEffect(() => {
+    const prev = prevSessionIdRef.current;
+    prevSessionIdRef.current = sessionId;
+    if (prev !== sessionId && (prev !== null || !sessionId)) {
+      setPendingImages([]);
+      setPendingFiles([]);
+    }
+  }, [sessionId]);
 
   const addFiles = useCallback(async (fileList) => {
     const MAX_IMAGES = 6;
@@ -189,20 +202,24 @@ const ChatInterface = () => {
           setSidebarRefreshKey((k) => k + 1);
         }
 
+        const imagesToSend = pendingImages;
+        const filesToSend = pendingFiles;
         const conversation = [
           ...toConversation(messages),
-          { role: 'user', content: buildUserContent(text, pendingImages, pendingFiles) },
+          { role: 'user', content: buildUserContent(text, imagesToSend, filesToSend) },
         ];
+
+        // 触发发送前立即清空待发附件（createSession 失败时会走 catch 保留原附件）
+        setPendingImages([]);
+        setPendingFiles([]);
 
         // 发送新消息时无条件恢复滚动跟随
         autoFollowRef.current = true;
         // 新建会话时直接传入 activeSessionId，绕过 state 异步更新避免竞态
         await handleChatCompletion(text, conversation, isNewSession ? activeSessionId : undefined, {
-          images: pendingImages,
-          attachments: pendingFiles,
+          images: imagesToSend,
+          attachments: filesToSend,
         });
-        setPendingImages([]);
-        setPendingFiles([]);
       } catch {
         antdMessage.error(t('sendChatFailed'));
       }
@@ -281,6 +298,13 @@ const ChatInterface = () => {
     });
   }, []);
 
+  const openSidebar = useCallback(() => {
+    setIsSidebarOpen(true);
+    if (window.innerWidth >= 1024) {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, 'false');
+    }
+  }, []);
+
   useLayoutEffect(() => {
     // 按当前宽度决定初始/resize 后的展开态：桌面端读取用户上次的收起偏好，
     // 移动端一律收起为抽屉。之前这里无条件按宽度回填 true，导致用户在桌面端
@@ -304,6 +328,13 @@ const ChatInterface = () => {
   const prevScrollHeightRef = useRef(0);
   const prevScrollTopRef = useRef(0);
   const shouldAdjustScrollRef = useRef(false);
+  const initialScrollDoneForRef = useRef(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+
+  useEffect(() => {
+    initialScrollDoneForRef.current = null;
+    setShowScrollToBottom(false);
+  }, [sessionId]);
 
   // 当加载更多历史消息时，记录当前滚动位置和容器高度
   const handleLoadMore = useCallback(async () => {
@@ -359,24 +390,33 @@ const ChatInterface = () => {
     }
   }, [messages]);
 
-  // 流式生成期间，跟随外层聊天窗口滚动到底部（窗口滚动效果）；
-  // 用户向上滚动阅读时暂停跟随，回到底部附近后恢复
+  // 单一滚动控制器：切换会话首次加载瞬间定位到底部；流式/新消息时按跟随开关直达底部，避免双重 smooth 滚动竞争
   useEffect(() => {
-    if (!isStreaming || isLoadingMore || shouldAdjustScrollRef.current) return;
-    if (!autoFollowRef.current) return;
     const container = scrollContainerRef.current;
     if (!container) return;
 
-    container.scrollTo({
-      top: container.scrollHeight,
-      behavior: 'smooth',
-    });
-  }, [messages, isStreaming, isLoadingMore, autoFollowRef]);
+    if (messages.length === 0) {
+      setShowScrollToBottom(false);
+      return;
+    }
+
+    if (initialLoaded && sessionId && initialScrollDoneForRef.current !== sessionId) {
+      initialScrollDoneForRef.current = sessionId;
+      container.scrollTop = container.scrollHeight;
+      autoFollowRef.current = true;
+      setShowScrollToBottom(false);
+      return;
+    }
+
+    if (isLoadingMore || shouldAdjustScrollRef.current) return;
+    if (!autoFollowRef.current) return;
+    container.scrollTop = container.scrollHeight;
+  }, [messages, initialLoaded, sessionId, isLoadingMore, autoFollowRef]);
 
   // 滚动跟随开关：
   // - 用户滚轮向上 / 触摸拖动 → 视为主动离开底部，停止跟随；
-  // - 滚回底部附近（<48px）→ 恢复跟随。
-  // 用 wheel/touchmove 区分"用户操作"与"程序化平滑滚动"，避免自动滚动自己把跟随关掉
+  // - 滚回底部附近（<48px）→ 恢复跟随；
+  // - 距离底部 >120px 时展示"回到底部"悬浮按钮。
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -391,7 +431,9 @@ const ChatInterface = () => {
       if (distanceToBottom() > 120) autoFollowRef.current = false;
     };
     const onScroll = () => {
-      if (distanceToBottom() < 48) autoFollowRef.current = true;
+      const dist = distanceToBottom();
+      if (dist < 48) autoFollowRef.current = true;
+      setShowScrollToBottom(dist > 120);
     };
 
     container.addEventListener('wheel', onWheel, { passive: true });
@@ -403,6 +445,48 @@ const ChatInterface = () => {
       container.removeEventListener('scroll', onScroll);
     };
   }, [autoFollowRef]);
+
+  const scrollToBottom = useCallback(() => {
+    autoFollowRef.current = true;
+    setShowScrollToBottom(false);
+    const container = scrollContainerRef.current;
+    if (container) {
+      container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+    }
+  }, [autoFollowRef]);
+
+  const hasDragFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+
+  const handleDragEnter = (e) => {
+    if (!hasDragFiles(e)) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  };
+
+  const handleDragOver = (e) => {
+    if (!hasDragFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e) => {
+    if (!hasDragFiles(e)) return;
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    if (!hasDragFiles(e)) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    if (e.dataTransfer?.files?.length) {
+      addFiles(e.dataTransfer.files);
+    }
+  };
 
   const suggestions = resolveProviderName() === 'demo' ? DEMO_PROMPTS : getPromptTemplates(t);
 
@@ -418,15 +502,27 @@ const ChatInterface = () => {
           aria-hidden="true"
         />
       )}
-      <Sidebar isOpen={isSidebarOpen} onClose={toggleSidebar} refreshKey={sidebarRefreshKey} />
+      <Sidebar
+        isOpen={isSidebarOpen}
+        onClose={toggleSidebar}
+        onOpen={openSidebar}
+        refreshKey={sidebarRefreshKey}
+      />
       <div aria-live="polite" role="status" className="sr-only">
         {srAnnouncement}
       </div>
       <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
         <ChatHeader toggleSidebar={toggleSidebar} />
-        <div className="relative flex-1 overflow-hidden">
-          <div ref={scrollContainerRef} className="h-full overflow-y-auto px-4 md:px-8">
-            <div className="max-w-3xl mx-auto min-h-full pt-8 pb-32 flex flex-col">
+        <div
+          className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto px-4 md:px-8">
+              <div className="max-w-3xl mx-auto min-h-full pt-8 pb-6 flex flex-col">
             {/* 加载更多的哨兵元素：只在首屏加载完成后渲染。
                 首屏加载期间它会在消息上方占位，加载完成后消失导致内容上移（抖动） */}
             {initialLoaded && hasMore && <div ref={sentinelRef} className="h-px" />}
@@ -476,7 +572,25 @@ const ChatInterface = () => {
             ))}
             <div ref={messagesEndRef} />
             </div>
+            </div>
+            {showScrollToBottom && (
+              <button
+                type="button"
+                onClick={scrollToBottom}
+                aria-label={t('scrollToBottom')}
+                title={t('scrollToBottom')}
+                className={`absolute bottom-4 right-4 md:right-8 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full border shadow-sm transition-opacity duration-150 ${classes.panel} ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
+              >
+                <ChevronDown size={18} strokeWidth={1.75} />
+              </button>
+            )}
           </div>
+          {isDraggingFiles && (
+            <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#2563eb] bg-[#2563eb]/10 backdrop-blur-[1px]">
+              <Upload size={28} strokeWidth={1.75} className="text-[#2563eb]" />
+              <span className="text-sm font-medium text-[#2563eb]">{t('dropFilesHere')}</span>
+            </div>
+          )}
           <ChatInput
             input={input}
             setInput={setInput}

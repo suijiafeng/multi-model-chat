@@ -1,14 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Popconfirm } from 'antd';
+import { Popconfirm, Modal, message as antdMessage } from 'antd';
 import { useTheme } from '../contexts/ThemeContext';
 import { Loader, Copy, Check, RefreshCw, Pencil, StepForward, AlertTriangle, ChevronDown, Trash2, FileText } from 'lucide-react';
 import MarkdownRenderer from './MarkdownRenderer';
 import { formatFileSize } from '../utils/attachments';
 import { shouldSubmitOnEnter } from '../utils/ime';
+import { copyText } from '../utils/clipboard';
 import { useLanguage } from '../hooks';
 
 // 还没收到第一个字符前展示的等待动画；等待较久时升级为文字提示，
-// 让用户知道请求还活着、并提示可以随时停止（30 秒无任何数据会被看门狗自动中止）
+// 让用户知道请求还活着、并提示可以随时停止
 const SLOW_HINT_SECONDS = 8;
 
 const LoadingIndicator = ({ classes, elapsed, t }) => (
@@ -63,6 +64,7 @@ const ChatMessage = React.memo(
     const [isEditing, setIsEditing] = useState(false);
     const [editText, setEditText] = useState(message);
     const [reasoningExpanded, setReasoningExpanded] = useState(false);
+    const [previewImage, setPreviewImage] = useState(null);
     // 手机没有 hover：点消息或长按才展开这一条的操作，避免每条都常驻三个图标
     const [actionsOpen, setActionsOpen] = useState(false);
     const editRef = useRef(null);
@@ -98,12 +100,15 @@ const ChatMessage = React.memo(
       }
     }, [isEditing]);
 
-    // 正式内容出现后，自动折叠并进一步弱化思考过程
+    // 正式内容首次出现时自动折叠一次思考过程；流式后续 chunk 不重复折叠，避免打断用户手动展开阅读
+    const hasMessage = Boolean(message);
+    const prevHasMessageRef = useRef(hasMessage);
     useEffect(() => {
-      if (message) {
+      if (!prevHasMessageRef.current && hasMessage) {
         setReasoningExpanded(false);
       }
-    }, [message]);
+      prevHasMessageRef.current = hasMessage;
+    }, [hasMessage]);
 
     // 思考区展开后，流式更新时始终跟随到最新内容
     useEffect(() => {
@@ -125,10 +130,14 @@ const ChatMessage = React.memo(
       return () => document.removeEventListener('pointerdown', onPointer);
     }, [actionsOpen]);
 
-    const handleCopy = () => {
-      navigator.clipboard.writeText(message);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+    const handleCopy = async () => {
+      const ok = await copyText(message || reasoning || '');
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } else {
+        antdMessage.error(t('copyFailed'));
+      }
     };
 
     const startEdit = () => {
@@ -242,7 +251,12 @@ const ChatMessage = React.memo(
           {isUser && images?.length > 0 && (
             <div className="flex flex-wrap justify-end gap-2 mb-2">
               {images.map((img, i) => (
-                <a key={i} href={img.dataUrl} target="_blank" rel="noopener noreferrer">
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setPreviewImage(img)}
+                  className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563eb]"
+                >
                   <img
                     src={img.dataUrl}
                     alt={img.name || `图片 ${i + 1}`}
@@ -250,7 +264,7 @@ const ChatMessage = React.memo(
                     decoding="async"
                     className="max-h-48 max-w-[240px] rounded-lg object-cover border border-black/10 dark:border-white/10"
                   />
-                </a>
+                </button>
               ))}
             </div>
           )}
@@ -328,7 +342,7 @@ const ChatMessage = React.memo(
           </div>
           {/* 操作栏：最后一条常驻。更早的消息桌面 hover 显示，手机点按/长按显示。
               隐藏时绝对定位，不再占 40px 把消息间距撑开。 */}
-          {!isTyping && !(isStreaming && isLast) && (message || images?.length > 0 || attachments?.length > 0) && (
+          {!isTyping && !(isStreaming && isLast) && (message || reasoning || images?.length > 0 || attachments?.length > 0) && (
             <div
               className={`flex items-center gap-0.5 transition-opacity duration-150 ease-out ${
                 isLast
@@ -399,6 +413,22 @@ const ChatMessage = React.memo(
             </div>
           )}
         </div>
+        <Modal
+          open={Boolean(previewImage)}
+          onCancel={() => setPreviewImage(null)}
+          footer={null}
+          centered
+          width="auto"
+          title={previewImage?.name || null}
+        >
+          {previewImage && (
+            <img
+              src={previewImage.dataUrl}
+              alt={previewImage.name || ''}
+              className="max-h-[80vh] max-w-[85vw] rounded-lg object-contain mx-auto"
+            />
+          )}
+        </Modal>
       </div>
     );
   }

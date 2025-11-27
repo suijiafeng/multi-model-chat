@@ -72,7 +72,7 @@ const ChatInput = ({
 
   return (
     <div
-      className={`absolute inset-x-0 bottom-0 z-20 border-t px-3 pt-3 md:px-8 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${classes.bg} ${classes.border} ${classes.themeTransition}`}
+      className={`relative shrink-0 z-20 border-t px-3 pt-3 md:px-8 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${classes.bg} ${classes.border} ${classes.themeTransition}`}
     >
       <form onSubmit={handleSubmit} className="max-w-3xl mx-auto">
         {/* 视觉能力提示：软提醒，不拦截发送 */}
@@ -102,7 +102,7 @@ const ChatInput = ({
                   <button
                     type="button"
                     onClick={() => onRemoveImage?.(i)}
-                    className="absolute -top-1.5 -right-1.5 rounded-md bg-black/70 text-white p-0.5 opacity-0 group-hover/thumb:opacity-100 transition-opacity duration-150 ease-out"
+                    className="absolute -top-1.5 -right-1.5 rounded-md bg-black/70 text-white p-0.5 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/thumb:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 ease-out"
                     title={t('removeImage')}
                   >
                     <X size={12} />
@@ -127,7 +127,7 @@ const ChatInput = ({
                   <button
                     type="button"
                     onClick={() => onRemoveFile?.(i)}
-                    className="absolute -top-1.5 -right-1.5 rounded-md bg-black/70 text-white p-0.5 opacity-0 group-hover/thumb:opacity-100 transition-opacity duration-150 ease-out"
+                    className="absolute -top-1.5 -right-1.5 rounded-md bg-black/70 text-white p-0.5 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/thumb:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 ease-out"
                     title={t('removeFile')}
                   >
                     <X size={12} />

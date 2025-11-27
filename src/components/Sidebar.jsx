@@ -32,7 +32,7 @@ import { shouldSubmitOnEnter } from '../utils/ime';
 
 const RECENT_CHATS_COLLAPSED_KEY = 'recent_chats_collapsed';
 
-const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
+const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
   // 个人设置弹窗（昵称/数据管理）
@@ -112,17 +112,22 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, [openMenuSessionId]);
 
-  // Cmd/Ctrl+K 聚焦搜索框（同类产品的通用习惯）
+  // Cmd/Ctrl+K 聚焦搜索框（侧边栏折叠时自动展开再聚焦）
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        if (!isOpen) {
+          onOpen?.();
+          setTimeout(() => searchInputRef.current?.focus(), 160);
+        } else {
+          searchInputRef.current?.focus();
+        }
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isOpen, onOpen]);
 
   const startRename = useCallback((session) => {
     setOpenMenuSessionId(null);
@@ -165,14 +170,23 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
   );
 
   const handleDeleteSession = useCallback(
-    async (id) => {
+    (id) => {
       setOpenMenuSessionId(null);
-      await deleteSession(id);
-      setSessions((prev) => prev.filter((s) => s.id !== id));
-      // 如果删除的是当前会话，跳到新对话
-      if (chatId === id) navigate('/new');
+      Modal.confirm({
+        title: t('deleteSessionConfirmTitle'),
+        content: t('deleteSessionConfirmContent'),
+        okText: t('delete'),
+        cancelText: t('cancel'),
+        okButtonProps: { danger: true },
+        onOk: async () => {
+          await deleteSession(id);
+          setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev));
+          // 如果删除的是当前会话，跳到新对话
+          if (chatId === id) navigate('/new');
+        },
+      });
     },
-    [chatId, navigate]
+    [chatId, navigate, t]
   );
 
   const handleDownloadSession = useCallback(async (id) => {
@@ -430,41 +444,39 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
         {userProfile && (
           <div className="p-2 flex-shrink-0 mt-auto">
             <div ref={userMenuRef} className="relative">
-              <div
-                className={`pointer-events-none absolute inset-x-0 bottom-full mb-2 transition-opacity duration-150 ease-out ${
-                  isUserMenuOpen ? 'opacity-100' : 'opacity-0'
-                }`}
-              >
-                <div className={`pointer-events-auto rounded-lg p-1 ${classes.menu}`}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsUserMenuOpen(false);
-                      setIsProfileOpen(true);
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
-                      isDark
-                        ? 'text-white/70 hover:bg-white/10 hover:text-white'
-                        : 'text-gray-600 hover:bg-black/5 hover:text-gray-900'
-                    }`}
-                  >
-                    <UserRound size={16} strokeWidth={1.75} />
-                    <span>{t('profile')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
-                      isDark
-                        ? 'text-white/70 hover:bg-white/10 hover:text-red-300'
-                        : 'text-gray-600 hover:bg-black/5 hover:text-red-500'
-                    }`}
-                  >
-                    <LogOut size={16} strokeWidth={1.75} />
-                    <span>{t('signOut')}</span>
-                  </button>
+              {isUserMenuOpen && (
+                <div className="absolute inset-x-0 bottom-full mb-2 z-20">
+                  <div className={`rounded-lg p-1 ${classes.menu}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        setIsProfileOpen(true);
+                      }}
+                      className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
+                        isDark
+                          ? 'text-white/70 hover:bg-white/10 hover:text-white'
+                          : 'text-gray-600 hover:bg-black/5 hover:text-gray-900'
+                      }`}
+                    >
+                      <UserRound size={16} strokeWidth={1.75} />
+                      <span>{t('profile')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
+                        isDark
+                          ? 'text-white/70 hover:bg-white/10 hover:text-red-300'
+                          : 'text-gray-600 hover:bg-black/5 hover:text-red-500'
+                      }`}
+                    >
+                      <LogOut size={16} strokeWidth={1.75} />
+                      <span>{t('signOut')}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
               <div
                 className={`rounded-md px-2 py-2 ${
                   isDark ? 'bg-white/[0.04]' : 'bg-black/[0.02]'

@@ -166,7 +166,6 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
   // /new（无 sessionId）没有历史可加载，首帧即视为加载完成——
   // 否则会反过来：输入框先渲染在底部，effect 跑完才跳到居中（同样是抖动）
   const [initialLoaded, setInitialLoaded] = useState(!sessionId);
-  const skipScrollToBottomRef = useRef(false);
 
   useEffect(() => {
     sessionIdRef.current = sessionId;
@@ -202,16 +201,6 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
   // 是否跟随滚动到底部：用户在生成中主动向上滚动阅读时置 false，
   // 回到底部附近后恢复 true（由 ChatInterface 的滚动监听维护）
   const autoFollowRef = useRef(true);
-
-  // 自动滚动到最新消息
-  useEffect(() => {
-    if (skipScrollToBottomRef.current) {
-      skipScrollToBottomRef.current = false;
-      return;
-    }
-    if (!autoFollowRef.current) return;
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
 
   // 切换会话（包括跳转到 /new）时，如果上一个会话还有没结束的流式请求，
   // 主动中止并保存它已生成的部分内容——避免它在后台裸跑，
@@ -279,7 +268,6 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       const olderMessages = await loadMessagesBySessionPaged(sessionId, PAGE_SIZE, messages.length);
       setHasMore(olderMessages.length === PAGE_SIZE);
       if (olderMessages.length > 0) {
-        skipScrollToBottomRef.current = true;
         dispatchMessages({ type: 'PREPEND_MESSAGES', payload: olderMessages });
       }
       return olderMessages.length;
