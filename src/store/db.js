@@ -2,7 +2,33 @@ import { openDB } from 'idb';
 import { v4 as uuidv4 } from 'uuid';
 import { generateSalt, hashPassword } from '../utils/crypto';
 import { encryptString, decryptString, encryptJson, decryptJson } from '../utils/keyVault';
-import { DEMO_ACCOUNT } from '../constants';
+import { DEMO_ACCOUNT, USE_LOCAL_DATA } from '../constants';
+import {
+  remoteListSessions,
+  remoteSearchSessions,
+  remoteCreateSession,
+  remoteGetSession,
+  remoteUpdateSession,
+  remoteDeleteSession,
+  remoteClearAllSessions,
+  remoteGetMessagesPaged,
+  remoteGetAllMessages,
+  remoteSaveMessage,
+  remoteDeleteMessage,
+  remoteDeleteMessagesByIds,
+  remoteImportSessions,
+} from '../apis/chats';
+
+// 全栈登录态下，聊天记录走后端 SQLite 云端同步；纯前端 / 免登录体验走本地加密 IndexedDB
+const shouldUseRemoteChats = () => {
+  if (USE_LOCAL_DATA || typeof localStorage === 'undefined') return false;
+  if (localStorage.getItem('demo_mode') === 'true') return false;
+  try {
+    return Boolean(JSON.parse(localStorage.getItem('auth_session'))?.id);
+  } catch {
+    return false;
+  }
+};
 
 const DEMO_USER_ID = 'demo-user-fixed-id';
 // 免登录体验（demo_mode）的固定身份——与 DEMO_USER_ID（demo@aichat.local 那个需要登录的
@@ -184,9 +210,13 @@ const currentUserId = () => {
   }
 };
 
-export const createSession = async (title = '新对话', model = '') => {
+export const createSession = async (title = '新对话', model = '', systemPrompt = '') => {
+  if (shouldUseRemoteChats()) {
+    return remoteCreateSession({ title, model, systemPrompt });
+  }
   const db = await initDB();
   const now = new Date().toISOString();
+  const trimmedPrompt = (systemPrompt || '').trim();
   const session = {
     id: uuidv4(),
     model,
@@ -194,10 +224,18 @@ export const createSession = async (title = '新对话', model = '') => {
     updatedAt: now,
     userId: currentUserId(),
     titleEnc: await encryptString(title),
+    ...(trimmedPrompt ? { systemPromptEnc: await encryptString(trimmedPrompt) } : {}),
   };
   await db.put(SESSIONS_STORE, session);
   // 返回给调用方的是明文形状，存储形态不外泄到上层
-  return { id: session.id, title, model, createdAt: now, updatedAt: now };
+  return {
+    id: session.id,
+    title,
+    model,
+    ...(trimmedPrompt ? { systemPrompt: trimmedPrompt } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
 };
 
 const decryptSession = async (session) => {
@@ -227,6 +265,10 @@ export const filterSessionsByUser = (sessions, userId) =>
   sessions.filter((s) => !s.userId || s.userId === userId);
 
 export const setSessionPinned = async (sessionId, pinned) => {
+  if (shouldUseRemoteChats()) {
+    await remoteUpdateSession(sessionId, { pinned: Boolean(pinned) });
+    return;
+  }
   const db = await initDB();
   const session = await db.get(SESSIONS_STORE, sessionId);
   if (!session) return;
@@ -235,6 +277,9 @@ export const setSessionPinned = async (sessionId, pinned) => {
 };
 
 export const getAllSessions = async () => {
+  if (shouldUseRemoteChats()) {
+    return remoteListSessions();
+  }
   const db = await initDB();
   const activeUserId = currentUserId();
   const all = await db.getAllFromIndex(SESSIONS_STORE, 'updatedAt');
@@ -269,11 +314,18 @@ const resolveOwnedSession = (session) => {
 };
 
 export const getSessionById = async (sessionId) => {
+  if (shouldUseRemoteChats()) {
+    return remoteGetSession(sessionId);
+  }
   const db = await initDB();
   return decryptSession(resolveOwnedSession(await db.get(SESSIONS_STORE, sessionId)));
 };
 
 export const setSessionSystemPrompt = async (sessionId, systemPrompt) => {
+  if (shouldUseRemoteChats()) {
+    await remoteUpdateSession(sessionId, { systemPrompt: (systemPrompt || '').trim() });
+    return;
+  }
   const db = await initDB();
   const session = await db.get(SESSIONS_STORE, sessionId);
   if (!session) return;
@@ -286,6 +338,10 @@ export const setSessionSystemPrompt = async (sessionId, systemPrompt) => {
 };
 
 export const updateSessionTitle = async (sessionId, title) => {
+  if (shouldUseRemoteChats()) {
+    await remoteUpdateSession(sessionId, { title });
+    return;
+  }
   const db = await initDB();
   const session = await db.get(SESSIONS_STORE, sessionId);
   if (!session) return;
@@ -299,6 +355,10 @@ export const updateSessionTitle = async (sessionId, title) => {
 };
 
 export const touchSession = async (sessionId) => {
+  if (shouldUseRemoteChats()) {
+    await remoteUpdateSession(sessionId, { touch: true });
+    return;
+  }
   const db = await initDB();
   const session = await db.get(SESSIONS_STORE, sessionId);
   if (!session) return;
@@ -308,6 +368,10 @@ export const touchSession = async (sessionId) => {
 // 清空当前用户的全部会话与消息（个人设置里的数据管理功能）。
 // 按用户圈定范围：不 clear 整表，避免误删其他账号的数据
 export const clearAllSessions = async () => {
+  if (shouldUseRemoteChats()) {
+    await remoteClearAllSessions();
+    return;
+  }
   const db = await initDB();
   const all = await db.getAll(SESSIONS_STORE);
   const ownSessions = filterSessionsByUser(all, currentUserId());
@@ -325,6 +389,10 @@ export const updateUserName = async (userId, name) => {
 };
 
 export const deleteSession = async (sessionId) => {
+  if (shouldUseRemoteChats()) {
+    await remoteDeleteSession(sessionId);
+    return;
+  }
   const db = await initDB();
   const messages = await db.getAllFromIndex(MESSAGES_STORE, 'sessionId', sessionId);
   const tx = db.transaction(MESSAGES_STORE, 'readwrite');
@@ -338,11 +406,18 @@ export const deleteSession = async (sessionId) => {
 // ──────────────────────────────────────────────
 
 export const saveMessageToDB = async (message, sessionId) => {
+  if (shouldUseRemoteChats()) {
+    await remoteSaveMessage(sessionId, message);
+    return;
+  }
   const db = await initDB();
   await db.put(MESSAGES_STORE, await encryptMessageRecord({ ...message, timestamp: null }, sessionId));
 };
 
 export const loadMessagesBySessionPaged = async (sessionId, limit = 30, offset = 0) => {
+  if (shouldUseRemoteChats()) {
+    return remoteGetMessagesPaged(sessionId, limit, offset);
+  }
   const db = await initDB();
   // 数据隔离：其他账号的会话即使拿到 URL 也读不到消息
   if (!resolveOwnedSession(await db.get(SESSIONS_STORE, sessionId))) return [];
@@ -370,15 +445,118 @@ export const loadMessagesBySessionPaged = async (sessionId, limit = 30, offset =
   return messages;
 };
 
+/** 读取指定会话的全部消息（正序，用于导出/备份/全文搜索） */
+export const loadAllMessagesForSession = async (sessionId) => {
+  if (shouldUseRemoteChats()) {
+    return remoteGetAllMessages(sessionId);
+  }
+  const db = await initDB();
+  if (!resolveOwnedSession(await db.get(SESSIONS_STORE, sessionId))) return [];
+  const tx = db.transaction(MESSAGES_STORE, 'readonly');
+  const index = tx.store.index('sessionId_timestamp');
+  const range = IDBKeyRange.bound([sessionId, ''], [sessionId, '\uffff']);
+  const records = await index.getAll(range);
+  return Promise.all(records.map(decryptMessageRecord));
+};
+
+const makeSearchSnippet = (text, query) => {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  const idx = clean.toLowerCase().indexOf(query.toLowerCase());
+  if (idx === -1) return '';
+  const start = Math.max(0, idx - 18);
+  const end = Math.min(clean.length, idx + query.length + 42);
+  return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
+};
+
+/** 全文搜索当前用户的会话（同时匹配标题与消息正文，返回带 matchSnippet 的列表） */
+export const searchSessions = async (keyword) => {
+  const q = String(keyword || '').trim();
+  if (!q) return getAllSessions();
+  if (shouldUseRemoteChats()) {
+    return remoteSearchSessions(q);
+  }
+  const sessions = await getAllSessions();
+  const lower = q.toLowerCase();
+  const matched = [];
+  for (const session of sessions) {
+    const titleHit = (session.title || '').toLowerCase().includes(lower);
+    let matchSnippet = '';
+    const msgs = await loadAllMessagesForSession(session.id);
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const text = msgs[i]?.text || '';
+      if (text.toLowerCase().includes(lower)) {
+        matchSnippet = makeSearchSnippet(text, q);
+        break;
+      }
+    }
+    if (titleHit || matchSnippet) {
+      matched.push({ ...session, ...(matchSnippet ? { matchSnippet } : {}) });
+    }
+  }
+  return matched;
+};
+
+/** 导入备份会话到当前账号（ID 冲突时自动生成新 UUID） */
+export const importBackupSessions = async (sessions = []) => {
+  if (shouldUseRemoteChats()) {
+    return remoteImportSessions(sessions);
+  }
+  const db = await initDB();
+  const userId = currentUserId();
+  let importedSessions = 0;
+  let importedMessages = 0;
+  for (const s of sessions) {
+    const now = new Date().toISOString();
+    const existing = s.id ? await db.get(SESSIONS_STORE, s.id) : null;
+    const sessionId = s.id && !existing ? s.id : uuidv4();
+    const trimmedPrompt = (s.systemPrompt || '').trim();
+    await db.put(SESSIONS_STORE, {
+      id: sessionId,
+      model: s.model || '',
+      pinned: Boolean(s.pinned),
+      createdAt: s.createdAt || now,
+      updatedAt: s.updatedAt || now,
+      userId,
+      titleEnc: await encryptString(s.title || '新对话'),
+      ...(trimmedPrompt ? { systemPromptEnc: await encryptString(trimmedPrompt) } : {}),
+    });
+    importedSessions++;
+
+    for (const m of s.messages || []) {
+      const existingMsg = m.id ? await db.get(MESSAGES_STORE, m.id) : null;
+      const msgId = m.id && !existingMsg ? m.id : uuidv4();
+      const record = await encryptMessageRecord(
+        {
+          ...m,
+          id: msgId,
+          timestamp: m.timestamp || now,
+        },
+        sessionId
+      );
+      await db.put(MESSAGES_STORE, record);
+      importedMessages++;
+    }
+  }
+  return { importedSessions, importedMessages };
+};
+
 // 删除单条消息（不存在时静默忽略）
-export const deleteMessageFromDB = async (messageId) => {
+export const deleteMessageFromDB = async (messageId, sessionId = '') => {
+  if (shouldUseRemoteChats()) {
+    if (sessionId) await remoteDeleteMessage(sessionId, messageId);
+    return;
+  }
   const db = await initDB();
   await db.delete(MESSAGES_STORE, messageId);
 };
 
 // 批量删除消息（编辑消息分叉重发时，清掉该消息之后的所有记录）
-export const deleteMessagesByIds = async (messageIds) => {
+export const deleteMessagesByIds = async (messageIds, sessionId = '') => {
   if (!messageIds?.length) return;
+  if (shouldUseRemoteChats()) {
+    if (sessionId) await remoteDeleteMessagesByIds(sessionId, messageIds);
+    return;
+  }
   const db = await initDB();
   const tx = db.transaction(MESSAGES_STORE, 'readwrite');
   await Promise.all(messageIds.map((id) => tx.store.delete(id)));

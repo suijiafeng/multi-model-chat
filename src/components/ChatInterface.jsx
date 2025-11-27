@@ -41,12 +41,20 @@ const ChatInterface = () => {
     setSidebarRefreshKey((k) => k + 1);
   }, []);
 
-  // 每会话系统提示词：切换会话时从 DB 读取，编辑保存时同步落库
+  // 每会话系统提示词：支持 /new 发送前预填，创建会话时一并落库；切换会话时从 DB 读取
   const [systemPrompt, setSystemPrompt] = useState('');
+  const preserveSystemPromptForRef = useRef(null);
   useEffect(() => {
     let cancelled = false;
+    if (!sessionId) {
+      setSystemPrompt('');
+      return undefined;
+    }
+    if (preserveSystemPromptForRef.current === sessionId) {
+      preserveSystemPromptForRef.current = null;
+      return undefined;
+    }
     setSystemPrompt('');
-    if (!sessionId) return undefined;
     getSessionById(sessionId)
       .then((session) => {
         if (!cancelled) setSystemPrompt(session?.systemPrompt || '');
@@ -170,9 +178,12 @@ const ChatInterface = () => {
         let activeSessionId = sessionId;
         let isNewSession = false;
         if (!activeSessionId) {
-          const session = await createSession('新对话', currentModel);
+          const session = await createSession('新对话', currentModel, systemPrompt);
           activeSessionId = session.id;
           isNewSession = true;
+          if (systemPrompt.trim()) {
+            preserveSystemPromptForRef.current = activeSessionId;
+          }
           // 跳转到持久化 URL（路由变化会触发 useEffect 更新 sessionId state）
           navigate(`/c/${activeSessionId}`, { replace: true });
           setSidebarRefreshKey((k) => k + 1);
@@ -200,6 +211,7 @@ const ChatInterface = () => {
       messages,
       sessionId,
       currentModel,
+      systemPrompt,
       handleChatCompletion,
       navigate,
       setSidebarRefreshKey,
@@ -478,18 +490,16 @@ const ChatInterface = () => {
             isReadingFiles={isReadingFiles}
             visionWarning={pendingImages.length > 0 && !isLikelyVisionModel(currentModel)}
             contextStats={contextStats}
-            showSystemPrompt={Boolean(sessionId)}
+            showSystemPrompt={true}
             hasSystemPrompt={Boolean(systemPrompt)}
             onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
           />
-          {sessionId && (
-            <SystemPromptModal
-              isOpen={isSystemPromptOpen}
-              onClose={() => setIsSystemPromptOpen(false)}
-              value={systemPrompt}
-              onSave={handleSystemPromptChange}
-            />
-          )}
+          <SystemPromptModal
+            isOpen={isSystemPromptOpen}
+            onClose={() => setIsSystemPromptOpen(false)}
+            value={systemPrompt}
+            onSave={handleSystemPromptChange}
+          />
         </div>
       </div>
     </div>

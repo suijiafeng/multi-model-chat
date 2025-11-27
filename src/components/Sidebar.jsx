@@ -24,7 +24,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { userStore } from '../store';
-import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned } from '../store/db';
+import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, searchSessions } from '../store/db';
 import { userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { APP_NAME } from '../constants';
@@ -50,11 +50,9 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
   );
   // 当前展开"更多操作"菜单的会话 id（同一时间只能有一个展开）
   const [openMenuSessionId, setOpenMenuSessionId] = useState(null);
-  // 会话搜索关键词（客户端过滤已加载的列表）
+  // 会话搜索关键词与防抖全文搜索结果（同时支持标题与消息正文）
   const [searchKeyword, setSearchKeyword] = useState('');
-  // 正在重命名的会话 id 及草稿
-  const [renamingId, setRenamingId] = useState(null);
-  const [renameDraft, setRenameDraft] = useState('');
+  const [searchResults, setSearchResults] = useState(null);
   const userMenuRef = useRef(null);
   const sessionMenuRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -67,6 +65,26 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
   useEffect(() => {
     loadSessions();
   }, [loadSessions, refreshKey]);
+
+  useEffect(() => {
+    const q = searchKeyword.trim();
+    if (!q) {
+      setSearchResults(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchSessions(q)
+        .then((res) => {
+          if (!cancelled) setSearchResults(res);
+        })
+        .catch(() => {});
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchKeyword, sessions]);
 
   useEffect(() => {
     if (!isUserMenuOpen) return;
@@ -121,6 +139,9 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
     await loadSessions();
   }, [renamingId, renameDraft, loadSessions]);
 
+  // 正在重命名的会话 id 及草稿
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const handleTogglePinned = useCallback(
     async (session) => {
       setOpenMenuSessionId(null);
@@ -263,9 +284,12 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
                   {(() => {
                     const keyword = searchKeyword.trim().toLowerCase();
                     const visibleSessions = keyword
-                      ? sessions.filter((s) => (s.title || t('newChatTitle')).toLowerCase().includes(keyword))
+                      ? searchResults ??
+                        sessions.filter((s) =>
+                          (s.title || t('newChatTitle')).toLowerCase().includes(keyword)
+                        )
                       : sessions;
-                    if (keyword && visibleSessions.length === 0) {
+                    if (keyword && searchResults !== null && visibleSessions.length === 0) {
                       return (
                         <div className={`px-2 py-6 text-sm ${classes.mutedText}`}>
                           <p>{t('noSearchResults')}</p>
@@ -315,7 +339,14 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
                           ) : (
                             <MessageSquare size={16} strokeWidth={1.75} className="shrink-0 opacity-70" />
                           )}
-                          <span className="truncate">{session.title || t('newChatTitle')}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate">{session.title || t('newChatTitle')}</div>
+                            {session.matchSnippet && (
+                              <div className={`truncate text-xs ${classes.mutedText}`}>
+                                {session.matchSnippet}
+                              </div>
+                            )}
+                          </div>
                         </button>
                       )}
                       <button
@@ -490,6 +521,7 @@ const Sidebar = observer(({ isOpen, onClose, refreshKey }) => {
         }}
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}
+        onChatsUpdated={loadSessions}
         onChatsCleared={() => {
           loadSessions();
           navigate('/new');

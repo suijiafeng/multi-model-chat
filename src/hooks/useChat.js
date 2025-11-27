@@ -547,7 +547,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       // 常规情况：复用这条 AI 消息的 id，清空后重新流式写入
       aiMessageId = last.id;
       contextMessages = messages.slice(0, -1);
-      await deleteMessageFromDB(last.id);
+      await deleteMessageFromDB(last.id, activeSessionId);
       dispatchMessages({ type: 'SET_TEXT', id: last.id, payload: '' });
     } else {
       // 边界情况：最后一条是用户消息（比如上次生成失败），直接补一条 AI 消息
@@ -576,7 +576,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
 
       // 清掉该消息之后的所有记录（都比它新，必然已加载在内存中）
       const idsAfter = messages.slice(idx + 1).map((msg) => msg.id);
-      await deleteMessagesByIds(idsAfter);
+      await deleteMessagesByIds(idsAfter, activeSessionId);
 
       // 更新消息内容（保留原 id 与附件，时间戳刷新为当前，仍排在会话末尾）
       const edited = messages[idx];
@@ -627,7 +627,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
   const deleteMessage = useCallback(
     async (messageId) => {
       if (isStreaming) return;
-      await deleteMessageFromDB(messageId);
+      await deleteMessageFromDB(messageId, sessionIdRef.current);
       dispatchMessages({ type: 'REMOVE_MESSAGE', id: messageId });
     },
     [isStreaming]

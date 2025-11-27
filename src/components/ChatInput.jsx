@@ -19,7 +19,7 @@ const ChatInput = ({
   isReadingFiles = false,
   visionWarning = false,
   contextStats = null,
-  // 每会话系统提示词入口（仅已持久化的会话展示；Modal 由 ChatInterface 管理）
+  // 每会话系统提示词入口（支持 /new 与已持久化的会话）
   showSystemPrompt = false,
   hasSystemPrompt = false,
   onOpenSystemPrompt,

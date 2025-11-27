@@ -1,33 +1,6 @@
-// 会话导出：把当前会话的全部消息导出为 Markdown 文件下载。
+// 会话导出：把当前会话的全部消息导出为 Markdown 文件下载（兼容本地 IDB 与云端同步）。
 
-import { initDB, getAllSessions } from '../store/db';
-import { decryptString, decryptJson } from './keyVault';
-
-// 读取会话的全部消息（导出用，不分页）。
-// 落盘的正文是密文（见 store/db.js 的加密说明），导出前要还原；
-// 加密上线前的明文存量原样返回。
-const loadAllMessages = async (sessionId) => {
-  const db = await initDB();
-  const tx = db.transaction('chatMessages', 'readonly');
-  const index = tx.store.index('sessionId_timestamp');
-  const range = IDBKeyRange.bound([sessionId, ''], [sessionId, '￿']);
-  const records = await index.getAll(range);
-  return Promise.all(
-    records.map(async (record) => {
-      if (!record?.enc) return record;
-      const { enc, ...meta } = record;
-      return { ...meta, ...((await decryptJson(enc)) || { text: '（无法解密）' }) };
-    })
-  );
-};
-
-const getSessionTitle = async (sessionId) => {
-  const db = await initDB();
-  const session = await db.get('chatSessions', sessionId);
-  if (!session) return '对话记录';
-  const title = session.titleEnc ? await decryptString(session.titleEnc) : session.title;
-  return title || '对话记录';
-};
+import { getAllSessions, getSessionById, loadAllMessagesForSession } from '../store/db';
 
 const sanitizeFilename = (name) => name.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60) || 'chat';
 
@@ -39,7 +12,7 @@ export const exportAllSessionsAsMarkdown = async () => {
 
   const lines = [`# 全部对话导出`, '', `> 导出时间：${new Date().toLocaleString()}`, ''];
   for (const session of sessions) {
-    const messages = await loadAllMessages(session.id);
+    const messages = await loadAllMessagesForSession(session.id);
     lines.push(`# ${session.title || '对话记录'}`, '');
     for (const msg of messages) {
       lines.push(`## ${msg.isUser ? '用户' : '助手'}`);
@@ -64,10 +37,11 @@ export const exportAllSessionsAsMarkdown = async () => {
 
 /** 导出指定会话为 Markdown 文件（浏览器下载） */
 export const exportSessionAsMarkdown = async (sessionId) => {
-  const [title, messages] = await Promise.all([
-    getSessionTitle(sessionId),
-    loadAllMessages(sessionId),
+  const [session, messages] = await Promise.all([
+    getSessionById(sessionId),
+    loadAllMessagesForSession(sessionId),
   ]);
+  const title = session?.title || '对话记录';
 
   const lines = [`# ${title}`, '', `> 导出时间：${new Date().toLocaleString()}`, ''];
   for (const msg of messages) {

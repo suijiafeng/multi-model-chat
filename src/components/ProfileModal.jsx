@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Modal, Popconfirm, message as antdMessage } from 'antd';
-import { Download, Settings, Trash2 } from 'lucide-react';
+import { Download, Upload, FileJson, Settings, Trash2 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { userStore } from '../store';
@@ -10,12 +10,14 @@ import { shouldSubmitOnEnter } from '../utils/ime';
 
 // 个人设置弹窗：昵称修改 + 数据管理（导出全部 / 清空全部）。
 // 账号邮箱只读展示；改名按登录形态分别持久化（见 apis/auths.js updateProfileName）。
-const ProfileModal = ({ isOpen, onClose, onChatsCleared, onOpenModelSettings }) => {
+const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenModelSettings }) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
   const profile = userStore.userProfile;
   const [nameDraft, setNameDraft] = useState(profile?.name || '');
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef(null);
 
   useEffect(() => {
     if (isOpen) setNameDraft(userStore.userProfile?.name || '');
@@ -47,6 +49,38 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onOpenModelSettings }) 
       if (!count) antdMessage.info(t('noExportData'));
     } catch (error) {
       antdMessage.error(t('exportFailed', { msg: error.message }));
+    }
+  };
+
+  const handleExportJson = async () => {
+    try {
+      const { exportAllSessionsAsJson } = await import('../utils/backup');
+      const count = await exportAllSessionsAsJson();
+      if (!count) antdMessage.info(t('noExportData'));
+    } catch (error) {
+      antdMessage.error(t('exportFailed', { msg: error.message }));
+    }
+  };
+
+  const handleImportJson = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImporting(true);
+    try {
+      const { importSessionsFromJson } = await import('../utils/backup');
+      const result = await importSessionsFromJson(file);
+      antdMessage.success(
+        t('importSuccess', {
+          sessions: result?.importedSessions ?? 0,
+          messages: result?.importedMessages ?? 0,
+        })
+      );
+      onChatsUpdated?.();
+    } catch (error) {
+      antdMessage.error(t('importFailed', { msg: error.message }));
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -110,6 +144,26 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onOpenModelSettings }) 
             <button type="button" onClick={handleExportAll} className={dataActionRowClass}>
               <Download size={16} strokeWidth={1.75} />
               <span>{t('exportAll')}</span>
+            </button>
+            <button type="button" onClick={handleExportJson} className={dataActionRowClass}>
+              <FileJson size={16} strokeWidth={1.75} />
+              <span>{t('exportBackupJson')}</span>
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={handleImportJson}
+            />
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => importInputRef.current?.click()}
+              className={dataActionRowClass}
+            >
+              <Upload size={16} strokeWidth={1.75} />
+              <span>{t('importBackupJson')}</span>
             </button>
             <Popconfirm
               title={t('clearAllConfirm')}
