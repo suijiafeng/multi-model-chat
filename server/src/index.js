@@ -40,7 +40,6 @@ app.use(
     credentials: true, // 允许携带 session cookie，前端 axios/fetch 需配套开启 withCredentials
   })
 );
-app.use(express.json());
 
 // 基础安全响应头（API 服务不渲染页面，给出保守默认值即可；
 // 页面侧的 CSP 由 nginx 配置负责）
@@ -69,11 +68,18 @@ app.use(
 );
 
 // 路由形状贴合前端 WEBUI_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1`
-app.use('/api/v1/auths', authRoutes);
-app.use('/api/v1/llm', llmRoutes);
+app.use('/api/v1/auths', express.json({ limit: '100kb' }), authRoutes);
+app.use('/api/v1/llm', express.json({ limit: '25mb' }), llmRoutes);
 app.use('/api/v1/chats', express.json({ limit: '25mb' }), chatRoutes);
 
 app.get('/api/v1/health', (req, res) => res.json({ ok: true }));
+
+app.use((err, _req, res, next) => {
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return res.status(413).json({ message: '请求体过大，请减少附件或分批导入' });
+  }
+  next(err);
+});
 
 const port = process.env.PORT || 3000;
 // 导出 server/app：集成测试用 PORT=0 起随机端口（server.address().port 取实际端口），
