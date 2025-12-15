@@ -61,7 +61,7 @@ export const PROVIDER_PRESETS = [
     id: 'siliconflow',
     name: '硅基流动',
     apiUrl: 'https://api.siliconflow.cn/v1',
-    fallbackModels: ['deepseek-ai/DeepSeek-R1', 'deepseek-ai/DeepSeek-V3.1'],
+    fallbackModels: ['deepseek-ai/DeepSeek-R1', 'deepseek-ai/DeepSeek-V3.2'],
     docs: 'https://cloud.siliconflow.cn/account/ak',
   },
   {

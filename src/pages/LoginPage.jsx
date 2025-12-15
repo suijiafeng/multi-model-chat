@@ -170,7 +170,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
   }, [t]);
 
   return (
-    <div className={`${classes.bg} ${classes.text} ${classes.themeTransition} min-h-screen w-full flex flex-col font-primary`}>
+    <div className={`${classes.bg} ${classes.text} ${classes.themeTransition} min-h-screen w-full flex flex-col`}>
       {/* 顶部导航栏 */}
       <div className={`h-16 border-b px-5 md:px-6 flex items-center justify-between flex-shrink-0 ${classes.bg} ${classes.hairline} ${classes.themeTransition}`}>
         <AppLogo name={WEBUI_NAME} />
@@ -273,7 +273,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
                 {/* 提交中禁用按钮并换文案：请求在飞的时候按钮仍可点会打出重复注册请求，
                     而 Spin 有 300ms 延迟，快网络下用户根本看不到任何反馈 */}
                 <button
-                  className="min-h-10 w-full rounded-md bg-gray-950 text-white font-medium text-sm transition-colors duration-150 ease-out hover:bg-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563eb] active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100"
+                  className={`min-h-10 w-full rounded-md font-medium text-sm transition-colors duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563eb] active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100 ${classes.accentBtn}`}
                   type="submit"
                   disabled={loading}
                 >
