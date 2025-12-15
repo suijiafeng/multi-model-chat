@@ -10,6 +10,7 @@ const ChatInput = ({
   setInput,
   handleSubmit,
   isStreaming,
+  isSubmitting = false,
   // 附件相关（由 ChatInterface 管理状态）
   pendingImages = [],
   pendingFiles = [],
@@ -240,9 +241,9 @@ const ChatInput = ({
             <button
               type="submit"
               aria-label={isStreaming ? t('stopGen') : t('sendMsg')}
-              disabled={!isStreaming && !input.trim() && !hasAttachments}
+              disabled={!isStreaming && (isSubmitting || (!input.trim() && !hasAttachments))}
               className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md transition-colors duration-150 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100 ${classes.focusRing} ${
-                isStreaming || input.trim() || hasAttachments
+                isStreaming || (!isSubmitting && (input.trim() || hasAttachments))
                   ? classes.accentBtn
                   : isDark
                   ? 'bg-white/10 text-white/45'

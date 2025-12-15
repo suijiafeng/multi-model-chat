@@ -88,6 +88,14 @@ export const remoteDeleteMessagesByIds = async (sessionId, ids) => {
   );
 };
 
+export const remoteEditMessageAndTruncate = async (sessionId, message, deleteIds = []) => {
+  const res = await request.post(
+    `${WEBUI_API_BASE_URL}/chats/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(message.id)}/edit-truncate`,
+    { message, deleteIds }
+  );
+  return res.data?.message;
+};
+
 export const remoteImportSessions = async (sessions) => {
   const res = await request.post(`${WEBUI_API_BASE_URL}/chats/import`, { sessions });
   return res.data;

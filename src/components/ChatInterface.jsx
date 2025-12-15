@@ -163,8 +163,15 @@ const ChatInterface = () => {
     []
   );
 
+  // 同步发送锁 + UI 提交态：防止建会话/写库期间双击或连按 Enter 创建重复会话或双发消息
+  const isSendingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const sendMessage = useCallback(
     async (text) => {
+      if (isSendingRef.current || isStreaming) return;
+      if (sessionId && !initialLoaded) return;
+
       const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
       if (!text.trim() && !hasAttachments) return;
 
@@ -186,6 +193,8 @@ const ChatInterface = () => {
         return;
       }
 
+      isSendingRef.current = true;
+      setIsSubmitting(true);
       try {
         // 如果是新对话，先在 DB 创建 session 再跳转
         let activeSessionId = sessionId;
@@ -204,8 +213,9 @@ const ChatInterface = () => {
 
         const imagesToSend = pendingImages;
         const filesToSend = pendingFiles;
+        const baseHistory = isNewSession ? [] : toConversation(messages);
         const conversation = [
-          ...toConversation(messages),
+          ...baseHistory,
           { role: 'user', content: buildUserContent(text, imagesToSend, filesToSend) },
         ];
 
@@ -222,11 +232,16 @@ const ChatInterface = () => {
         });
       } catch {
         antdMessage.error(t('sendChatFailed'));
+      } finally {
+        isSendingRef.current = false;
+        setIsSubmitting(false);
       }
     },
     [
       messages,
       sessionId,
+      initialLoaded,
+      isStreaming,
       currentModel,
       systemPrompt,
       handleChatCompletion,
@@ -246,9 +261,10 @@ const ChatInterface = () => {
         cancelChatCompletion();
         return;
       }
+      if (isSendingRef.current || (sessionId && !initialLoaded)) return;
       sendMessage(input);
     },
-    [input, isStreaming, sendMessage, cancelChatCompletion]
+    [input, isStreaming, sessionId, initialLoaded, sendMessage, cancelChatCompletion]
   );
 
   // 点击提示词卡片：
@@ -256,14 +272,14 @@ const ChatInterface = () => {
   // - Prompt 模板（prefill）只填入输入框，等用户补全内容后自己发送
   const handlePromptClick = useCallback(
     (item) => {
-      if (isStreaming) return;
+      if (isStreaming || isSendingRef.current || (sessionId && !initialLoaded)) return;
       if (item?.prefill) {
         setInput(item.prompt);
         return;
       }
       sendMessage(item?.prompt ?? item);
     },
-    [isStreaming, sendMessage, setInput]
+    [isStreaming, sessionId, initialLoaded, sendMessage, setInput]
   );
 
   // 首屏加载完成（initialLoaded）之前不当作"空对话"处理，
@@ -596,6 +612,7 @@ const ChatInterface = () => {
             setInput={setInput}
             handleSubmit={handleSubmit}
             isStreaming={isStreaming}
+            isSubmitting={isSubmitting || (Boolean(sessionId) && !initialLoaded)}
             pendingImages={pendingImages}
             pendingFiles={pendingFiles}
             onAddFiles={addFiles}

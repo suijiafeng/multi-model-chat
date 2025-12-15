@@ -16,6 +16,7 @@ import {
   remoteSaveMessage,
   remoteDeleteMessage,
   remoteDeleteMessagesByIds,
+  remoteEditMessageAndTruncate,
   remoteImportSessions,
 } from '../apis/chats';
 
@@ -561,4 +562,24 @@ export const deleteMessagesByIds = async (messageIds, sessionId = '') => {
   const tx = db.transaction(MESSAGES_STORE, 'readwrite');
   await Promise.all(messageIds.map((id) => tx.store.delete(id)));
   await tx.done;
+};
+
+// 原子化编辑消息并清除其后的历史：避免先删后写失败导致原对话丢失
+export const editMessageAndTruncateInDB = async (sessionId, message, idsAfter = []) => {
+  if (shouldUseRemoteChats()) {
+    return remoteEditMessageAndTruncate(sessionId, message, idsAfter);
+  }
+  const db = await initDB();
+  // WebCrypto 异步加密必须在开启 IndexedDB 事务之前完成，否则事务会因微任务间隙自动提交/中止
+  const encryptedRecord = await encryptMessageRecord(
+    { ...message, timestamp: message.timestamp || null },
+    sessionId
+  );
+  const tx = db.transaction(MESSAGES_STORE, 'readwrite');
+  await Promise.all([
+    tx.store.put(encryptedRecord),
+    ...idsAfter.map((id) => tx.store.delete(id)),
+  ]);
+  await tx.done;
+  return { ...message, timestamp: encryptedRecord.timestamp };
 };

@@ -124,6 +124,7 @@
   "deleteSessionConfirmTitle": "Delete this chat?",
   "deleteSessionConfirmContent": "All messages in this chat will be permanently deleted and cannot be recovered.",
   "copyFailed": "Copy failed, please copy manually",
+  "editMessageFailed": "Failed to save edit. Your original conversation was kept; please try again.",
   "demoParamsDisabled": "Demo replies don't use these settings. Connect a real model provider to enable them.",
   "set": {
     "demoProvider": "Demo",

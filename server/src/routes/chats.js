@@ -12,6 +12,7 @@ import {
   upsertChatMessage,
   deleteChatMessage,
   deleteChatMessagesByIds,
+  editChatMessageAndTruncate,
   searchChatSessions,
   importChatSessions,
 } from '../db.js';
@@ -104,6 +105,24 @@ router.post('/:id/messages/bulk-delete', (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
   deleteChatMessagesByIds(req.session.userId, req.params.id, ids);
   res.json({ ok: true });
+});
+
+router.post('/:id/messages/:msgId/edit-truncate', (req, res) => {
+  const { message, deleteIds = [] } = req.body || {};
+  if (!message || typeof message !== 'object') {
+    return res.status(400).json({ message: 'message 不能为空' });
+  }
+  if (!Array.isArray(deleteIds)) {
+    return res.status(400).json({ message: 'deleteIds 必须是数组' });
+  }
+  const saved = editChatMessageAndTruncate(
+    req.session.userId,
+    req.params.id,
+    { ...message, id: req.params.msgId },
+    deleteIds
+  );
+  if (!saved) return res.status(404).json({ message: '会话不存在' });
+  res.json({ message: saved });
 });
 
 export default router;

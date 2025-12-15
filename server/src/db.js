@@ -347,6 +347,35 @@ export const deleteChatMessagesByIds = (userId, sessionId, ids = []) => {
   runBatch(ids);
 };
 
+export const editChatMessageAndTruncate = db.transaction(
+  (userId, sessionId, message, deleteIds = []) => {
+    const session = getChatSession(userId, sessionId);
+    if (!session) return null;
+    const { id, isUser, timestamp, ...rest } = message;
+    const msgId = id || crypto.randomUUID();
+    const ts = timestamp || new Date().toISOString();
+    db.prepare(
+      `INSERT INTO chat_messages (id, session_id, user_id, is_user, payload_json, timestamp)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         is_user = excluded.is_user,
+         payload_json = excluded.payload_json,
+         timestamp = excluded.timestamp
+       WHERE chat_messages.user_id = ? AND chat_messages.session_id = ?`
+    ).run(msgId, sessionId, userId, isUser ? 1 : 0, JSON.stringify(rest), ts, userId, sessionId);
+
+    if (deleteIds.length > 0) {
+      const del = db.prepare(
+        'DELETE FROM chat_messages WHERE id = ? AND session_id = ? AND user_id = ?'
+      );
+      for (const targetId of deleteIds) {
+        del.run(targetId, sessionId, userId);
+      }
+    }
+    return { id: msgId, sessionId, isUser: Boolean(isUser), timestamp: ts, ...rest };
+  }
+);
+
 const makeSnippet = (text, query) => {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   const idx = clean.toLowerCase().indexOf(query.toLowerCase());

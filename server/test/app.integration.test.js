@@ -531,3 +531,140 @@ test('云端会话 CRUD、全文搜索、JSON 导入与账号隔离', async () =
   const listA = await (await fetch(`${base}/chats`, { headers: { Cookie: cookieA } })).json();
   assert.equal(listA.sessions.length, 2);
 });
+
+test('大体积备份导入/带图消息/LLM 代理放行，auth 保持 100kb 限制，编辑分叉原子事务', async () => {
+  const su = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 'big', email: 'big@e.com', password: 'secret1' }),
+  });
+  const cookie = cookieOf(su);
+  const apiUrl = `http://localhost:${fakeUpstreamPort}/v1`;
+
+  await fetch(`${base}/llm/profiles`, {
+    method: 'PUT', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p1',
+      profiles: [
+        {
+          id: 'p1',
+          name: 'OpenAI',
+          provider: 'custom',
+          apiUrl,
+          apiKey: 'sk-test',
+          models: ['fake-a'],
+          enabledModels: ['fake-a'],
+          model: 'fake-a',
+        },
+      ],
+    }),
+  });
+
+  // 1) /auths 保持 100kb 上限，超限返回 JSON 413
+  const bigAuthPayload = 'x'.repeat(160 * 1024);
+  const authRes = await fetch(`${base}/auths/signin`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ email: 'big@e.com', password: bigAuthPayload }),
+  });
+  assert.equal(authRes.status, 413);
+  const authErr = await authRes.json();
+  assert.ok(authErr.message);
+
+  // 2) /chats/import 超过默认 100kb 限制（>160KB）仍可成功导入
+  const bigText = 'a'.repeat(180 * 1024);
+  const impRes = await fetch(`${base}/chats/import`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      sessions: [
+        {
+          title: '大备份',
+          messages: [{ isUser: true, text: bigText }],
+        },
+      ],
+    }),
+  });
+  assert.equal(impRes.status, 200);
+  assert.equal((await impRes.json()).importedMessages, 1);
+
+  // 3) 创建会话并保存 >150KB 带图消息
+  const created = await (
+    await fetch(`${base}/chats`, {
+      method: 'POST',
+      headers: { ...json, Cookie: cookie },
+      body: JSON.stringify({ title: '大图与事务测试' }),
+    })
+  ).json();
+  const sid = created.session.id;
+
+  const bigImageUrl = `data:image/png;base64,${'A'.repeat(160 * 1024)}`;
+  const saveBigMsgRes = await fetch(`${base}/chats/${sid}/messages`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      message: {
+        id: 'msg-big',
+        isUser: true,
+        text: '看这张大图',
+        images: [{ name: 'big.png', dataUrl: bigImageUrl }],
+        timestamp: '2025-12-01T00:00:00.000Z',
+      },
+    }),
+  });
+  assert.equal(saveBigMsgRes.status, 200);
+
+  // 4) /llm/chat/completions 支持 >150KB 请求体
+  upstreamMode = 'ok';
+  const llmBigRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p1',
+      model: 'fake-a',
+      messages: [{ role: 'user', content: bigText }],
+    }),
+  });
+  assert.equal(llmBigRes.status, 200);
+  assert.ok((await readAll(llmBigRes)).includes('data: [DONE]'));
+
+  // 5) 原子化编辑分叉：写入 m1 新内容并删除 m2/m3，非法请求不破坏原记录
+  for (const m of [
+    { id: 'e2', isUser: false, text: 'reply 1', timestamp: '2025-12-01T00:00:01.000Z' },
+    { id: 'e3', isUser: true, text: 'follow up', timestamp: '2025-12-01T00:00:02.000Z' },
+  ]) {
+    await fetch(`${base}/chats/${sid}/messages`, {
+      method: 'POST',
+      headers: { ...json, Cookie: cookie },
+      body: JSON.stringify({ message: m }),
+    });
+  }
+
+  const badEdit = await fetch(`${base}/chats/${sid}/messages/msg-big/edit-truncate`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({ message: { isUser: true, text: 'should fail' }, deleteIds: 'not-array' }),
+  });
+  assert.equal(badEdit.status, 400);
+
+  const beforeMsgs = await (
+    await fetch(`${base}/chats/${sid}/messages?all=true`, { headers: { Cookie: cookie } })
+  ).json();
+  assert.equal(beforeMsgs.messages.length, 3);
+
+  const goodEdit = await fetch(`${base}/chats/${sid}/messages/msg-big/edit-truncate`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      message: { isUser: true, text: '编辑后的提问', timestamp: '2025-12-01T00:00:00.000Z' },
+      deleteIds: ['e2', 'e3'],
+    }),
+  });
+  assert.equal(goodEdit.status, 200);
+
+  const afterMsgs = await (
+    await fetch(`${base}/chats/${sid}/messages?all=true`, { headers: { Cookie: cookie } })
+  ).json();
+  assert.equal(afterMsgs.messages.length, 1);
+  assert.equal(afterMsgs.messages[0].id, 'msg-big');
+  assert.equal(afterMsgs.messages[0].text, '编辑后的提问');
+});

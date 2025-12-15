@@ -10,6 +10,7 @@ vi.mock('../store/db', () => ({
   touchSession: vi.fn(),
   deleteMessageFromDB: vi.fn(),
   deleteMessagesByIds: vi.fn(),
+  editMessageAndTruncateInDB: vi.fn(),
 }));
 vi.mock('../store/llmConfig', () => ({
   getConfig: vi.fn(() => ({})),
@@ -35,6 +36,7 @@ import {
   toConversation,
   buildContinueConversation,
   messagesReducer,
+  isStaleSessionRequest,
 } from './useChat';
 
 describe('withSystemPrompt', () => {
@@ -135,5 +137,52 @@ describe('messagesReducer SET_TEXT', () => {
       images: [{ name: 'a.png' }],
       isError: false,
     });
+  });
+});
+
+describe('isStaleSessionRequest', () => {
+  it('当前会话与请求代际一致且未取消时返回 false', () => {
+    expect(
+      isStaleSessionRequest({
+        cancelled: false,
+        currentVersion: 3,
+        requestVersion: 3,
+        currentSessionId: 's1',
+        requestSessionId: 's1',
+      })
+    ).toBe(false);
+  });
+
+  it('快速切换 A->B、A->/new 或 A->B->A 往返后旧请求一律判定过期', () => {
+    // 已取消
+    expect(
+      isStaleSessionRequest({
+        cancelled: true,
+        currentVersion: 3,
+        requestVersion: 3,
+        currentSessionId: 's1',
+        requestSessionId: 's1',
+      })
+    ).toBe(true);
+    // 切到 B 或 /new：sessionId 不匹配
+    expect(
+      isStaleSessionRequest({
+        cancelled: false,
+        currentVersion: 4,
+        requestVersion: 3,
+        currentSessionId: 's2',
+        requestSessionId: 's1',
+      })
+    ).toBe(true);
+    // A -> B -> A 往返：sessionId 恰好相同但 version 已推进
+    expect(
+      isStaleSessionRequest({
+        cancelled: false,
+        currentVersion: 5,
+        requestVersion: 3,
+        currentSessionId: 's1',
+        requestSessionId: 's1',
+      })
+    ).toBe(true);
   });
 });
