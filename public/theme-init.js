@@ -4,14 +4,14 @@
 (function () {
   try {
     var isDark = JSON.parse(localStorage.getItem('isDarkTheme') || 'false');
-    var page = isDark ? '#212121' : '#f7f7f8';
+    var page = isDark ? '#1e1e1c' : '#fcfcfb';
     document.documentElement.style.background = page;
     document.documentElement.style.setProperty('--page-bg', page);
-    document.documentElement.style.setProperty('--ink', isDark ? '#ececec' : '#1f1f1f');
+    document.documentElement.style.setProperty('--ink', isDark ? '#f4f3ef' : '#181816');
     if (isDark) document.documentElement.classList.add('dark-theme');
     document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', '#3b82f6');
+    if (meta) meta.setAttribute('content', page);
   } catch {
     // 读取失败按浅色主题处理，不影响后续 React 正常接管
   }

@@ -26,7 +26,7 @@ export const PROVIDER_PRESETS = [
     id: 'gemini',
     name: 'Google Gemini',
     apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    fallbackModels: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+    fallbackModels: ['gemini-3-flash', 'gemini-2.5-pro'],
     docs: 'https://aistudio.google.com/apikey',
   },
   {
