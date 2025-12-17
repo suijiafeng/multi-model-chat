@@ -198,6 +198,30 @@
   },
   "systemPrompt": "系统提示词",
   "systemPromptPlaceholder": "为当前会话设置系统提示词，例如：你是一位资深翻译，回答保持简洁…",
+  "systemPromptHint": "仅对当前会话生效，会在上下文窗口中始终保留",
+  "clearAllInlineConfirm": "确定清空全部会话？不可恢复",
+  "confirmClear": "确认清空",
+  "promptStats": "{{chars}} 字 · 约 {{tokens}} tokens",
+  "clear": "清空",
+  "thinkingStart": "正在思考…",
+  "thoughtFor": "已思考 {{time}}",
+  "codeWrap": "换行",
+  "codeNoWrap": "不换行",
+  "pageNotFoundHint": "链接可能已失效，或该会话已被删除。",
+  "sysRole": {
+    "review": {
+      "title": "技术评审",
+      "prompt": "你是一位资深前端架构师，审阅代码时优先指出正确性、竞态和性能隐患，直接给出最小可运行修复片段。"
+    },
+    "translate": {
+      "title": "中英翻译",
+      "prompt": "你是一位中英双语技术翻译，保持术语准确与表达克制自然，仅输出译文，不附带额外客套。"
+    },
+    "concise": {
+      "title": "简洁直答",
+      "prompt": "回答尽量简练直接，优先给结论和关键代码，跳过寒暄和重复铺垫。"
+    }
+  },
   "codeCopied": "已复制",
   "codeExpand": "展开全部 {{n}} 行",
   "codeCollapse": "收起",

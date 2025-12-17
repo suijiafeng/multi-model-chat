@@ -231,35 +231,37 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
   return (
     <div
       className={`fixed lg:relative top-0 left-0 flex flex-col h-full border-r ${classes.panel
-        } ${classes.text} ${classes.border} ${classes.themeTransition} transition-[width,background-color,border-color,color] duration-150 ease-out ${isOpen ? 'w-[280px]' : 'w-0'
+        } ${classes.text} ${classes.hairline} ${classes.themeTransition} transition-[width,background-color,border-color,color] duration-150 ease-out ${isOpen ? 'w-[260px]' : 'w-0'
         } overflow-hidden z-50`}
     >
-      <div className="w-[280px] flex-1 flex flex-col min-h-0">
-        <div className={`h-16 px-5 flex justify-between items-center flex-shrink-0 border-b ${classes.hairline}`}>
+      <div className="w-[260px] flex-1 flex flex-col min-h-0">
+        <div className="h-14 px-3.5 flex justify-between items-center flex-shrink-0">
           <AppLogo name={APP_NAME} />
           <button
+            type="button"
             onClick={onClose}
+            aria-label={t('cancel')}
             className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} lg:hidden`}
           >
-            <X size={16} strokeWidth={1.75} />
+            <X size={16} strokeWidth={1.6} />
           </button>
         </div>
 
-        <div className="px-3 pt-4 flex-shrink-0 space-y-1">
+        <div className="px-2.5 pt-1 flex-shrink-0 space-y-1.5">
           <button
             type="button"
             onClick={handleNewChat}
-            className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2 text-sm ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
+            className={`flex min-h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-sm font-medium ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
           >
-            <PenSquare size={16} strokeWidth={1.75} className="shrink-0" />
+            <PenSquare size={15} strokeWidth={1.6} className="shrink-0" />
             <span>{t('newChat')}</span>
           </button>
-          {/* 会话搜索：客户端按标题过滤，Cmd/Ctrl+K 快速聚焦 */}
+          {/* 会话搜索：标题与消息正文防抖检索，Cmd/Ctrl+K 快速聚焦 */}
           <div className="relative">
             <Search
-              size={16}
-              strokeWidth={1.75}
-              className={`absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none ${classes.mutedText}`}
+              size={14}
+              strokeWidth={1.6}
+              className={`absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${classes.tertiaryText}`}
             />
             <input
               ref={searchInputRef}
@@ -267,26 +269,26 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
               onChange={(e) => setSearchKeyword(e.target.value)}
               type="text"
               placeholder={`${t('searchChats')} (⌘K)`}
-              className={`h-10 w-full rounded-md border pl-8 pr-2.5 text-sm outline-none ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
+              className={`h-9 w-full rounded-[10px] border pl-8 pr-2.5 text-sm outline-none ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
             />
           </div>
         </div>
-        <div className={`mx-3 mt-3 border-t ${classes.border}`}></div>
         <button
+          type="button"
           onClick={toggleRecentChats}
-          className={`mx-3 flex w-[calc(100%-1.5rem)] items-center justify-between gap-2 rounded-md px-2 pt-4 pb-1 text-[13px] font-medium tracking-normal ${classes.mutedText} ${classes.themeTransition} ${classes.buttonHover}`}
+          className={`mx-2.5 mt-3 flex w-[calc(100%-1.25rem)] items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-xs font-medium tracking-normal ${classes.tertiaryText} ${classes.themeTransition} ${classes.buttonHover}`}
         >
           <span>{t('recentChats')}</span>
           <ChevronDown
             size={14}
-            strokeWidth={1.75}
+            strokeWidth={1.6}
             className={`shrink-0 transition-transform duration-150 ease-out ${
               isRecentChatsCollapsed ? 'rotate-180' : ''
             }`}
           />
         </button>
 
-        <div className={`min-h-0 flex-1 overflow-hidden px-3 transition-[padding] duration-150 ease-out ${
+        <div className={`min-h-0 flex-1 overflow-hidden px-2.5 transition-[padding] duration-150 ease-out ${
           isRecentChatsCollapsed ? 'pb-0' : 'overflow-y-auto pt-1 pb-4'
         }`}>
           {!isRecentChatsCollapsed && (
@@ -317,19 +319,21 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
                         </div>
                       );
                     }
-                    return visibleSessions.map((session) => (
+                    return visibleSessions.map((session, idx) => {
+                      const popUpward = visibleSessions.length >= 4 && idx >= visibleSessions.length - 2;
+                      return (
                     <div
                       key={session.id}
-                      className={`group relative flex items-center justify-between w-full rounded-md text-sm ${classes.themeTransition} ${chatId === session.id
+                      className={`group relative flex items-center justify-between w-full rounded-[10px] text-sm ${classes.themeTransition} ${chatId === session.id
                         ? isDark
-                          ? 'bg-white/[0.08] text-white'
-                          : 'bg-black/[0.05] text-black'
+                          ? 'bg-[#2e2e2b] text-[#f4f3ef]'
+                          : 'bg-[#e5e3dc] text-[#181816]'
                         : `${classes.text} ${classes.buttonHover}`
                         }`}
                     >
                       {renamingId === session.id ? (
-                        <div className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2">
-                          <MessageSquare size={16} strokeWidth={1.75} className="shrink-0 opacity-70" />
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5">
+                          <MessageSquare size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
                           <input
                             autoFocus
                             value={renameDraft}
@@ -339,19 +343,19 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
                               if (shouldSubmitOnEnter(e)) commitRename();
                               if (e.key === 'Escape') setRenamingId(null);
                             }}
-                            className={`w-full min-w-0 rounded-md border px-2 py-1 text-sm outline-none ${classes.input} ${classes.themeTransition}`}
+                            className={`w-full min-w-0 rounded-lg border px-2 py-1 text-sm outline-none ${classes.input} ${classes.themeTransition}`}
                           />
                         </div>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleSelectSession(session.id)}
-                          className={`flex min-h-10 min-w-0 flex-1 items-center gap-2.5 px-2 text-left ${classes.focusRing}`}
+                          className={`flex min-h-9 min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left ${classes.focusRing}`}
                         >
                           {session.pinned ? (
-                            <Pin size={16} strokeWidth={1.75} className="shrink-0 opacity-70" />
+                            <Pin size={14} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
                           ) : (
-                            <MessageSquare size={16} strokeWidth={1.75} className="shrink-0 opacity-70" />
+                            <MessageSquare size={14} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="truncate">{session.title || t('newChatTitle')}</div>
@@ -370,70 +374,60 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
                         }
                         aria-label={t('moreActions')}
                         title={t('moreActions')}
-                        className={`mr-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 group-hover:opacity-100 ${classes.focusRing} ${
-                          openMenuSessionId === session.id ? 'opacity-100' : ''
-                        } ${isDark ? 'text-[#a1a1aa] hover:bg-white/10 hover:text-white' : 'text-[#6b7280] hover:bg-black/5 hover:text-gray-900'
-                          }`}
+                        className={`mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-opacity duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 group-hover:opacity-100 ${classes.focusRing} ${
+                          openMenuSessionId === session.id ? 'opacity-100' : 'opacity-65'
+                        } ${classes.buttonText} ${classes.buttonHover}`}
                       >
-                        <MoreHorizontal size={16} strokeWidth={1.75} />
+                        <MoreHorizontal size={15} strokeWidth={1.6} />
                       </button>
                       {openMenuSessionId === session.id && (
                         <div
                           ref={sessionMenuRef}
-                          className={`absolute right-2 top-full mt-1 z-10 w-36 rounded-lg p-1 ${classes.menu}`}
+                          className={`absolute right-1 z-30 w-40 rounded-2xl p-1.5 ${
+                            popUpward ? 'bottom-full mb-1' : 'top-full mt-1'
+                          } ${classes.menu}`}
                         >
                           <button
                             type="button"
                             onClick={() => startRename(session)}
-                            className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
-                              isDark
-                                ? 'text-white/70 hover:bg-white/10 hover:text-white'
-                                : 'text-gray-600 hover:bg-black/5 hover:text-gray-900'
-                            }`}
+                            className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
                           >
-                            <Pencil size={16} strokeWidth={1.75} />
+                            <Pencil size={15} strokeWidth={1.6} />
                             <span>{t('rename')}</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleTogglePinned(session)}
-                            className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
-                              isDark
-                                ? 'text-white/70 hover:bg-white/10 hover:text-white'
-                                : 'text-gray-600 hover:bg-black/5 hover:text-gray-900'
-                            }`}
+                            className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
                           >
-                            {session.pinned ? <PinOff size={16} strokeWidth={1.75} /> : <Pin size={16} strokeWidth={1.75} />}
+                            {session.pinned ? <PinOff size={15} strokeWidth={1.6} /> : <Pin size={15} strokeWidth={1.6} />}
                             <span>{session.pinned ? t('unpin') : t('pin')}</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDownloadSession(session.id)}
-                            className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
-                              isDark
-                                ? 'text-white/70 hover:bg-white/10 hover:text-white'
-                                : 'text-gray-600 hover:bg-black/5 hover:text-gray-900'
-                            }`}
+                            className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
                           >
-                            <Download size={16} strokeWidth={1.75} />
+                            <Download size={15} strokeWidth={1.6} />
                             <span>{t('download')}</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteSession(session.id)}
-                            className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
+                            className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
                               isDark
-                                ? 'text-white/70 hover:bg-white/10 hover:text-red-300'
-                                : 'text-gray-600 hover:bg-black/5 hover:text-red-500'
+                                ? 'text-red-400 hover:bg-red-500/10'
+                                : 'text-red-600 hover:bg-red-50'
                             }`}
                           >
-                            <Trash2 size={16} strokeWidth={1.75} />
+                            <Trash2 size={15} strokeWidth={1.6} />
                             <span>{t('delete')}</span>
                           </button>
                         </div>
                       )}
                     </div>
-                    ));
+                      );
+                    });
                   })()}
                 </div>
               )}
@@ -442,50 +436,41 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
         </div>
 
         {userProfile && (
-          <div className="p-2 flex-shrink-0 mt-auto">
+          <div className={`p-2.5 flex-shrink-0 mt-auto border-t ${classes.hairline}`}>
             <div ref={userMenuRef} className="relative">
               {isUserMenuOpen && (
                 <div className="absolute inset-x-0 bottom-full mb-2 z-20">
-                  <div className={`rounded-lg p-1 ${classes.menu}`}>
+                  <div className={`rounded-2xl p-1.5 ${classes.menu}`}>
                     <button
                       type="button"
                       onClick={() => {
                         setIsUserMenuOpen(false);
                         setIsProfileOpen(true);
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
-                        isDark
-                          ? 'text-white/70 hover:bg-white/10 hover:text-white'
-                          : 'text-gray-600 hover:bg-black/5 hover:text-gray-900'
-                      }`}
+                      className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
                     >
-                      <UserRound size={16} strokeWidth={1.75} />
+                      <UserRound size={15} strokeWidth={1.6} />
                       <span>{t('profile')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleSignOut}
-                      className={`flex w-full items-center gap-2.5 rounded-md min-h-10 px-2.5 text-sm ${classes.themeTransition} ${
+                      className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
                         isDark
-                          ? 'text-white/70 hover:bg-white/10 hover:text-red-300'
-                          : 'text-gray-600 hover:bg-black/5 hover:text-red-500'
+                          ? 'text-red-400 hover:bg-red-500/10'
+                          : 'text-red-600 hover:bg-red-50'
                       }`}
                     >
-                      <LogOut size={16} strokeWidth={1.75} />
+                      <LogOut size={15} strokeWidth={1.6} />
                       <span>{t('signOut')}</span>
                     </button>
                   </div>
                 </div>
               )}
-              <div
-                className={`rounded-md px-2 py-2 ${
-                  isDark ? 'bg-white/[0.04]' : 'bg-black/[0.02]'
-                }`}
-              >
               <button
                 type="button"
                 onClick={() => setIsUserMenuOpen((prev) => !prev)}
-                className={`flex w-full items-center justify-between gap-2 rounded-md text-left ${classes.themeTransition} ${classes.buttonHover}`}
+                className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2 py-1.5 text-left ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
               >
                 <div className="flex items-center min-w-0">
                   {userProfile?.profile_image_url ? (
@@ -501,26 +486,25 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
                     />
                   ) : null}
                   <div
-                    className={`h-8 w-8 items-center justify-center rounded-full flex-shrink-0 bg-[#c2410c] text-sm font-semibold text-white ${
+                    className={`h-8 w-8 items-center justify-center rounded-full flex-shrink-0 bg-[#b45309] text-xs font-semibold text-white ${
                       userProfile?.profile_image_url ? 'hidden' : 'flex'
                     }`}
                   >
                     {(userProfile.name || userProfile.email || 'U').slice(0, 2).toUpperCase()}
                   </div>
                   <div className="ml-2.5 min-w-0">
-                    <div className="truncate text-sm font-medium">
+                    <div className="truncate text-sm font-medium leading-tight">
                       {userProfile.name || userProfile.email?.split('@')[0] || '用户'}
                     </div>
-                    <div className={`truncate text-[13px] ${classes.mutedText}`}>{userProfile.email}</div>
+                    <div className={`truncate text-xs leading-tight ${classes.mutedText}`}>{userProfile.email}</div>
                   </div>
                 </div>
                 <ChevronUp
-                  size={16}
-                  strokeWidth={1.75}
+                  size={15}
+                  strokeWidth={1.6}
                   className={`${classes.mutedText} transition-transform duration-150 ease-out ${isUserMenuOpen ? 'rotate-0' : 'rotate-180'}`}
                 />
               </button>
-              </div>
             </div>
           </div>
         )}

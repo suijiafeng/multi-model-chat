@@ -198,6 +198,30 @@
   },
   "systemPrompt": "System prompt",
   "systemPromptPlaceholder": "Set a system prompt for this chat, e.g. You are a senior translator. Keep answers concise.",
+  "systemPromptHint": "Applies to this conversation only and stays pinned in context",
+  "clearAllInlineConfirm": "Clear all chats? This cannot be undone.",
+  "confirmClear": "Confirm",
+  "promptStats": "{{chars}} chars · ~{{tokens}} tokens",
+  "clear": "Clear",
+  "thinkingStart": "Thinking…",
+  "thoughtFor": "Thought for {{time}}",
+  "codeWrap": "Wrap",
+  "codeNoWrap": "No wrap",
+  "pageNotFoundHint": "The link may have expired or this conversation was deleted.",
+  "sysRole": {
+    "review": {
+      "title": "Code review",
+      "prompt": "You are a senior engineer. Prioritize correctness, race conditions, and performance issues, and give minimal runnable fixes."
+    },
+    "translate": {
+      "title": "Translator",
+      "prompt": "You are a bilingual technical translator. Keep terminology accurate and tone natural; output only the translation."
+    },
+    "concise": {
+      "title": "Concise",
+      "prompt": "Be direct and concise. Lead with the conclusion and essential code; skip filler."
+    }
+  },
   "codeCopied": "Copied",
   "codeExpand": "Show all {{n}} lines",
   "codeCollapse": "Collapse",

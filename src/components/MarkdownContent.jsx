@@ -6,7 +6,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeHighlightLite from './markdown/rehypeHighlightLite';
 import MermaidBlock from './markdown/MermaidBlock';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Copy, Check, WrapText } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { copyText } from '../utils/clipboard';
@@ -36,20 +36,21 @@ const remarkMarkLastParagraph = () => (tree) => {
 // 长代码块默认折叠的行数阈值
 const CODE_COLLAPSE_LINES = 30;
 
-// 带复制按钮的代码块组件；超长代码默认折叠，可展开
+// 带复制与软换行切换的代码块组件；超长代码默认折叠带柔和渐变遮罩
 const CodeBlock = React.memo(({ lang, codeText, children }) => {
   const { isDark } = useTheme();
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [wrapped, setWrapped] = useState(false);
 
-  // 代码块跟随主题：浅色下是浅灰底，深色下用锌黑，不用一块突兀的黑板。
   const surface = isDark
-    ? 'bg-[#1e1e1e] text-[#d4d4d4] border-white/10'
-    : 'bg-[#f6f8fa] text-[#24292e] border-black/10';
+    ? 'bg-[#141412] text-[#e5e4df] border-[rgba(244,243,239,0.08)]'
+    : 'bg-[#f6f5f0] text-[#2c2b28] border-[rgba(24,24,22,0.08)]';
   const chrome = isDark
-    ? 'bg-[#2d2d2d] text-gray-400 hover:text-white'
-    : 'bg-[#eaeef2] text-gray-500 hover:text-gray-900';
+    ? 'bg-[#22221f] text-[#a3a19a] border-[rgba(244,243,239,0.06)]'
+    : 'bg-[#eae8e2] text-[#63615b] border-[rgba(24,24,22,0.06)]';
+  const chromeBtn = isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]';
 
   const lineCount = codeText.split('\n').length;
   const collapsible = lineCount > CODE_COLLAPSE_LINES;
@@ -66,30 +67,58 @@ const CodeBlock = React.memo(({ lang, codeText, children }) => {
   };
 
   return (
-    <div className={`my-4 min-w-0 max-w-full overflow-hidden rounded-lg border font-mono text-sm ${surface}`}>
-      <div className={`flex items-center justify-between px-3 py-1.5 text-[12px] select-none ${chrome}`}>
+    <div className={`my-4 min-w-0 max-w-full overflow-hidden rounded-xl border font-mono text-sm ${surface}`}>
+      <div className={`flex items-center justify-between px-3.5 py-2 text-xs select-none ${chrome}`}>
         <span className="font-medium tracking-normal">{lang || 'text'}</span>
-        <button
-          onClick={handleCopy}
-          className="flex items-center gap-1 transition-colors duration-150 ease-out"
-        >
-          {copied ? t('codeCopied') : t('copy')}
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setWrapped((v) => !v)}
+            className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+          >
+            <WrapText size={13} strokeWidth={1.6} />
+            <span>{wrapped ? t('codeNoWrap') : t('codeWrap')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+          >
+            {copied ? <Check size={13} strokeWidth={1.6} /> : <Copy size={13} strokeWidth={1.6} />}
+            <span>{copied ? t('codeCopied') : t('copy')}</span>
+          </button>
+        </div>
       </div>
       <div
-        className={`min-w-0 overflow-x-auto p-4 leading-6 ${collapsed ? 'max-h-[26rem] overflow-y-hidden' : ''}`}
+        className={`relative min-w-0 overflow-x-auto p-4 leading-6 ${
+          collapsed ? 'max-h-[26rem] overflow-y-hidden' : ''
+        }`}
       >
-        <pre className="!m-0 w-max min-w-full !bg-transparent !p-0">{children}</pre>
+        <pre
+          className={`!m-0 !bg-transparent !p-0 ${
+            wrapped ? 'w-full whitespace-pre-wrap break-words' : 'w-max min-w-full whitespace-pre'
+          }`}
+        >
+          {children}
+        </pre>
+        {collapsed && (
+          <div
+            className={`pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t ${
+              isDark ? 'from-[#141412] to-transparent' : 'from-[#f6f5f0] to-transparent'
+            }`}
+          />
+        )}
       </div>
       {collapsible && (
         <button
+          type="button"
           onClick={() => setExpanded((v) => !v)}
-          className={`flex w-full items-center justify-center gap-1 px-3 py-1.5 text-[12px] transition-colors duration-150 ease-out select-none tabular-nums ${chrome}`}
+          className={`flex w-full items-center justify-center gap-1 border-t px-3 py-1.5 text-xs transition-colors duration-150 ease-out select-none tabular-nums ${chrome} ${chromeBtn}`}
         >
           {collapsed ? t('codeExpand', { n: lineCount }) : t('codeCollapse')}
           <ChevronDown
             size={14}
-            strokeWidth={1.75}
+            strokeWidth={1.6}
             className={`transition-transform duration-150 ease-out ${collapsed ? '' : 'rotate-180'}`}
           />
         </button>
@@ -109,14 +138,11 @@ function extractText(node) {
   return '';
 }
 
-// pre 处理器需要感知 isTyping（mermaid 流式中先展示源码），
-// 但 components 对象的引用必须稳定——否则每次流式刷新都会导致代码块子树重挂载。
-// 因此用工厂函数生成 typing / static 两套稳定的组件映射。
 const buildPre = (isTyping) =>
   function Pre({ children }) {
     const codeEl = Array.isArray(children) ? children[0] : children;
     const className = codeEl?.props?.className || '';
-    const lang = /language-(\w+)/.exec(className)?.[1] || '';
+    const lang = /language-([^\s]+)/.exec(className)?.[1] || '';
     if (lang === 'mermaid') {
       return <MermaidBlock code={extractText(codeEl)} isTyping={isTyping} />;
     }
@@ -127,14 +153,11 @@ const buildPre = (isTyping) =>
     );
   };
 
-// 分隔线和底纹跟文字走同一套中性色。Tailwind 3.4 不会生成
-// border-current/10、bg-current/[0.09] 这类 current 透明度，暗色会掉回亮灰。
-// 主题类是 .dark-theme（见 tailwind.config.js），dark: 前缀会跟着应用内主题走。
-const line = 'border-black/10 dark:border-white/10';
-const lineStrong = 'border-black/30 dark:border-white/30';
-const wash = 'bg-black/[0.05] dark:bg-white/10';
-const washSoft = 'bg-black/[0.03] dark:bg-white/[0.06]';
-const washHover = 'hover:bg-black/[0.03] dark:hover:bg-white/[0.05]';
+const line = 'border-[rgba(24,24,22,0.10)] dark:border-[rgba(244,243,239,0.11)]';
+const lineStrong = 'border-[rgba(24,24,22,0.28)] dark:border-[rgba(244,243,239,0.28)]';
+const wash = 'bg-[#efeee9] dark:bg-[#2a2a27]';
+const washSoft = 'bg-[#efeee9] dark:bg-[#252522]';
+const washHover = 'hover:bg-[#f5f4ef] dark:hover:bg-[#242421]';
 
 const components = {
   // 行内代码（块级代码由上面的 `pre` 处理，保留 hljs 高亮类名）
@@ -158,7 +181,7 @@ const components = {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-[#3b82f6] hover:underline underline-offset-2 break-words"
+        className="text-[#2659b8] dark:text-[#8ab4f8] hover:underline underline-offset-2 break-words"
       >
         {children}
       </a>
@@ -178,7 +201,7 @@ const components = {
   h4: ({ children }) => <h4 className="text-base font-semibold mt-3 mb-2 text-inherit">{children}</h4>,
   h5: ({ children }) => <h5 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-inherit">{children}</h5>,
   h6: ({ children }) => (
-    <h6 className="text-sm font-semibold tracking-normal mt-3 mb-2 opacity-70 text-inherit">
+    <h6 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-[#63615b] dark:text-[#a3a19a]">
       {children}
     </h6>
   ),
@@ -193,19 +216,19 @@ const components = {
   },
   hr: () => <hr className={`my-6 border-t ${line}`} />,
   blockquote: ({ children }) => (
-    <blockquote className={`my-3 border-l pl-3 leading-7 text-inherit ${lineStrong}`}>
+    <blockquote className={`my-3 border-l pl-3.5 leading-7 text-inherit ${lineStrong}`}>
       {children}
     </blockquote>
   ),
   ul: ({ children }) => (
-    <ul className="my-2 list-disc space-y-1 pl-6 marker:text-black/40 dark:marker:text-white/40">{children}</ul>
+    <ul className="my-2 list-disc space-y-1 pl-6 marker:text-[#87857e] dark:marker:text-[#7d7b74]">{children}</ul>
   ),
   ol: ({ children }) => (
-    <ol className="my-2 list-decimal space-y-1 pl-6 marker:text-black/40 dark:marker:text-white/40">{children}</ol>
+    <ol className="my-2 list-decimal space-y-1 pl-6 marker:text-[#87857e] dark:marker:text-[#7d7b74]">{children}</ol>
   ),
   li: ({ children }) => <li className="pl-1 leading-7">{children}</li>,
   table: ({ children }) => (
-    <div className={`my-4 min-w-0 max-w-full overflow-x-auto rounded-lg border ${line}`}>
+    <div className={`my-4 min-w-0 max-w-full overflow-x-auto rounded-xl border ${line}`}>
       <table className="w-full border-collapse text-left">{children}</table>
     </div>
   ),
@@ -232,7 +255,7 @@ const components = {
     <img
       src={src}
       alt={alt}
-      className={`my-2 max-w-full rounded-lg border ${line}`}
+      className={`my-2 max-w-full rounded-xl border ${line}`}
       loading="lazy"
     />
   ),

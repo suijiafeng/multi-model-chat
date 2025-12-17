@@ -96,7 +96,7 @@ const ChatInterface = () => {
     contextStats,
   } = useChat(currentModel, sessionId, handleSessionTouched, systemPrompt);
 
-  const { classes } = useTheme();
+  const { classes, isDark } = useTheme();
   const { t } = useLanguage();
 
   // 待发送附件：图片（vision 输入）与文件（文本提取注入上下文）
@@ -538,93 +538,124 @@ const ChatInterface = () => {
         >
           <div className="relative flex-1 min-h-0 flex flex-col">
             <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto px-4 md:px-8">
-              <div className="max-w-3xl mx-auto min-h-full pt-8 pb-6 flex flex-col">
-            {/* 加载更多的哨兵元素：只在首屏加载完成后渲染。
-                首屏加载期间它会在消息上方占位，加载完成后消失导致内容上移（抖动） */}
-            {initialLoaded && hasMore && <div ref={sentinelRef} className="h-px" />}
-            {showEmptyState && (
-              <div className="flex flex-1 items-start pt-10 md:pt-16">
-                <div className="w-full select-none">
-                  <h1 className="text-2xl font-semibold tracking-normal">{t('welcome')}</h1>
-                  <p className={`mt-2 text-sm ${classes.mutedText}`}>{t('welcomeHint')}</p>
-                  {suggestions.length > 0 && (
-                    <div className={`mt-6 border-y ${classes.border} divide-y ${classes.divide}`}>
-                      {suggestions.map((item) => (
-                        <button
-                          key={item.title}
-                          type="button"
-                          onClick={() => handlePromptClick(item)}
-                          className={`flex min-h-11 w-full min-w-0 items-center gap-3 px-1 text-left text-sm transition-colors duration-150 ease-out ${classes.focusRing} ${classes.buttonHover}`}
-                        >
-                          <item.icon size={16} strokeWidth={1.75} className="shrink-0 opacity-70" />
-                          <span className="min-w-0 truncate">{item.title}</span>
-                        </button>
-                      ))}
+              <div className="max-w-[720px] mx-auto min-h-full pt-6 pb-6 flex flex-col">
+                {/* 加载更多的哨兵元素：只在首屏加载完成后渲染 */}
+                {initialLoaded && hasMore && <div ref={sentinelRef} className="h-px" />}
+                {showEmptyState && (
+                  <div className="flex flex-1 flex-col items-center justify-center pt-4 pb-12">
+                    <div className="w-full max-w-[680px] flex flex-col items-center text-center">
+                      <h1 className="font-editorial-serif text-2xl sm:text-[30px] mb-6 select-none">
+                        {t('welcome')}
+                      </h1>
+                      <ChatInput
+                        embedded
+                        input={input}
+                        setInput={setInput}
+                        handleSubmit={handleSubmit}
+                        isStreaming={isStreaming}
+                        isSubmitting={isSubmitting || (Boolean(sessionId) && !initialLoaded)}
+                        pendingImages={pendingImages}
+                        pendingFiles={pendingFiles}
+                        onAddFiles={addFiles}
+                        onRemoveImage={removePendingImage}
+                        onRemoveFile={removePendingFile}
+                        isReadingFiles={isReadingFiles}
+                        visionWarning={pendingImages.length > 0 && !isLikelyVisionModel(currentModel)}
+                        contextStats={contextStats}
+                        showSystemPrompt={true}
+                        hasSystemPrompt={Boolean(systemPrompt)}
+                        onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
+                      />
+                      {suggestions.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 mt-5">
+                          {suggestions.map((item) => (
+                            <button
+                              key={item.title}
+                              type="button"
+                              onClick={() => handlePromptClick(item)}
+                              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-150 ease-out ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                            >
+                              <item.icon size={15} strokeWidth={1.6} className="shrink-0" />
+                              <span className="truncate">{item.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
+                {messages.map((message, index) => (
+                  <ChatMessage
+                    key={message.id}
+                    messageId={message.id}
+                    message={message.text}
+                    reasoning={message.reasoning}
+                    isUser={message.isUser}
+                    isError={message.isError}
+                    isStreaming={isStreaming}
+                    isTyping={!message.isUser && index === messages.length - 1 && isStreaming}
+                    isLast={index === messages.length - 1}
+                    canContinue={canContinue}
+                    images={message.images}
+                    attachments={message.attachments}
+                    usage={message.usage}
+                    onRegenerate={regenerate}
+                    onContinue={continueGeneration}
+                    onEdit={editAndResend}
+                    onDelete={deleteMessage}
+                  />
+                ))}
+                <div ref={messagesEndRef} />
               </div>
-            )}
-            {messages.map((message, index) => (
-              <ChatMessage
-                key={message.id}
-                messageId={message.id}
-                message={message.text}
-                reasoning={message.reasoning}
-                isUser={message.isUser}
-                isError={message.isError}
-                isStreaming={isStreaming}
-                isTyping={!message.isUser && index === messages.length - 1 && isStreaming}
-                isLast={index === messages.length - 1}
-                canContinue={canContinue}
-                images={message.images}
-                attachments={message.attachments}
-                usage={message.usage}
-                onRegenerate={regenerate}
-                onContinue={continueGeneration}
-                onEdit={editAndResend}
-                onDelete={deleteMessage}
-              />
-            ))}
-            <div ref={messagesEndRef} />
             </div>
-            </div>
-            {showScrollToBottom && (
+            {showScrollToBottom && !showEmptyState && (
               <button
                 type="button"
                 onClick={scrollToBottom}
                 aria-label={t('scrollToBottom')}
                 title={t('scrollToBottom')}
-                className={`absolute bottom-4 right-4 md:right-8 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full border shadow-sm transition-opacity duration-150 ${classes.panel} ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
+                className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-150 active:scale-95 ${classes.elevated} ${classes.border} ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${
+                  isDark
+                    ? 'shadow-[0_4px_12px_rgba(0,0,0,0.4)]'
+                    : 'shadow-[0_2px_8px_rgba(24,24,22,0.10)]'
+                }`}
               >
-                <ChevronDown size={18} strokeWidth={1.75} />
+                <ChevronDown size={15} strokeWidth={1.6} />
               </button>
             )}
           </div>
           {isDraggingFiles && (
-            <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#2563eb] bg-[#2563eb]/10 backdrop-blur-[1px]">
-              <Upload size={28} strokeWidth={1.75} className="text-[#2563eb]" />
-              <span className="text-sm font-medium text-[#2563eb]">{t('dropFilesHere')}</span>
+            <div
+              className={`pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed backdrop-blur-[1px] ${
+                isDark
+                  ? 'border-[#8ab4f8] bg-[#8ab4f8]/10 text-[#8ab4f8]'
+                  : 'border-[#2659b8] bg-[#2659b8]/10 text-[#2659b8]'
+              }`}
+            >
+              <Upload size={26} strokeWidth={1.6} />
+              <span className="text-sm font-medium">{t('dropFilesHere')}</span>
             </div>
           )}
-          <ChatInput
-            input={input}
-            setInput={setInput}
-            handleSubmit={handleSubmit}
-            isStreaming={isStreaming}
-            isSubmitting={isSubmitting || (Boolean(sessionId) && !initialLoaded)}
-            pendingImages={pendingImages}
-            pendingFiles={pendingFiles}
-            onAddFiles={addFiles}
-            onRemoveImage={removePendingImage}
-            onRemoveFile={removePendingFile}
-            isReadingFiles={isReadingFiles}
-            visionWarning={pendingImages.length > 0 && !isLikelyVisionModel(currentModel)}
-            contextStats={contextStats}
-            showSystemPrompt={true}
-            hasSystemPrompt={Boolean(systemPrompt)}
-            onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
-          />
+          {!showEmptyState && (
+            <ChatInput
+              input={input}
+              setInput={setInput}
+              handleSubmit={handleSubmit}
+              isStreaming={isStreaming}
+              isSubmitting={isSubmitting || (Boolean(sessionId) && !initialLoaded)}
+              pendingImages={pendingImages}
+              pendingFiles={pendingFiles}
+              onAddFiles={addFiles}
+              onRemoveImage={removePendingImage}
+              onRemoveFile={removePendingFile}
+              isReadingFiles={isReadingFiles}
+              visionWarning={pendingImages.length > 0 && !isLikelyVisionModel(currentModel)}
+              contextStats={contextStats}
+              showSystemPrompt={true}
+              hasSystemPrompt={Boolean(systemPrompt)}
+              onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
+            />
+          )}
           <SystemPromptModal
             isOpen={isSystemPromptOpen}
             onClose={() => setIsSystemPromptOpen(false)}

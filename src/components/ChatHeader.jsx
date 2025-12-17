@@ -1,30 +1,28 @@
-import { Menu } from 'lucide-react';
+import { PanelLeft } from 'lucide-react';
 import ModelSelector from '../components/ModelSelector';
 import NavHeader from './NavHeader';
 import { useTheme } from '../contexts/ThemeContext';
 
-// 设置入口已收纳到侧边栏底部的个人中心菜单，系统提示词入口移到输入框附近，
-// 顶栏只保留侧边栏开关、模型切换与主题切换
+// 通透顶栏：与主画布同色融合，左侧放置侧边栏开关与模型选择器，右侧放置语言与主题切换
 const ChatHeader = ({ toggleSidebar }) => {
   const { classes } = useTheme();
 
   return (
     <div
-      className={`h-16 border-b px-2 md:px-6 flex items-center justify-between ${classes.panel} ${classes.hairline} ${classes.themeTransition}`}
+      className={`h-14 px-3 md:px-4 flex items-center justify-between shrink-0 ${classes.bg} ${classes.themeTransition}`}
     >
-      <div className="flex items-center">
+      <div className="flex items-center gap-1 min-w-0">
         <button
+          type="button"
           onClick={toggleSidebar}
           aria-label="切换侧边栏"
           className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} transition-colors duration-150 ease-out`}
         >
-          <Menu size={16} strokeWidth={1.75} />
+          <PanelLeft size={17} strokeWidth={1.6} />
         </button>
-      </div>
-      <div className="flex items-center gap-2 sm:gap-3">
         <ModelSelector />
-        <NavHeader />
       </div>
+      <NavHeader />
     </div>
   );
 };
