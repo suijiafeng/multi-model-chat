@@ -14,6 +14,14 @@ const getInitialLanguage = () => {
   }
 };
 
+const syncHtmlLang = (lng) => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = lng?.startsWith('zh') ? 'zh-CN' : 'en';
+  }
+};
+
+const initialLanguage = getInitialLanguage();
+
 i18n
   .use(initReactI18next)
   .init({
@@ -21,9 +29,12 @@ i18n
       en: { translation: enTranslations },
       zh: { translation: zhTranslations },
     },
-    lng: getInitialLanguage(),
-    fallbackLng: "en",
+    lng: initialLanguage,
+    fallbackLng: 'en',
     interpolation: { escapeValue: false },
   });
+
+syncHtmlLang(initialLanguage);
+i18n.on('languageChanged', syncHtmlLang);
 
 export default i18n;

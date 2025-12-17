@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { Modal, Popconfirm, message as antdMessage } from 'antd';
-import { Download, Upload, FileJson, Settings, Trash2 } from 'lucide-react';
+import { Modal, Button, message as antdMessage } from 'antd';
+import { Download, Upload, FileJson, Settings, Trash2, ChevronRight } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { userStore } from '../store';
@@ -8,8 +8,7 @@ import { updateProfileName } from '../apis/auths';
 import { clearAllSessions } from '../store/db';
 import { shouldSubmitOnEnter } from '../utils/ime';
 
-// 个人设置弹窗：昵称修改 + 数据管理（导出全部 / 清空全部）。
-// 账号邮箱只读展示；改名按登录形态分别持久化（见 apis/auths.js updateProfileName）。
+// 个人设置弹窗：昵称修改 + 数据管理（导出全部 / JSON 备份恢复 / 行内二次确认清空全部）。
 const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenModelSettings }) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
@@ -17,10 +16,14 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
   const [nameDraft, setNameDraft] = useState(profile?.name || '');
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const importInputRef = useRef(null);
 
   useEffect(() => {
-    if (isOpen) setNameDraft(userStore.userProfile?.name || '');
+    if (isOpen) {
+      setNameDraft(userStore.userProfile?.name || '');
+      setConfirmingClear(false);
+    }
   }, [isOpen]);
 
   const handleSave = async () => {
@@ -87,102 +90,141 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
   const handleClearAll = async () => {
     await clearAllSessions();
     antdMessage.success(t('cleared'));
+    setConfirmingClear(false);
     onClose();
     onChatsCleared?.();
   };
 
-  const dataActionRowClass = `flex w-full items-center gap-2.5 px-1 py-2.5 text-sm transition-colors duration-150 ease-out ${
-    isDark ? 'text-zinc-200 hover:bg-white/5' : 'text-zinc-700 hover:bg-zinc-100/80'
-  }`;
+  const dataActionRowClass = `flex w-full items-center gap-2.5 px-1.5 py-3 text-sm transition-colors duration-150 ease-out rounded-lg ${classes.text} ${classes.buttonHover}`;
+  const initials = (profile?.name || profile?.email || 'U').slice(0, 2).toUpperCase();
 
   return (
     <Modal
       open={isOpen}
       onCancel={onClose}
-      onOk={handleSave}
-      okText={t('save')}
-      cancelText={t('cancel')}
-      confirmLoading={saving}
-      title={t('profile')}
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button onClick={onClose}>{t('cancel')}</Button>
+          <Button type="primary" loading={saving} onClick={handleSave}>
+            {t('save')}
+          </Button>
+        </div>
+      }
+      title={<span className="text-base font-semibold">{t('profile')}</span>}
       destroyOnHidden
+      width={460}
       className={isDark ? 'settings-modal settings-modal-dark' : 'settings-modal settings-modal-light'}
       wrapClassName={isDark ? 'settings-modal-wrap settings-modal-wrap-dark' : 'settings-modal-wrap'}
     >
-      <div className="flex flex-col gap-5 py-1">
-        {/* 账号信息 */}
-        <div>
-          <div className={`mb-2 text-sm font-medium ${classes.mutedText}`}>{t('Email')}</div>
-          <div className={`rounded-md border px-3 py-2 text-sm select-all ${classes.border} ${classes.mutedText}`}>
-            {profile?.email}
+      <div className="flex flex-col gap-5 py-4">
+        {/* 身份信息区：暖陶色圆形头像 + 可编辑昵称 + 纯文本只读邮箱 */}
+        <div className="flex items-center gap-3.5">
+          {profile?.profile_image_url ? (
+            <img
+              src={profile.profile_image_url}
+              alt=""
+              className="h-12 w-12 rounded-full object-cover shrink-0"
+            />
+          ) : (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#b45309] text-sm font-semibold text-white">
+              {initials}
+            </div>
+          )}
+          <div className="flex-1 min-w-0 space-y-1">
+            <input
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (shouldSubmitOnEnter(e)) handleSave();
+              }}
+              aria-label={t('nickname')}
+              placeholder={t('Enter Your Full Name')}
+              className={`h-9 w-full rounded-[10px] border px-2.5 text-sm font-medium outline-none ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
+            />
+            {profile?.email && (
+              <div className={`truncate px-0.5 text-xs select-all ${classes.mutedText}`}>
+                {profile.email}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 昵称 */}
-        <div>
-          <div className={`mb-2 text-sm font-medium ${classes.mutedText}`}>{t('nickname')}</div>
+        {/* 发丝线分组动作行 */}
+        <div className={`border-y divide-y ${classes.hairline} ${classes.divide}`}>
+          <button
+            type="button"
+            onClick={onOpenModelSettings}
+            className={`flex w-full items-center justify-between px-1.5 py-3 text-sm transition-colors duration-150 ease-out rounded-lg ${classes.text} ${classes.buttonHover}`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Settings size={16} strokeWidth={1.6} className={classes.mutedText} />
+              <span>{t('settings')}</span>
+            </span>
+            <ChevronRight size={15} strokeWidth={1.6} className={classes.tertiaryText} />
+          </button>
+
+          <button type="button" onClick={handleExportAll} className={dataActionRowClass}>
+            <Download size={16} strokeWidth={1.6} className={classes.mutedText} />
+            <span>{t('exportAll')}</span>
+          </button>
+
+          <button type="button" onClick={handleExportJson} className={dataActionRowClass}>
+            <FileJson size={16} strokeWidth={1.6} className={classes.mutedText} />
+            <span>{t('exportBackupJson')}</span>
+          </button>
+
           <input
-            value={nameDraft}
-            onChange={(e) => setNameDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (shouldSubmitOnEnter(e)) handleSave();
-            }}
-            placeholder={t('Enter Your Full Name')}
-            className={`w-full rounded-md border px-3 py-2 text-sm outline-none ${classes.input} ${classes.themeTransition}`}
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportJson}
           />
-        </div>
+          <button
+            type="button"
+            disabled={importing}
+            onClick={() => importInputRef.current?.click()}
+            className={`${dataActionRowClass} disabled:opacity-50`}
+          >
+            <Upload size={16} strokeWidth={1.6} className={classes.mutedText} />
+            <span>{t('importBackupJson')}</span>
+          </button>
 
-        <button type="button" onClick={onOpenModelSettings} className={dataActionRowClass}>
-          <Settings size={16} strokeWidth={1.75} />
-          <span>{t('settings')}</span>
-        </button>
-
-        {/* 数据管理 */}
-        <div>
-          <div className={`mb-2 text-sm font-medium ${classes.mutedText}`}>{t('dataManagement')}</div>
-          <div className="flex flex-col gap-2">
-            <div className={`divide-y border-y ${classes.divide} ${classes.border}`}>
-            <button type="button" onClick={handleExportAll} className={dataActionRowClass}>
-              <Download size={16} strokeWidth={1.75} />
-              <span>{t('exportAll')}</span>
-            </button>
-            <button type="button" onClick={handleExportJson} className={dataActionRowClass}>
-              <FileJson size={16} strokeWidth={1.75} />
-              <span>{t('exportBackupJson')}</span>
-            </button>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={handleImportJson}
-            />
-            <button
-              type="button"
-              disabled={importing}
-              onClick={() => importInputRef.current?.click()}
-              className={dataActionRowClass}
-            >
-              <Upload size={16} strokeWidth={1.75} />
-              <span>{t('importBackupJson')}</span>
-            </button>
-            <Popconfirm
-              title={t('clearAllConfirm')}
-              okText={t('delete')}
-              cancelText={t('cancel')}
-              okButtonProps={{ danger: true }}
-              onConfirm={handleClearAll}
-            >
+          <div className="px-1.5 py-3">
+            {!confirmingClear ? (
               <button
                 type="button"
-                className={`flex w-full items-center gap-2.5 px-1 py-2.5 text-sm transition-colors duration-150 ease-out ${
-                  isDark ? 'text-red-300 hover:bg-red-500/10' : 'text-red-600 hover:bg-red-50'
+                onClick={() => setConfirmingClear(true)}
+                className={`flex w-full items-center gap-2.5 text-sm transition-colors duration-150 ease-out ${
+                  isDark ? 'text-red-400 hover:text-red-300' : 'text-red-600 hover:text-red-700'
                 }`}
               >
-                <Trash2 size={16} strokeWidth={1.75} />
+                <Trash2 size={16} strokeWidth={1.6} />
                 <span>{t('clearAll')}</span>
               </button>
-            </Popconfirm>
-            </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className={isDark ? 'text-red-400' : 'text-red-600'}>
+                  {t('clearAllInlineConfirm')}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingClear(false)}
+                    className={`rounded-lg border px-2.5 py-1 ${classes.border} ${classes.text} ${classes.buttonHover}`}
+                  >
+                    {t('cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearAll}
+                    className="rounded-lg bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-700"
+                  >
+                    {t('confirmClear')}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

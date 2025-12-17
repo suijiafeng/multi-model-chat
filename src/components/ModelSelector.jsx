@@ -61,32 +61,26 @@ const ModelSelector = React.memo(() => {
   }, [isOpen]);
 
   return (
-    <div className="relative" ref={containerRef}>
+    <div className="relative min-w-0" ref={containerRef}>
       <button
+        type="button"
         onClick={toggleOpen}
         aria-label={`当前模型 ${currentModel}，点击切换`}
         aria-expanded={isOpen}
         title={currentModel}
-        /* 限宽：模型 id 可以很长（含日期/版本后缀），不限制会把顶栏撑变形，
-           超出部分由内部 truncate 省略，hover 看完整名 */
-        className={`flex h-10 max-w-[180px] items-center justify-between rounded-md px-2.5 text-sm leading-5 sm:max-w-[240px] ${classes.focusRing} ${
-          isDark ? 'bg-transparent text-[#ececec] hover:bg-white/5' : 'bg-transparent text-black hover:bg-black/[0.04]'
-        } ${classes.themeTransition}`}
+        className={`flex h-9 max-w-[190px] items-center gap-1.5 rounded-[10px] px-2.5 text-sm font-medium leading-5 sm:max-w-[260px] ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
       >
-        <span className="mr-2 truncate text-sm">{currentModel}</span>
+        <span className="truncate text-sm">{currentModel}</span>
         <ChevronDown
-          size={16}
-          strokeWidth={1.75}
-          className={`transform transition-transform duration-150 ease-out shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+          size={15}
+          strokeWidth={1.6}
+          className={`transform transition-transform duration-150 ease-out shrink-0 ${classes.mutedText} ${isOpen ? 'rotate-180' : ''}`}
         />
       </button>
 
       {isOpen && (
         <div
-          /* 面板右对齐按钮：按钮限宽后若仍从左边缘展开，260px 的面板会顶出视口右侧 */
-          className={`absolute right-0 mt-2 w-[260px] max-w-[calc(100vw-24px)] max-h-[440px] flex flex-col z-50 overflow-hidden rounded-lg ${classes.menu} ${
-            isDark ? 'text-zinc-100' : 'text-zinc-900'
-          }`}
+          className={`absolute left-0 mt-1.5 w-[272px] max-w-[calc(100vw-24px)] max-h-[440px] flex flex-col z-50 overflow-hidden rounded-2xl ${classes.menu} ${classes.text}`}
         >
           <ModelList
             providerName={providerName}
@@ -95,6 +89,7 @@ const ModelSelector = React.memo(() => {
             onSelect={handleModelSelect}
             onProfileSelect={handleProfileModelSelect}
             isDark={isDark}
+            classes={classes}
             onOpenSettings={handleOpenSettings}
           />
         </div>
@@ -104,49 +99,41 @@ const ModelSelector = React.memo(() => {
   );
 });
 
-const ModelItem = ({ model, isActive, onClick, isDark }) => (
+const ModelItem = ({ model, isActive, onClick, classes }) => (
   <button
+    type="button"
     onClick={onClick}
-    className={`flex min-h-[32px] w-full items-center justify-between text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-md transition-colors duration-150 ease-out ${
+    className={`flex min-h-[34px] w-full items-center justify-between text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[10px] transition-colors duration-150 ease-out ${
       isActive
-        ? isDark
-          ? 'bg-blue-500/15 text-blue-300 font-medium'
-          : 'bg-blue-50 text-blue-600 font-medium'
-        : isDark
-        ? 'text-zinc-200 hover:bg-white/5'
-        : 'text-zinc-700 hover:bg-zinc-100/80'
+        ? `${classes.accentSoft} font-medium`
+        : `${classes.text} ${classes.buttonHover}`
     }`}
   >
     <span className="truncate font-mono text-[13px] tabular-nums">{model}</span>
-    {isActive && <Check size={16} strokeWidth={1.75} className="shrink-0 ml-2" />}
+    {isActive && <Check size={15} strokeWidth={1.6} className="shrink-0 ml-2" />}
   </button>
 );
 
-// 分组标题：服务商名，组间用细分割线区隔。
-// 每组是独立的 wrapper div，GroupLabel 在自己容器里恒为第一个子元素，
-// 不能靠 Tailwind 的 first: 伪类判断"是不是列表里第一组"，要靠显式 first 参数
-const GroupLabel = ({ name, isDark, first }) => (
+const GroupLabel = ({ name, first, classes }) => (
   <div
-    className={`px-1 pb-2 flex items-center gap-2 ${
-      first ? 'pt-0' : `pt-3 mt-2 border-t ${isDark ? 'border-white/[0.06]' : 'border-black/[0.05]'}`
+    className={`px-2 pb-1.5 flex items-center gap-2 ${
+      first ? 'pt-0.5' : `pt-2.5 mt-2 border-t ${classes.hairline}`
     }`}
   >
-    <span className={`text-[13px] font-medium tracking-normal select-none truncate ${
-      isDark ? 'text-zinc-500' : 'text-zinc-500'
-    }`}>
+    <span className={`text-xs font-medium tracking-normal select-none truncate ${classes.tertiaryText}`}>
       {name}
     </span>
   </div>
 );
 
-const EmptyHint = ({ isDark, children, onClear, clearLabel }) => (
-  <div className={`px-3 py-4 text-sm text-center ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>
+const EmptyHint = ({ classes, children, onClear, clearLabel }) => (
+  <div className={`px-3 py-4 text-sm text-center ${classes.mutedText}`}>
     <p>{children}</p>
     {onClear && (
       <button
         type="button"
         onClick={onClear}
-        className={`mt-2 text-sm underline underline-offset-4 ${isDark ? 'text-zinc-200' : 'text-zinc-800'}`}
+        className={`mt-2 text-sm underline underline-offset-4 ${classes.text}`}
       >
         {clearLabel}
       </button>
@@ -154,12 +141,7 @@ const EmptyHint = ({ isDark, children, onClear, clearLabel }) => (
   </div>
 );
 
-// 下拉里的模型列表：
-// demo → 固定演示模型；
-// custom → 按已配置的服务商分组展示，点击任意模型即切换到该服务商；
-// backend（服务器托管）→ 后端账号配置的模型列表；
-// ollama（后端部署模式）→ 从后端接口拉取，失败时回退到用户配置的列表
-const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSelect, isDark, onOpenSettings }) => {
+const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSelect, classes, onOpenSettings }) => {
   const { t } = useLanguage();
   const [remoteModels, setRemoteModels] = useState(null);
   const [backendProfiles, setBackendProfiles] = useState(null);
@@ -193,7 +175,6 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
     };
   }, [providerName, config.backendActiveProfileId, config.currentModel]);
 
-  // custom / backend（多服务商托管）：按服务商分组展示
   const customGroups = useMemo(() => {
     if (providerName === 'custom') {
       return config.profiles
@@ -216,14 +197,10 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
     if (providerName === 'custom') return null;
     if (providerName === 'demo') return DEMO_MODELS;
     if (providerName === 'backend') {
-      // 优先后端返回的完整列表；拉取失败/未就绪时回退到账号已配置的那一个
       return remoteModels || (config.model ? [config.model] : []);
     }
     return remoteModels || config.models;
   }, [customGroups, providerName, remoteModels, config.model, config.models]);
-
-  // 搜索框常驻：曾按"模型多于 8 个才显示"做过降噪，实际反而让用户找不到搜索入口，
-  // 且面板头布局会随模型数量变化跳动，得不偿失
 
   const q = query.trim().toLowerCase();
   const filteredGroups = customGroups
@@ -243,11 +220,11 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
   const body = (() => {
     if (customGroups !== null) {
       if (customGroups.length === 0) {
-        return <EmptyHint isDark={isDark}>{t('noModelsCustom')}</EmptyHint>;
+        return <EmptyHint classes={classes}>{t('noModelsCustom')}</EmptyHint>;
       }
       if (!filteredGroups || filteredGroups.length === 0) {
         return (
-          <EmptyHint isDark={isDark} onClear={() => setQuery('')} clearLabel={t('clearSearch')}>
+          <EmptyHint classes={classes} onClear={() => setQuery('')} clearLabel={t('clearSearch')}>
             {t('noMatchModels')}
           </EmptyHint>
         );
@@ -258,14 +235,14 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
           : config.activeProfileId;
       return filteredGroups.map((profile, idx) => (
         <div key={profile.id}>
-          <GroupLabel name={profile.name} isDark={isDark} first={idx === 0} />
+          <GroupLabel name={profile.name} first={idx === 0} classes={classes} />
           {profile.displayModels.map((model) => (
             <ModelItem
               key={`${profile.id}:${model}`}
               model={model}
               isActive={profile.id === activeId && currentModel === model}
               onClick={() => onProfileSelect(profile.id, model)}
-              isDark={isDark}
+              classes={classes}
             />
           ))}
         </div>
@@ -273,11 +250,11 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
     }
 
     if (!flatModels || flatModels.length === 0) {
-      return <EmptyHint isDark={isDark}>{t('noModelsFlat')}</EmptyHint>;
+      return <EmptyHint classes={classes}>{t('noModelsFlat')}</EmptyHint>;
     }
     if (!filteredFlat || filteredFlat.length === 0) {
       return (
-        <EmptyHint isDark={isDark} onClear={() => setQuery('')} clearLabel={t('clearSearch')}>
+        <EmptyHint classes={classes} onClear={() => setQuery('')} clearLabel={t('clearSearch')}>
           {t('noMatchModels')}
         </EmptyHint>
       );
@@ -288,33 +265,22 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
         model={model}
         isActive={currentModel === model}
         onClick={() => onSelect(model)}
-        isDark={isDark}
+        classes={classes}
       />
     ));
   })();
 
   return (
     <>
-      {/* 面板头：模型搜索框（常驻）与「模型与 API 配置」入口保持一行 */}
-      <div
-        className={`sticky top-0 z-10 px-3 py-2 border-b flex items-center gap-2 ${
-          isDark ? 'bg-[#1e1e1e] border-white/[0.06]' : 'bg-white border-black/[0.05]'
-        }`}
-      >
-        <div
-          className={`flex flex-1 min-w-0 items-center gap-2 rounded-lg px-3 py-2 ${
-            isDark ? 'bg-white/5' : 'bg-black/[0.035]'
-          }`}
-        >
-          <Search size={16} strokeWidth={1.75} className={isDark ? 'text-zinc-500' : 'text-zinc-400'} />
+      <div className={`sticky top-0 z-10 px-2.5 py-2 border-b flex items-center gap-1.5 ${classes.elevated} ${classes.hairline}`}>
+        <div className={`flex flex-1 min-w-0 items-center gap-2 rounded-[10px] px-2.5 py-1.5 ${classes.subtle}`}>
+          <Search size={14} strokeWidth={1.6} className={`shrink-0 ${classes.tertiaryText}`} />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('searchModels')}
-            className={`w-full bg-transparent text-base outline-none ${
-              isDark ? 'text-white placeholder:text-zinc-600' : 'text-black placeholder:text-gray-400'
-            }`}
+            className={`w-full bg-transparent text-xs outline-none ${classes.text} placeholder:text-[#87857e] dark:placeholder:text-[#7d7b74]`}
           />
         </div>
         <button
@@ -322,11 +288,9 @@ const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSele
           onClick={onOpenSettings}
           title={t('settings')}
           aria-label={t('settings')}
-          className={`shrink-0 rounded-lg p-2 transition-colors duration-150 ${
-            isDark ? 'text-zinc-400 hover:bg-white/10 hover:text-white' : 'text-gray-500 hover:bg-black/5 hover:text-gray-800'
-          }`}
+          className={`shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors duration-150 ${classes.buttonText} ${classes.buttonHover}`}
         >
-          <Settings size={16} strokeWidth={1.75} />
+          <Settings size={15} strokeWidth={1.6} />
         </button>
       </div>
       <div className="px-2 py-2 overflow-y-auto">{body}</div>

@@ -1,18 +1,36 @@
 import { Link } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
+import AppLogo from '../components/AppLogo';
+import NavHeader from '../components/NavHeader';
+import { APP_NAME } from '../constants';
+
 const NotFound = () => {
-  const { isDark } = useTheme();
+  const { classes } = useTheme();
   const { t } = useLanguage();
 
   return (
-    <div className={`flex items-center justify-center h-screen px-6 ${isDark ? 'bg-gray-800 text-white' : 'bg-gray-100 text-black'}`}>
-      <div className="w-full max-w-sm">
-        <h1 className="text-2xl font-semibold tabular-nums tracking-normal">404</h1>
-        <p className="mt-2 text-sm text-gray-500">{t('pageNotFound')}</p>
-        <Link to="/" className="mt-4 inline-block text-sm text-blue-500 underline underline-offset-4 hover:text-blue-600">
-          {t('backToHome')}
-        </Link>
+    <div className={`flex flex-col app-full-height ${classes.bg} ${classes.text} ${classes.themeTransition}`}>
+      <div className="h-14 px-4 md:px-6 flex items-center justify-between flex-shrink-0">
+        <AppLogo name={APP_NAME} />
+        <NavHeader />
+      </div>
+      <div className="flex-1 flex items-center justify-center px-6 pb-16">
+        <div className="w-full max-w-[360px] space-y-4">
+          <div className={`text-sm font-mono tabular-nums ${classes.tertiaryText}`}>404</div>
+          <h1 className="font-editorial-serif text-2xl sm:text-[28px]">{t('pageNotFound')}</h1>
+          <p className={`text-sm leading-6 ${classes.mutedText}`}>{t('pageNotFoundHint')}</p>
+          <div className="pt-2">
+            <Link
+              to="/"
+              className={`inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-all duration-150 ease-out active:scale-[0.99] ${classes.focusRing} ${classes.accentBtn}`}
+            >
+              <ArrowLeft size={15} strokeWidth={1.6} />
+              <span>{t('backToHome')}</span>
+            </Link>
+          </div>
+        </div>
       </div>
     </div>
   );
