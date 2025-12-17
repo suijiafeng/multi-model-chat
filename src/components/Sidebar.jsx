@@ -129,6 +129,10 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onOpen]);
 
+  // 正在重命名的会话 id 及草稿
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
+
   const startRename = useCallback((session) => {
     setOpenMenuSessionId(null);
     setRenamingId(session.id);
@@ -143,10 +147,6 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
     await updateSessionTitle(id, title);
     await loadSessions();
   }, [renamingId, renameDraft, loadSessions]);
-
-  // 正在重命名的会话 id 及草稿
-  const [renamingId, setRenamingId] = useState(null);
-  const [renameDraft, setRenameDraft] = useState('');
   const handleTogglePinned = useCallback(
     async (session) => {
       setOpenMenuSessionId(null);
