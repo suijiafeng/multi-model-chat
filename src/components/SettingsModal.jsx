@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { Modal, Input, Radio, Button, Select, InputNumber, Switch, message, Popconfirm, Checkbox } from 'antd';
-import { Zap, CheckCircle2, XCircle, Loader2, Trash2, Plus, ExternalLink, X, SlidersHorizontal } from 'lucide-react';
+import { Zap, CheckCircle2, XCircle, Loader2, Trash2, Plus, X, SlidersHorizontal } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
-import { getConfig, saveConfig, saveProfiles, resolveProviderName } from '../store/llmConfig';
+import { getConfig, saveConfig, saveProfiles, resolveProviderName, isServerAccountSession } from '../store/llmConfig';
 import {
   getBackendLlmConfig,
   getBackendLlmProfiles,
@@ -196,16 +196,13 @@ const snapshotOf = ({
 let customSeq = 0;
 const newCustomId = () => `custom-${Date.now()}-${customSeq++}`;
 
-// 「服务器托管」在服务商列表里的伪 id。原来它是「接口服务提供商」tab 的一个选项，
-// 现在 tab 去掉了，它降级成服务商列表里的一张卡片——用户只需要回答"用哪家模型服务"
-// 这一个问题，而不是先选模式、再选服务商。
-const BACKEND_ID = '__backend__';
 // 演示模式不是一张可配置的服务商卡，但打开设置时需要有明确的当前项
 const DEMO_CHIP_ID = '__demo__';
 
 const SettingsModal = ({ isOpen, onClose }) => {
   const { isDark, classes } = useTheme();
   const { t } = useLanguage();
+  const isHostedMode = isServerAccountSession();
 
   // 多服务商 profile 列表（apiKey 为明文，保存时由配置中心统一编码）
   const [profiles, setProfiles] = useState([]);
@@ -248,13 +245,14 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const selected = profiles.find((p) => p.id === selectedId) || null;
   const selectedBackend = backendProfiles.find((p) => p.id === backendActiveId) || backendProfiles[0] || null;
 
-  // provider 不再是用户显式选的"模式"，而是从选中的服务商推导出来的结果：
-  //   选中「服务器托管」→ backend；选中任意模型服务商 → custom；
-  //   一个都没配（列表里没有选中项）→ 保存时回落 demo，见 handleSave。
-  // 这样设置面板只问一个问题："用哪家模型服务"，而不是先选模式再选服务商。
-  const provider = selectedId === BACKEND_ID ? 'backend' : 'custom';
-  // 一个服务商都没配置过：当前实际跑的是演示模式，需要在面板上说清楚
-  const nothingConfigured = provider === 'custom' && !profiles.some((p) => p.apiUrl?.trim());
+  // 已登录自托管服务器默认且直接走服务器托管（backend）；
+  // 未登录服务器（免登录体验 / 纯静态构建）走浏览器直连（custom），无任何前置模式二选一。
+  const provider = isHostedMode ? 'backend' : 'custom';
+  // 一个服务商都没配置过：在非托管模式下回落到演示回复，需要在面板上说明
+  const nothingConfigured =
+    provider === 'backend'
+      ? !backendProfiles.some((p) => p.apiUrl?.trim())
+      : !profiles.some((p) => p.apiUrl?.trim());
 
   // 表单里的 key（新输入）为空时，取配置中心内存缓存里的已存明文——
   // 测试连接 / 自动拉模型需要真实 key，但它不进入表单、不渲染到 DOM
@@ -283,14 +281,11 @@ const SettingsModal = ({ isOpen, onClose }) => {
       models: [...p.models],
       enabledModels: [...(p.enabledModels || [])],
     }));
-    // 上次用的是服务器托管，就直接选中那张卡；否则选中上次激活的服务商
-    let nextSelectedId =
-      config.provider === 'backend' && !USE_LOCAL_DATA
-        ? BACKEND_ID
-        : config.activeProfileId || config.profiles[0]?.id || '';
+    const hosted = isServerAccountSession();
+    let nextSelectedId = hosted ? '' : config.activeProfileId || config.profiles[0]?.id || '';
     // 演示回复没有对应的服务商卡，空选会让人以为还没进入任何模式
-    if (!nextSelectedId && resolveProviderName() === 'demo') nextSelectedId = DEMO_CHIP_ID;
-    const nextProvider = nextSelectedId === BACKEND_ID ? 'backend' : 'custom';
+    if (!hosted && !nextSelectedId && resolveProviderName() === 'demo') nextSelectedId = DEMO_CHIP_ID;
+    const nextProvider = hosted ? 'backend' : 'custom';
     setProfiles(nextProfiles);
     setSelectedId(nextSelectedId);
     setActivePane('provider');
@@ -322,8 +317,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
     lastFetchSigRef.current = new Map();
     lastBackendFetchSigRef.current = new Map();
 
-    // 服务器托管模式的配置存在后端，需要单独拉取（依赖登录 session）
-    if (!USE_LOCAL_DATA) {
+    // 已登录自托管服务器：从后端拉取托管服务商配置
+    if (hosted && !USE_LOCAL_DATA) {
       setBackendLoading(true);
       setBackendTestState('idle');
       setBackendTestMessage('');
@@ -360,8 +355,26 @@ const SettingsModal = ({ isOpen, onClose }) => {
             enabledModels: Array.isArray(p.enabledModels) ? p.enabledModels : [],
             model: p.model || '',
           }));
-          const activeId = res.data?.activeProfileId || loaded[0]?.id || '';
-          setBackendProfiles(loaded);
+          // 首次登录自托管服务器尚无配置时，直接预置一张待填服务商卡，填好地址和 Key 即可使用
+          const initialProfiles = loaded.length > 0
+            ? loaded
+            : [
+                {
+                  id: 'hosted-default',
+                  name: t('set.openaiCompatible'),
+                  provider: 'custom',
+                  apiUrl: '',
+                  apiKey: '',
+                  apiKeyMask: '',
+                  hasApiKey: false,
+                  clearApiKey: false,
+                  models: [],
+                  enabledModels: [],
+                  model: '',
+                },
+              ];
+          const activeId = res.data?.activeProfileId || initialProfiles[0]?.id || '';
+          setBackendProfiles(initialProfiles);
           setBackendActiveId(activeId);
           setBaseline((prev) => {
             if (prev === null) return prev;
@@ -370,7 +383,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
               ...obj,
               backend: {
                 backendActiveId: activeId,
-                backendProfiles: loaded.map((p) => ({
+                backendProfiles: initialProfiles.map((p) => ({
                   id: p.id,
                   name: p.name,
                   provider: p.provider,
@@ -1043,14 +1056,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const dropdownPopupClass = isDark ? 'settings-modal-dropdown settings-modal-dropdown-dark' : 'settings-modal-dropdown';
   const labelCls = `block text-xs font-medium ${classes.mutedText}`;
   const helpTextCls = `text-xs leading-relaxed ${classes.mutedText}`;
-  const sectionCls = `pt-4 mt-4 border-t first:pt-0 first:mt-0 first:border-t-0 ${classes.hairline}`;
   const inputCls = `text-sm tabular-nums ${classes.themeTransition} ${classes.input}`;
   const successTextCls = isDark ? 'text-emerald-400' : 'text-emerald-700';
   const errorTextCls = isDark ? 'text-red-400' : 'text-red-600';
 
   const selectedPreset = selected ? PROVIDER_PRESETS.find((p) => p.id === selected.id) : null;
 
-  // 服务商卡片：内置预设在前（按预设表顺序），用户新建的自定义服务商追加在后
+  // 服务商卡片（浏览器直连模式）：仅保留 3 类协议起点 + 用户已有配置，不再预设第三方厂商列表
   const chipItems = [
     ...PROVIDER_PRESETS.map((preset) => ({ id: preset.id, preset })),
     ...profiles
@@ -1061,44 +1073,39 @@ const SettingsModal = ({ isOpen, onClose }) => {
     return {
       id,
       isPreset: !!preset,
-      name: preset ? preset.name : configured.name,
+      name: preset ? (preset.i18nKey ? t(preset.i18nKey) : preset.name) : configured.name,
       preset,
       configured,
-      hasKey: !!(configured && (configured.apiKey || configured.hasApiKey)),
-      hasEnabledModels: !!configured?.enabledModels?.length,
     };
   });
 
-  // 「服务器托管」跟在服务商列表末尾，只在接了真实后端的部署下出现
-  const providerChips = [
-    ...(resolveProviderName() === 'demo' || selectedId === DEMO_CHIP_ID
-      ? [
-          {
-            id: DEMO_CHIP_ID,
-            isDemo: true,
-            name: t('set.demoProvider'),
-            hasKey: false,
-            hasEnabledModels: false,
-          },
-        ]
-      : []),
-    ...chipItems,
-    ...(!USE_LOCAL_DATA
-      ? [
-          {
-            id: BACKEND_ID,
-            isBackend: true,
-            name: t('backendHosted'),
-            hasKey: backendProfiles.some((p) => p.hasApiKey || p.apiKey),
-            hasEnabledModels: backendProfiles.some((p) => p.enabledModels?.length || p.model),
-          },
-        ]
-      : []),
-  ];
+  // 左侧导航服务商条目：
+  // - 自托管登录态（isHostedMode）：直接展示服务端托管的服务商列表，不再混入直连预设或"服务器托管"模式选项
+  // - 免登录/静态部署（!isHostedMode）：展示协议预设与本地直连服务商（未配置时保留"演示"占位项）
+  const providerChips = isHostedMode
+    ? backendProfiles.map((bp) => ({
+        id: bp.id,
+        isHosted: true,
+        name: bp.name || t('set.customProviderDefaultName'),
+      }))
+    : [
+        ...(resolveProviderName() === 'demo' || selectedId === DEMO_CHIP_ID
+          ? [
+              {
+                id: DEMO_CHIP_ID,
+                isDemo: true,
+                name: t('set.demoProvider'),
+              },
+            ]
+          : []),
+        ...chipItems,
+      ];
+
+  const paramsDisabled = !isHostedMode && nothingConfigured;
 
   // 生成与思考参数面板：上下文预算、思考开关与深度、Temperature / Top P / Max Tokens
   const generalParams = (
-    <div className={`divide-y ${classes.divide} ${nothingConfigured ? 'opacity-50' : ''}`}>
+    <div className={`divide-y ${classes.divide} ${paramsDisabled ? 'opacity-50' : ''}`}>
       <div className="pb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-sm font-medium">{t('set.contextBudget')}</div>
@@ -1112,14 +1119,14 @@ const SettingsModal = ({ isOpen, onClose }) => {
             max={200000}
             step={1000}
             size="small"
-            disabled={nothingConfigured}
+            disabled={paramsDisabled}
             className="w-24 tabular-nums"
           />
           {[4000, 8000, 32000, 128000].map((preset) => (
             <button
               key={preset}
               type="button"
-              disabled={nothingConfigured}
+              disabled={paramsDisabled}
               onClick={() => setContextTokens(preset)}
               className={`h-7 rounded-lg border px-2 text-xs font-mono transition-colors ${classes.border} ${
                 contextTokens === preset
@@ -1135,7 +1142,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
 
       <div className="py-4 flex items-center justify-between gap-4">
         <span className="text-sm font-medium">{t('set.showThinking')}</span>
-        <Switch checked={think} onChange={setThink} disabled={nothingConfigured} />
+        <Switch checked={think} onChange={setThink} disabled={paramsDisabled} />
       </div>
 
       <div className="py-4 flex flex-wrap items-center justify-between gap-3">
@@ -1144,7 +1151,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
           size="small"
           value={reasoningEffort}
           onChange={(v) => setReasoningEffort(v)}
-          disabled={nothingConfigured || !think}
+          disabled={paramsDisabled || !think}
           className="w-24"
           classNames={{ popup: { root: dropdownPopupClass } }}
           options={[
@@ -1166,7 +1173,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
             step={0.1}
             size="small"
             placeholder={t('set.defaultPlaceholder')}
-            disabled={nothingConfigured}
+            disabled={paramsDisabled}
             className="w-full tabular-nums"
           />
         </div>
@@ -1180,7 +1187,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
             step={0.05}
             size="small"
             placeholder={t('set.defaultPlaceholder')}
-            disabled={nothingConfigured}
+            disabled={paramsDisabled}
             className="w-full tabular-nums"
           />
         </div>
@@ -1194,13 +1201,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
             step={256}
             size="small"
             placeholder={t('set.defaultPlaceholder')}
-            disabled={nothingConfigured}
+            disabled={paramsDisabled}
             className="w-full tabular-nums"
           />
         </div>
       </div>
 
-      {nothingConfigured && (
+      {paramsDisabled && (
         <p className={`${helpTextCls} pt-3`}>{t('demoParamsDisabled')}</p>
       )}
     </div>
@@ -1272,13 +1279,23 @@ const SettingsModal = ({ isOpen, onClose }) => {
             {t('set.providers')}
           </div>
           {providerChips.map((item) => {
-            const isActive = activePane === 'provider' && selectedId === item.id;
+            const isActive =
+              activePane === 'provider' &&
+              (item.isHosted
+                ? (selectedBackend?.id || '') === item.id
+                : selectedId === item.id);
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
                   setActivePane('provider');
+                  if (item.isHosted) {
+                    setBackendActiveId(item.id);
+                    setBackendTestState('idle');
+                    setBackendTestMessage('');
+                    return;
+                  }
                   if (item.isDemo) {
                     setSelectedId(DEMO_CHIP_ID);
                     setTestState('idle');
@@ -1302,11 +1319,16 @@ const SettingsModal = ({ isOpen, onClose }) => {
           })}
           <button
             type="button"
-            onClick={addCustomProfile}
-            className={`shrink-0 sm:w-full flex items-center justify-start gap-1.5 rounded-[10px] px-2.5 py-2 text-xs sm:text-sm text-left transition-colors duration-150 ease-out ${classes.mutedText} ${classes.buttonHover}`}
+            disabled={isHostedMode && backendLoading}
+            onClick={() => {
+              setActivePane('provider');
+              if (isHostedMode) addBackendProfile(null);
+              else addCustomProfile();
+            }}
+            className={`shrink-0 sm:w-full flex items-center justify-start gap-1.5 rounded-[10px] px-2.5 py-2 text-xs sm:text-sm text-left transition-colors duration-150 ease-out ${classes.mutedText} ${classes.buttonHover} disabled:opacity-50`}
           >
             <Plus size={14} strokeWidth={1.6} />
-            <span>{t('set.custom')}</span>
+            <span>{isHostedMode ? t('set.addProvider') : t('set.custom')}</span>
           </button>
 
           <div className={`hidden sm:block px-2.5 pt-3 pb-1 text-xs font-medium border-t mt-2 ${classes.hairline} ${classes.tertiaryText}`}>
@@ -1337,7 +1359,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
             </div>
           ) : (
             <>
-              {nothingConfigured && (selectedId === DEMO_CHIP_ID || !selected) && (
+              {!isHostedMode && nothingConfigured && (selectedId === DEMO_CHIP_ID || !selected) && (
                 <div className="py-4 space-y-2">
                   <div className="text-sm font-semibold">{t('set.demoProvider')}</div>
                   <p className={helpTextCls}>{t('demoHint')}</p>
@@ -1347,38 +1369,26 @@ const SettingsModal = ({ isOpen, onClose }) => {
               {provider === 'custom' && selected && (
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold truncate">{selected.name}</span>
-                    <div className="flex items-center gap-3 shrink-0">
-                      {selectedPreset?.docs && (
-                        <a
-                          href={selectedPreset.docs}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`inline-flex items-center gap-1 text-xs underline underline-offset-4 ${
-                            isDark ? 'text-[#8ab4f8] hover:text-blue-200' : 'text-[#2659b8] hover:text-blue-700'
+                    <span className="text-sm font-semibold truncate">
+                      {selectedPreset?.i18nKey ? t(selectedPreset.i18nKey) : selected.name}
+                    </span>
+                    {!selectedPreset && (
+                      <Popconfirm
+                        title={t('set.deleteProviderConfirm', { name: selected.name })}
+                        onConfirm={removeSelected}
+                        okText={t('delete')}
+                        cancelText={t('cancel')}
+                      >
+                        <button
+                          type="button"
+                          className={`inline-flex items-center gap-1 text-xs shrink-0 ${
+                            isDark ? 'text-red-400 hover:text-red-300' : 'text-red-600 hover:text-red-700'
                           }`}
                         >
-                          {t('set.getKey')} <ExternalLink size={12} strokeWidth={1.6} />
-                        </a>
-                      )}
-                      {!selectedPreset && (
-                        <Popconfirm
-                          title={t('set.deleteProviderConfirm', { name: selected.name })}
-                          onConfirm={removeSelected}
-                          okText={t('delete')}
-                          cancelText={t('cancel')}
-                        >
-                          <button
-                            type="button"
-                            className={`inline-flex items-center gap-1 text-xs ${
-                              isDark ? 'text-red-400 hover:text-red-300' : 'text-red-600 hover:text-red-700'
-                            }`}
-                          >
-                            <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
-                          </button>
-                        </Popconfirm>
-                      )}
-                    </div>
+                          <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
+                        </button>
+                      </Popconfirm>
+                    )}
                   </div>
                   {!selectedPreset && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1408,7 +1418,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                         updateSelected({ apiUrl: e.target.value });
                         setTestState('idle');
                       }}
-                      placeholder="https://api.deepseek.com/v1"
+                      placeholder={selectedPreset?.placeholder || 'https://api.openai.com/v1'}
                       className={inputCls}
                     />
                   </div>
@@ -1549,58 +1559,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
                     </div>
                   )}
 
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className={labelCls}>{t('set.hostedProviders')}</label>
-                      <Select
-                        size="small"
-                        value={null}
-                        placeholder={t('set.selectHostedPreset')}
-                        disabled={backendLoading}
-                        onChange={(presetId) => {
-                          const preset = PROVIDER_PRESETS.find((p) => p.id === presetId);
-                          if (preset) addBackendProfile(preset);
-                        }}
-                        className="w-40"
-                        classNames={{ popup: { root: dropdownPopupClass } }}
-                        options={PROVIDER_PRESETS.map((p) => ({ value: p.id, label: p.name }))}
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {backendProfiles.map((bp) => {
-                        const isActive = (selectedBackend?.id || '') === bp.id;
-                        return (
-                          <button
-                            key={bp.id}
-                            type="button"
-                            onClick={() => {
-                              setBackendActiveId(bp.id);
-                              setBackendTestState('idle');
-                              setBackendTestMessage('');
-                            }}
-                            className={`min-h-8 rounded-[10px] border px-2.5 text-xs inline-flex items-center justify-start gap-1.5 text-left transition-colors duration-150 ease-out ${
-                              isActive
-                                ? classes.accentSoft
-                                : `${classes.border} ${classes.mutedText} ${classes.buttonHover}`
-                            }`}
-                          >
-                            {bp.name || t('set.customProviderDefaultName')}
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        disabled={backendLoading}
-                        onClick={() => addBackendProfile(null)}
-                        className={`rounded-[10px] border border-dashed px-2.5 py-1 text-xs inline-flex items-center gap-1 transition-colors duration-150 ease-out ${classes.border} ${classes.mutedText} ${classes.buttonHover}`}
-                      >
-                        <Plus size={13} strokeWidth={1.6} /> {t('set.addHostedProvider')}
-                      </button>
-                    </div>
-                  </div>
-
                   {selectedBackend && (
-                    <div className={`${sectionCls} space-y-3`}>
+                    <div className="space-y-3.5">
                       <div className="flex items-center justify-between gap-2">
                         <Input
                           value={selectedBackend.name}
@@ -1609,120 +1569,143 @@ const SettingsModal = ({ isOpen, onClose }) => {
                           disabled={backendLoading}
                           className={`max-w-xs ${inputCls}`}
                         />
-                        <Popconfirm
-                          title={t('set.deleteProviderConfirm', { name: selectedBackend.name })}
-                          onConfirm={removeSelectedBackend}
-                          okText={t('delete')}
-                          cancelText={t('cancel')}
-                        >
-                          <button
-                            type="button"
-                            className={`inline-flex items-center gap-1 text-xs ${errorTextCls}`}
+                        {backendProfiles.length > 1 && (
+                          <Popconfirm
+                            title={t('set.deleteProviderConfirm', { name: selectedBackend.name })}
+                            onConfirm={removeSelectedBackend}
+                            okText={t('delete')}
+                            cancelText={t('cancel')}
                           >
-                            <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
-                          </button>
-                        </Popconfirm>
-                      </div>
-
-                      <Radio.Group
-                        value={selectedBackend.provider}
-                        onChange={(e) => {
-                          updateSelectedBackend({ provider: e.target.value });
-                          setBackendTestState('idle');
-                        }}
-                        disabled={backendLoading}
-                        className="flex gap-2 w-full"
-                      >
-                        {[
-                          { value: 'custom', label: t('set.openaiCompatible') },
-                          { value: 'anthropic', label: t('set.anthropicNative') },
-                          { value: 'ollama', label: t('set.ollamaNative') },
-                        ].map((opt) => (
-                          <Radio.Button
-                            key={opt.value}
-                            value={opt.value}
-                            className="flex-1 text-center py-1 h-auto rounded-[10px]"
-                          >
-                            {opt.label}
-                          </Radio.Button>
-                        ))}
-                      </Radio.Group>
-
-                      <Input
-                        value={selectedBackend.apiUrl}
-                        onChange={(e) => {
-                          updateSelectedBackend({ apiUrl: e.target.value });
-                          setBackendTestState('idle');
-                        }}
-                        placeholder="https://api.deepseek.com/v1"
-                        disabled={backendLoading}
-                        className={inputCls}
-                      />
-
-                      <div className="flex items-center gap-2">
-                        <Input.Password
-                          value={selectedBackend.apiKey}
-                          onChange={(e) => {
-                            updateSelectedBackend({ apiKey: e.target.value, clearApiKey: false });
-                            setBackendTestState('idle');
-                          }}
-                          placeholder={
-                            selectedBackend.hasApiKey
-                              ? selectedBackend.apiKeyMask
-                                ? t('set.keySavedMaskedPlaceholder', { mask: selectedBackend.apiKeyMask })
-                                : t('set.keySavedOnServer')
-                              : 'sk-xxxxxxxxxxxxxxxxxxxxxxxx'
-                          }
-                          disabled={backendLoading}
-                          className={`flex-1 ${inputCls}`}
-                        />
-                        {selectedBackend.hasApiKey && !selectedBackend.clearApiKey && !selectedBackend.apiKey && (
-                          <Button
-                            size="small"
-                            disabled={backendLoading}
-                            onClick={() => {
-                              updateSelectedBackend({
-                                apiKey: '',
-                                hasApiKey: false,
-                                apiKeyMask: '',
-                                clearApiKey: true,
-                              });
-                              setBackendTestState('idle');
-                              setBackendTestMessage('');
-                            }}
-                          >
-                            {t('set.clearKey')}
-                          </Button>
+                            <button
+                              type="button"
+                              className={`inline-flex items-center gap-1 text-xs shrink-0 ${errorTextCls}`}
+                            >
+                              <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
+                            </button>
+                          </Popconfirm>
                         )}
                       </div>
 
-                      <Select
-                        mode="tags"
-                        value={selectedBackend.enabledModels || []}
-                        onChange={(vals) => {
-                          updateSelectedBackend({
-                            enabledModels: vals,
-                            models: [...new Set([...(selectedBackend.models || []), ...vals])],
-                            model: vals.includes(selectedBackend.model) ? selectedBackend.model : vals[0] || '',
-                          });
-                        }}
-                        options={(selectedBackend.models || []).map((m) => ({ value: m, label: m }))}
-                        onOpenChange={(open) => {
-                          if (open) loadBackendModelsOnDemand();
-                        }}
-                        loading={backendModelsLoading}
-                        notFoundContent={backendModelsLoading ? t('set.fetchingModels') : undefined}
-                        placeholder={t('set.backendModelsSelect')}
-                        disabled={backendLoading}
-                        className={`w-full ${inputCls}`}
-                        classNames={{ popup: { root: dropdownPopupClass } }}
-                        showSearch
-                        maxTagCount="responsive"
-                        allowClear
-                        tokenSeparators={[',']}
-                      />
+                      <div className="space-y-1.5">
+                        <label className={labelCls}>{t('set.apiFormatLabel')}</label>
+                        <Radio.Group
+                          value={selectedBackend.provider}
+                          onChange={(e) => {
+                            updateSelectedBackend({ provider: e.target.value });
+                            setBackendTestState('idle');
+                          }}
+                          disabled={backendLoading}
+                          className="flex gap-2 w-full"
+                        >
+                          {[
+                            { value: 'custom', label: t('set.openaiCompatible') },
+                            { value: 'anthropic', label: t('set.anthropicNative') },
+                            { value: 'ollama', label: t('set.ollamaProvider') },
+                          ].map((opt) => (
+                            <Radio.Button
+                              key={opt.value}
+                              value={opt.value}
+                              className="flex-1 text-center py-1 h-auto rounded-[10px]"
+                            >
+                              {opt.label}
+                            </Radio.Button>
+                          ))}
+                        </Radio.Group>
+                      </div>
 
-                      <div className="flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-1">
+                      <div className="space-y-1.5">
+                        <label className={labelCls}>{t('apiUrl')}</label>
+                        <Input
+                          value={selectedBackend.apiUrl}
+                          onChange={(e) => {
+                            updateSelectedBackend({ apiUrl: e.target.value });
+                            setBackendTestState('idle');
+                          }}
+                          placeholder={
+                            selectedBackend.provider === 'anthropic'
+                              ? 'https://api.anthropic.com/v1'
+                              : selectedBackend.provider === 'ollama'
+                              ? 'http://localhost:11434'
+                              : 'https://api.openai.com/v1'
+                          }
+                          disabled={backendLoading}
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className={labelCls}>{t('apiKey')}</label>
+                        <div className="flex items-center gap-2">
+                          <Input.Password
+                            value={selectedBackend.apiKey}
+                            onChange={(e) => {
+                              updateSelectedBackend({ apiKey: e.target.value, clearApiKey: false });
+                              setBackendTestState('idle');
+                            }}
+                            placeholder={
+                              selectedBackend.hasApiKey
+                                ? selectedBackend.apiKeyMask
+                                  ? t('set.keySavedMaskedPlaceholder', { mask: selectedBackend.apiKeyMask })
+                                  : t('set.keySavedOnServer')
+                                : 'sk-xxxxxxxxxxxxxxxxxxxxxxxx'
+                            }
+                            disabled={backendLoading}
+                            className={`flex-1 ${inputCls}`}
+                          />
+                          {selectedBackend.hasApiKey && !selectedBackend.clearApiKey && !selectedBackend.apiKey && (
+                            <Button
+                              size="small"
+                              disabled={backendLoading}
+                              onClick={() => {
+                                updateSelectedBackend({
+                                  apiKey: '',
+                                  hasApiKey: false,
+                                  apiKeyMask: '',
+                                  clearApiKey: true,
+                                });
+                                setBackendTestState('idle');
+                                setBackendTestMessage('');
+                              }}
+                            >
+                              {t('set.clearKey')}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className={labelCls}>{t('modelName')}</label>
+                        <Select
+                          mode="tags"
+                          value={selectedBackend.enabledModels || []}
+                          onChange={(vals) => {
+                            updateSelectedBackend({
+                              enabledModels: vals,
+                              models: [...new Set([...(selectedBackend.models || []), ...vals])],
+                              model: vals.includes(selectedBackend.model) ? selectedBackend.model : vals[0] || '',
+                            });
+                          }}
+                          options={(selectedBackend.models || []).map((m) => ({ value: m, label: m }))}
+                          onOpenChange={(open) => {
+                            if (open) loadBackendModelsOnDemand();
+                          }}
+                          loading={backendModelsLoading}
+                          notFoundContent={backendModelsLoading ? t('set.fetchingModels') : undefined}
+                          placeholder={t('set.backendModelsSelect')}
+                          disabled={backendLoading}
+                          className={`w-full ${inputCls}`}
+                          classNames={{ popup: { root: dropdownPopupClass } }}
+                          showSearch
+                          maxTagCount="responsive"
+                          allowClear
+                          tokenSeparators={[',']}
+                        />
+                        {!selectedBackend.apiUrl?.trim() && (
+                          <p className={helpTextCls}>{t('set.hostedEmptyHint')}</p>
+                        )}
+                      </div>
+
+                      <div className={`flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-3 border-t ${classes.hairline}`}>
                         <TestConnection
                           onTest={handleBackendTest}
                           state={backendTestState}

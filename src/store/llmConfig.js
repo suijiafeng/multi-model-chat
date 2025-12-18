@@ -435,33 +435,46 @@ export const setCurrentSelection = (profileId, model) => {
 // 模式判断（演示 / 正式的唯一交汇点）
 // ──────────────────────────────────────────────
 
-/** 是否处于演示数据模式：构建开关打开，或用演示账号快捷登录 */
+/** 是否处于演示数据模式：静态前端构建，或免登录体验模式 */
 export const isDemoMode = () =>
-  USE_LOCAL_DATA || localStorage.getItem('demo_mode') === 'true';
+  USE_LOCAL_DATA || (typeof localStorage !== 'undefined' && localStorage.getItem('demo_mode') === 'true');
+
+/** 是否为已登录自托管服务器账号的会话（非静态模式且非免登录访客） */
+export const isServerAccountSession = () => {
+  if (USE_LOCAL_DATA || typeof localStorage === 'undefined') return false;
+  if (localStorage.getItem('demo_mode') === 'true') return false;
+  try {
+    return Boolean(JSON.parse(localStorage.getItem('auth_session'))?.id);
+  } catch {
+    return false;
+  }
+};
 
 /**
  * 解析当前应使用的 provider 名称。
  *
- * demo 是兜底，不是一种可选模式——设置里的「接口服务提供商」tab 移除后，用户不再能
- * 主动"选择演示模式"，所以这里也不能把存下来的 'demo' 当成一次显式选择去尊重：
- * 只要有一个配置可用的模型服务商，就该走真实请求；一个都没有，才回落 demo。
- * 否则用户配好了 key 和模型，却因为历史上存过 provider='demo' 而始终收到预设回复。
- *
- * 优先级：服务器托管（显式保存过）> 有可用服务商则 custom > 兜底 demo。
+ * - 已登录自托管服务器账号时，默认走服务器托管模式（'backend'），免去"先选直连还是托管"的分支问题；
+ *   仅当该账号下显式保存过 'custom' 且已有可用直连配置时才保留 'custom' 兼容。
+ * - 未登录服务器（免登录体验 / 纯静态部署）：按 服务器托管（如已存） > 可用直连服务商 > 兜底 demo 解析。
  */
 export const resolveProviderName = () => {
   const stored = accountScopedStorage.get(KEYS.provider);
-  // 服务器托管仍是一次显式配置行为（配置存在服务端账号下），保持尊重
-  if (stored === 'backend') return 'backend';
-
-  // "可用"= 填了接口地址且勾选了至少一个启用模型，两者缺一都发不出请求
   const usable = getConfig().profiles.some(
     (p) => p.apiUrl?.trim() && (p.enabledModels?.length || p.model)
   );
+
+  if (isServerAccountSession()) {
+    if (stored === 'custom' && usable) return 'custom';
+    return 'backend';
+  }
+
+  // 服务器托管仍是一次显式配置行为（配置存在服务端账号下），保持尊重
+  if (stored === 'backend') return 'backend';
+
   if (usable) return 'custom';
 
   if (isDemoMode()) return 'demo';
-  // 没有可用服务商、也不在演示环境：交给部署方配置的默认值（如自建 Ollama）
+  // 没有可用服务商、也不在演示环境：交给部署方配置的默认值
   return DEFAULT_LLM_PROVIDER === 'custom' || DEFAULT_LLM_PROVIDER === 'demo'
     ? DEFAULT_LLM_PROVIDER
     : 'ollama';

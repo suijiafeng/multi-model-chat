@@ -77,6 +77,35 @@ describe('resolveProviderName：演示模式只是兜底，不是一种可选模
     expect(resolveProviderName()).toBe('backend');
   });
 
+  it('已登录自托管服务器账号时默认直接走 backend，不再要求先选直连或托管', async () => {
+    localStorage.setItem('auth_session', JSON.stringify({ id: 'srv-u1', email: 'u@host.local' }));
+    const { resolveProviderName } = await loadModule();
+    expect(resolveProviderName()).toBe('backend');
+  });
+
+  it('免登录体验模式下不默认走 backend：未配置服务商回落 demo，有直连配置走 custom', async () => {
+    localStorage.setItem('demo_mode', 'true');
+    const { resolveProviderName, reloadForCurrentUser } = await loadModule();
+    expect(resolveProviderName()).toBe('demo');
+
+    localStorage.setItem(
+      'llm_profiles:guest-user-fixed-id',
+      JSON.stringify([
+        {
+          id: 'openai-compatible',
+          name: 'OpenAI 兼容',
+          apiUrl: 'https://api.openai.com/v1',
+          apiKey: '',
+          models: ['gpt-5'],
+          enabledModels: ['gpt-5'],
+          model: 'gpt-5',
+        },
+      ])
+    );
+    reloadForCurrentUser();
+    expect(resolveProviderName()).toBe('custom');
+  });
+
   it('getConfig 为旧版存储密钥生成脱敏尾号且不泄露完整密钥', async () => {
     putProfiles([
       {
