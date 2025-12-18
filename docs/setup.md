@@ -1,10 +1,72 @@
-# 本地运行与部署
+# 部署与开发
 
-README 里的 `npm ci` 与 `npm run dev` 只起前端。这里是对接后端、环境变量和容器时用到的命令。样例值以仓库里的 `.env.example` 和 `server/.env.example` 为准。
+## Docker 部署
 
-## 前后端一起跑
+需要 Docker 和 Compose v2。首次启动时生成独立的会话签名密钥和 API Key 加密密钥：
 
-先用 `node -v` 确认当前终端使用 Node.js 22。服务端的 SQLite 依赖包含原生绑定。切换 Node 版本或在不同平台安装后，请在当前环境重新执行 `npm ci --prefix server`。如果安装日志提示下载不到预编译绑定，请安装 Python 3 和本机 C/C++ 编译工具后重新安装。macOS 可以通过 `xcode-select --install` 安装命令行工具。
+```bash
+bash scripts/init-docker-env.sh
+docker compose up -d --build --wait
+curl -fsS http://localhost:8080/api/v1/health
+```
+
+初始化不会覆盖已有 `.env`。如果手动从 [.env.docker.example](../.env.docker.example) 配置，请为两项密钥分别执行一次 `openssl rand -hex 32`。启动失败用 `docker compose ps` 和 `docker compose logs --tail=80 server web` 排查，不要把 `.env` 发给别人。
+
+默认浏览器地址是 <http://localhost:8080>，仅监听宿主机回环地址。升级已有部署时，如果旧实例直接暴露了 8080，新的默认会收紧为只监听本机。需要开放远程访问，建议在宿主机用 HTTPS 代理转发到 `127.0.0.1:8080`；不必再公开 Compose 端口。
+
+### 使用 HTTPS
+
+- 配好宿主机反向代理和证书，保留原始域名，关闭流式 API 的响应缓冲，并给长回复留足响应超时。
+- `.env` 设置 `PUBLIC_SCHEME=https`、`COOKIE_SECURE=true` 和 `CORS_ORIGIN=https://你的域名`，然后重新执行 `docker compose up -d --build --wait`。浏览器只从 HTTPS 入口访问。反向代理在别的机器或容器上时，需为它单独配置到应用的可信网络，不要把后端 `3000` 端口直接发布到公网。
+- 项目当前适合单实例、受信任的小团队，不建议直接开放公网注册。多加一层代理后，默认限流可能按代理 IP 共享；不要为了绕过共享限流而盲目增加信任代理层数。
+- 模型上游默认走公网 HTTPS。容器内的 `localhost` 是容器自己，不是宿主机。不要为了接本地模型就在多人实例关闭地址限制。
+
+## 数据、备份与升级
+
+| 场景 | 数据在哪 | 备份方式 |
+| --- | --- | --- |
+| 免登录访客 | 当前浏览器的 IndexedDB，按站点地址隔离 | 在原地址、原浏览器导出 JSON；Markdown 仅用于阅读归档 |
+| 自托管账号 | 服务端 SQLite，Docker 命名卷 `server-data` | JSON 可搬会话；完整实例备份请保存整个数据目录和配套的 `.env` |
+| 旧 GitHub Pages | 当时登录所用浏览器、原 Pages 地址 | 旧部署若只导出 Markdown，不能直接恢复为 Docker 会话；附件内容也不在该文件里 |
+
+会话 JSON 不代替整站备份：它不包含账号、登录会话或服务端模型密钥。新站无法读取旧站的 IndexedDB。确认可恢复前，不要下线旧地址或清除旧站浏览器数据；同一浏览器有多个旧账号时，不要把它们整批导入一个新账号。
+
+### 备份完整实例
+
+在仓库根目录执行。会短暂停机；不要仅从运行中的 WAL 数据库复制一个 `app.sqlite` 文件。
+
+```bash
+backup="./backups/$(date +%Y%m%d-%H%M%S)"
+(umask 077; mkdir -p "$backup/data")
+docker compose stop web server
+docker compose cp server:/app/data/. "$backup/data/"
+cp .env "$backup/.env"
+chmod 600 "$backup/.env"
+docker compose up -d --wait
+```
+
+确认备份目录包含 SQLite 文件后，将它存到限制访问的独立位置。SQLite 含聊天和账户数据；`.env` 里还包含能解密服务商密钥的密钥。如果复制失败，检查错误并用最后一条命令恢复服务，重新尝试备份。
+
+### 恢复演练
+
+优先恢复到**不同目录、不同 Compose 项目名、不同端口**的空实例，使用与备份匹配的代码版本。不要对生产项目运行以下恢复步骤。
+
+1. 将备份的 `.env` 复制到恢复目录的仓库根目录。保留原密钥，修改 `WEB_PORT`（如 8081）；只在本机 HTTP 演练时设置 `PUBLIC_SCHEME=http`、`COOKIE_SECURE=false`。
+2. 把 `backup` 设置为上一步备份目录的绝对路径，从恢复仓库根目录执行：
+
+```bash
+docker compose -p ai-chat-restore create --build server
+docker compose -p ai-chat-restore cp "$backup/data/." server:/app/data/
+docker compose -p ai-chat-restore up -d --build --wait
+```
+
+3. 登录确认账号与会话正常，打开带附件的历史消息。需要验证模型密钥时，可用自己的模型配置执行一次测试。不需要保留演练实例时，可用 `docker compose -p ai-chat-restore down` 停机。
+
+升级前先备份并记录代码版本；更新到指定提交后运行 `docker compose up -d --build --wait`。如果版本涉及数据库结构变化，回滚需要对应版本的代码和升级前备份。一律不要用 `down -v` 做常规停机。
+
+## 本地开发
+
+使用 Node.js 22；仓库提供 `.nvmrc`。安装 SQLite 绑定失败时，装 Python 3 与本机 C/C++ 编译工具后重跑依赖安装；切换 Node 版本或平台后也要重装服务端依赖。
 
 ```bash
 npm ci
@@ -13,59 +75,16 @@ cp .env.example .env.local
 cp server/.env.example server/.env
 ```
 
-`.env.local` 里改为：
-
-```bash
-VITE_USE_LOCAL_DATA=false
-VITE_WEBUI_BASE_URL=http://localhost:3000
-```
-
-`server/.env` 里换掉 `SESSION_SECRET` 和 `ENCRYPTION_KEY`（`openssl rand -hex 32`）。只有需要让服务端访问本机 Ollama 或兼容假上游时，才把 `ALLOW_LOCAL_UPSTREAM` 设成严格的 `true`。
+把 `server/.env` 的两项密钥改成各自独立的随机值。默认前端在 <http://localhost:5173>，后端在 <http://localhost:3000>。
 
 ```bash
 npm run dev:all
 ```
 
-前端 `http://localhost:5173`，后端 `http://localhost:3000`。健康检查是 `GET /api/v1/health`。注册账号后，在设置里选「服务器托管」。
+只调试免登录场景可以单独运行 `npm run dev`。
 
-## 校验
+## 当前边界
 
-与 `.github/workflows/ci.yml` 相同的顺序：
-
-```bash
-npm ci
-npm ci --prefix server
-npm run lint
-npm test
-npm run test:server
-npm run build
-```
-
-仓库没有单独的 typecheck 脚本。
-
-## 容器
-
-纯前端：
-
-```bash
-npm run build
-docker build -t react-chat-gpt .
-docker run -d -p 8080:80 react-chat-gpt
-```
-
-前后端：
-
-```bash
-cp .env.docker.example .env
-docker compose up -d --build
-```
-
-浏览器访问 `http://localhost:8080`。compose 里 `TRUST_PROXY` 默认是 `1`，`ALLOW_LOCAL_UPSTREAM` 默认是 `false`。
-
-## 当前限制
-
-这些都来自现有代码。
-
-- 聊天记录只在浏览器里。换浏览器或换机器登录同一个账号，看不到原来的会话。
-- 登录限流、对话限流在进程内存里。多实例不会共享计数。
-- 上游地址默认拒绝本机和内网。公网部署应保持 `ALLOW_LOCAL_UPSTREAM` 不是 `true`。
+- 这是单实例方案，登录和模型限流不在多实例之间共享。
+- JSON 导入一次请求最多 25 MB（包含附件）；大实例迁移优先恢复 SQLite 数据卷。Markdown 不可导回。
+- 访客的浏览器加密依赖安全上下文；其他设备使用非 localhost 的 HTTP 地址时并不等效于 localhost。

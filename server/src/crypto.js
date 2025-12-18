@@ -21,6 +21,11 @@ const getKey = () => {
   return Buffer.from(hex, 'hex');
 };
 
+// 生产启动时提前验证，避免健康检查通过后才在保存模型配置时失败。
+export const validateEncryptionKey = () => {
+  getKey();
+};
+
 /** 加密明文，返回 "iv:authTag:ciphertext"（均为 hex），空字符串直接返回空串 */
 export const encrypt = (plainText) => {
   if (!plainText) return '';

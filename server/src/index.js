@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import session from 'express-session';
 import { SqliteSessionStore } from './sessionStore.js';
+import { validateEncryptionKey } from './crypto.js';
 import authRoutes from './routes/auth.js';
 import llmRoutes from './routes/llm.js';
 import chatRoutes from './routes/chats.js';
@@ -21,12 +22,13 @@ if (process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true') {
 // 密钥伪造会话 cookie 冒充其它用户（且会话已持久化到 SQLite，伪造后重启依旧有效）。
 // 生产环境未配置直接启动失败；开发环境允许临时密钥但打印告警。
 const sessionSecret = process.env.SESSION_SECRET;
-if (!sessionSecret) {
-  if (isProduction) {
-    throw new Error(
-      'SESSION_SECRET 未配置：生产环境必须设置一个随机长字符串（如 `openssl rand -hex 32`），否则会话可被伪造'
-    );
+if (isProduction) {
+  if (!sessionSecret?.trim() || ['change-me-to-a-long-random-string', 'dev-only-insecure-secret'].includes(sessionSecret.trim())) {
+    throw new Error('生产环境必须配置随机的 SESSION_SECRET，不能使用公开示例值');
   }
+  validateEncryptionKey();
+}
+if (!sessionSecret) {
   console.warn('[warn] 未设置 SESSION_SECRET，使用临时开发密钥——仅限本地开发，切勿用于生产');
 }
 
