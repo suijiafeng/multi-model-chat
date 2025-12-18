@@ -1,0 +1,542 @@
+import { describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  normalizeCompat,
+  normalizeCustomHeaders,
+  isValidCustomHeaderName,
+  normalizeOpenAiUrls,
+  normalizeAnthropicUrls,
+  buildProviderHeaders,
+  resolveDialect,
+  buildOpenAiChatBody,
+  buildAnthropicMessagesBody,
+  buildProviderThinkParams,
+  buildSamplingParams,
+  buildProtocolProbeBody,
+  adaptRequestBodyOn400,
+  fetchJsonWithAdaptiveRetry,
+} from './protocol';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+describe('protocol parity between frontend and server', () => {
+  it('keeps src/apis/providers/protocol.js and server/src/llmProtocol.js byte-identical', () => {
+    const frontendPath = path.resolve(__dirname, 'protocol.js');
+    const backendPath = path.resolve(__dirname, '../../../server/src/llmProtocol.js');
+    expect(fs.readFileSync(frontendPath, 'utf8')).toBe(fs.readFileSync(backendPath, 'utf8'));
+  });
+});
+
+describe('compat normalization & declarative dialect resolution', () => {
+  it('strips auto/invalid compat entries', () => {
+    expect(
+      normalizeCompat({
+        thinkingFormat: 'auto',
+        tokenLimitParam: 'bogus',
+        streamUsage: true,
+        extra: 123,
+      })
+    ).toEqual({ streamUsage: true });
+    expect(normalizeCompat(null)).toEqual({});
+  });
+
+  it('lets explicit compat override soft defaults for custom gateways', () => {
+    const gateway = 'https://gateway.internal.example/v1';
+    expect(resolveDialect({ apiUrl: gateway, model: 'custom-model' })).toMatchObject({
+      id: 'generic-openai',
+      protocol: 'openai',
+      thinkingFormat: 'none',
+      tokenLimitParam: 'max_tokens',
+      streamUsage: false,
+    });
+
+    const overridden = resolveDialect({
+      apiUrl: gateway,
+      model: 'custom-model',
+      compat: {
+        thinkingFormat: 'enable_thinking',
+        tokenLimitParam: 'max_completion_tokens',
+        streamUsage: true,
+      },
+    });
+    expect(overridden).toMatchObject({
+      thinkingFormat: 'enable_thinking',
+      tokenLimitParam: 'max_completion_tokens',
+      streamUsage: true,
+    });
+
+    expect(
+      buildOpenAiChatBody({
+        apiUrl: gateway,
+        model: 'custom-model',
+        messages: [{ role: 'user', content: 'hi' }],
+        think: true,
+        options: { maxTokens: 512, temperature: 0.4 },
+        compat: {
+          thinkingFormat: 'enable_thinking',
+          tokenLimitParam: 'max_completion_tokens',
+          streamUsage: true,
+        },
+      })
+    ).toEqual({
+      model: 'custom-model',
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+      stream_options: { include_usage: true },
+      temperature: 0.4,
+      max_completion_tokens: 512,
+      enable_thinking: true,
+    });
+  });
+
+  it('handles thinking_toggle and reasoning_effort overrides', () => {
+    expect(
+      buildProviderThinkParams('https://relay.example/v1', false, 'high', 'm', {
+        thinkingFormat: 'thinking_toggle',
+      })
+    ).toEqual({ thinking: { type: 'disabled' } });
+
+    expect(
+      buildProviderThinkParams('https://relay.example/v1', false, 'high', 'm', {
+        thinkingFormat: 'reasoning_effort_with_none',
+      })
+    ).toEqual({ reasoning_effort: 'none' });
+  });
+});
+
+describe('vendor sampling guards', () => {
+  it('omits both temperature and top_p for OpenAI o1/o3/o4 models', () => {
+    expect(
+      buildSamplingParams({ model: 'o3-mini', temperature: 0.7, topP: 0.9, maxTokens: 1024 })
+    ).toEqual({ max_completion_tokens: 1024 });
+    expect(
+      buildSamplingParams({ model: 'openai/o4-mini', temperature: 0.2, topP: 0.8, maxTokens: 256 })
+    ).toEqual({ max_completion_tokens: 256 });
+  });
+
+  it('prevents Anthropic temperature + top_p conflict when thinking is disabled', () => {
+    const both = buildAnthropicMessagesBody({
+      model: 'claude-sonnet-4-5',
+      messages: [{ role: 'user', content: 'hi' }],
+      think: false,
+      options: { temperature: 0.5, topP: 0.9, maxTokens: 1024 },
+    });
+    expect(both.temperature).toBe(0.5);
+    expect(both.top_p).toBeUndefined();
+
+    const topPOnly = buildAnthropicMessagesBody({
+      model: 'claude-sonnet-4-5',
+      messages: [{ role: 'user', content: 'hi' }],
+      think: false,
+      options: { topP: 0.85, maxTokens: 1024 },
+    });
+    expect(topPOnly.temperature).toBeUndefined();
+    expect(topPOnly.top_p).toBe(0.85);
+
+    const thinkingOn = buildAnthropicMessagesBody({
+      model: 'claude-sonnet-4-5',
+      messages: [{ role: 'user', content: 'hi' }],
+      think: true,
+      options: { temperature: 0.5, topP: 0.9, reasoningEffort: 'low', maxTokens: 500 },
+    });
+    expect(thinkingOn.temperature).toBeUndefined();
+    expect(thinkingOn.top_p).toBeUndefined();
+    expect(thinkingOn.thinking).toEqual({ type: 'enabled', budget_tokens: 2048 });
+    expect(thinkingOn.max_tokens).toBe(3072);
+  });
+
+  it('honors compat tokenLimitParam when building probe body', () => {
+    expect(
+      buildProtocolProbeBody({
+        protocol: 'openai',
+        model: 'future-reasoning-x',
+        compat: { tokenLimitParam: 'max_completion_tokens' },
+      })
+    ).toEqual({
+      model: 'future-reasoning-x',
+      messages: [{ role: 'user', content: 'Hi' }],
+      stream: false,
+      max_completion_tokens: 32,
+    });
+  });
+});
+
+describe('adaptRequestBodyOn400', () => {
+  it('swaps max_tokens and max_completion_tokens only for non-Anthropic protocols', () => {
+    const res1 = adaptRequestBodyOn400(
+      { model: 'm', messages: [], stream: true, max_tokens: 100 },
+      400,
+      "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead."
+    );
+    expect(res1).toEqual({
+      body: { model: 'm', messages: [], stream: true, max_completion_tokens: 100 },
+      changed: true,
+      action: 'swap:max_tokens->max_completion_tokens',
+    });
+
+    const res2 = adaptRequestBodyOn400(
+      { model: 'm', messages: [], stream: false, max_completion_tokens: 32 },
+      400,
+      "Unknown parameter: 'max_completion_tokens'"
+    );
+    expect(res2?.body).toEqual({ model: 'm', messages: [], stream: false, max_tokens: 32 });
+
+    expect(
+      adaptRequestBodyOn400(
+        { model: 'claude', messages: [], stream: true, max_tokens: 100 },
+        400,
+        "Unsupported parameter: 'max_tokens'",
+        { protocol: 'anthropic' }
+      )
+    ).toBeNull();
+  });
+
+  it('drops stream_options, resolves temp/top_p conflict, and drops unsupported thinking/sampling', () => {
+    expect(
+      adaptRequestBodyOn400(
+        { model: 'm', messages: [], stream_options: { include_usage: true } },
+        400,
+        'Unknown name "stream_options": Cannot find field.'
+      )?.body
+    ).toEqual({ model: 'm', messages: [] });
+
+    expect(
+      adaptRequestBodyOn400(
+        { model: 'm', messages: [], temperature: 0.7, top_p: 0.9 },
+        400,
+        'temperature and top_p cannot both be specified'
+      )?.body
+    ).toEqual({ model: 'm', messages: [], temperature: 0.7 });
+
+    expect(
+      adaptRequestBodyOn400(
+        { model: 'm', messages: [], temperature: 0.3 },
+        400,
+        "Unsupported value: 'temperature' does not support 0.3 with this model. Only the default (1) value is supported."
+      )?.body
+    ).toEqual({ model: 'm', messages: [] });
+
+    expect(
+      adaptRequestBodyOn400(
+        { model: 'm', messages: [], reasoning_effort: 'high' },
+        400,
+        "Unrecognized parameter: 'reasoning_effort'"
+      )?.body
+    ).toEqual({ model: 'm', messages: [] });
+
+    // Range validation error must NOT silently strip user temperature
+    expect(
+      adaptRequestBodyOn400(
+        { model: 'm', messages: [], temperature: 5 },
+        400,
+        'temperature must be between 0 and 2'
+      )
+    ).toBeNull();
+  });
+});
+
+describe('fetchJsonWithAdaptiveRetry', () => {
+  it('converges across sequential 400 parameter rejections', async () => {
+    const seenBodies = [];
+    const fetchImpl = vi.fn(async (_url, init) => {
+      const parsed = JSON.parse(init.body);
+      seenBodies.push(parsed);
+      if (parsed.stream_options) {
+        return new Response(JSON.stringify({ error: { message: 'Unknown parameter: stream_options' } }), {
+          status: 400,
+        });
+      }
+      if (parsed.max_tokens !== undefined) {
+        return new Response(
+          JSON.stringify({ error: { message: "Use 'max_completion_tokens' instead of 'max_tokens'" } }),
+          { status: 400 }
+        );
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    const { response, errorDetail } = await fetchJsonWithAdaptiveRetry({
+      fetchImpl,
+      url: 'https://gateway.example/v1/chat/completions',
+      headers: { 'Content-Type': 'application/json' },
+      body: {
+        model: 'next-gen-model',
+        messages: [{ role: 'user', content: 'hi' }],
+        stream: true,
+        stream_options: { include_usage: true },
+        max_tokens: 256,
+      },
+      protocol: 'openai',
+      readError: async (res) => (await res.json()).error.message,
+    });
+
+    expect(response.ok).toBe(true);
+    expect(errorDetail).toBe('');
+    expect(seenBodies).toHaveLength(3);
+    expect(seenBodies[2]).toEqual({
+      model: 'next-gen-model',
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+      max_completion_tokens: 256,
+    });
+  });
+
+  it('returns errorDetail without looping on unrecoverable 400 errors', async () => {
+    const fetchImpl = vi.fn(async () => new Response('invalid model name', { status: 400 }));
+    const { response, errorDetail } = await fetchJsonWithAdaptiveRetry({
+      fetchImpl,
+      url: 'https://gateway.example/v1/chat/completions',
+      headers: {},
+      body: { model: 'bad', messages: [] },
+      protocol: 'openai',
+      readError: (res) => res.text(),
+    });
+    expect(response.status).toBe(400);
+    expect(errorDetail).toBe('invalid model name');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('custom auth headers, extra headers, and URL query preservation', () => {
+  it('validates custom header names and rejects forbidden headers and CRLF values', () => {
+    expect(isValidCustomHeaderName('HTTP-Referer')).toBe(true);
+    expect(isValidCustomHeaderName('OpenAI-Organization')).toBe(true);
+    expect(isValidCustomHeaderName('X-Custom-Token')).toBe(true);
+    expect(isValidCustomHeaderName('Host')).toBe(false);
+    expect(isValidCustomHeaderName('cookie')).toBe(false);
+    expect(isValidCustomHeaderName('Content-Type')).toBe(false);
+    expect(isValidCustomHeaderName('Referer')).toBe(false);
+    expect(isValidCustomHeaderName('X-Forwarded-For')).toBe(false);
+    expect(isValidCustomHeaderName('Bad Header')).toBe(false);
+
+    expect(
+      normalizeCustomHeaders({
+        'HTTP-Referer': 'https://chat.example',
+        'X-Title': 'My App',
+        Host: 'evil.example',
+        'X-Inject': 'ok\r\nEvil: true',
+        'X-Empty': '   ',
+        'X-TooLong': 'a'.repeat(600),
+      })
+    ).toEqual({
+      'HTTP-Referer': 'https://chat.example',
+      'X-Title': 'My App',
+    });
+
+    const twelve = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`X-H-${i}`, String(i)]));
+    expect(Object.keys(normalizeCustomHeaders(twelve))).toHaveLength(10);
+  });
+
+  it('normalizes authType, authHeader, and extraHeaders in compat', () => {
+    expect(
+      normalizeCompat({
+        authType: 'custom',
+        authHeader: 'X-Gateway-Token',
+        extraHeaders: { 'X-Tenant': 't1', Cookie: 'a=b' },
+      })
+    ).toEqual({
+      authType: 'custom',
+      authHeader: 'X-Gateway-Token',
+      extraHeaders: { 'X-Tenant': 't1' },
+    });
+
+    expect(
+      normalizeCompat({
+        authType: 'bearer',
+        authHeader: 'X-Ignored',
+      })
+    ).toEqual({ authType: 'bearer' });
+
+    expect(
+      normalizeCompat({
+        authType: 'custom',
+        authHeader: 'Host',
+      })
+    ).toEqual({ authType: 'custom' });
+  });
+
+  it('builds protocol-appropriate auth headers including Azure, Gemini, custom, and none', () => {
+    expect(buildProviderHeaders({ protocol: 'openai', apiKey: 'sk-1' })).toEqual({
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer sk-1',
+    });
+
+    expect(
+      buildProviderHeaders({ protocol: 'anthropic', apiKey: 'ak-1', directBrowser: true })
+    ).toEqual({
+      'Content-Type': 'application/json',
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+      'x-api-key': 'ak-1',
+    });
+
+    expect(
+      buildProviderHeaders({
+        protocol: 'openai',
+        apiKey: 'az-key',
+        compat: { authType: 'api-key', extraHeaders: { 'api-key': 'stale', 'X-Org': 'o1' } },
+      })
+    ).toEqual({
+      'Content-Type': 'application/json',
+      'X-Org': 'o1',
+      'api-key': 'az-key',
+    });
+
+    expect(
+      buildProviderHeaders({
+        protocol: 'openai',
+        apiKey: 'gm-key',
+        compat: { authType: 'x-goog-api-key' },
+      })
+    ).toEqual({
+      'Content-Type': 'application/json',
+      'x-goog-api-key': 'gm-key',
+    });
+
+    expect(
+      buildProviderHeaders({
+        protocol: 'openai',
+        apiKey: 'gw-secret',
+        compat: { authType: 'custom', authHeader: 'X-Gateway-Token' },
+      })
+    ).toEqual({
+      'Content-Type': 'application/json',
+      'X-Gateway-Token': 'gw-secret',
+    });
+
+    expect(
+      buildProviderHeaders({
+        protocol: 'openai',
+        apiKey: 'ignored',
+        compat: { authType: 'none', extraHeaders: { 'X-Title': 'Demo' } },
+      })
+    ).toEqual({
+      'Content-Type': 'application/json',
+      'X-Title': 'Demo',
+    });
+  });
+
+  it('preserves query parameters like Azure api-version during URL normalization', () => {
+    expect(
+      normalizeOpenAiUrls(
+        'https://res.openai.azure.com/openai/deployments/gpt-4o?api-version=2024-10-21'
+      )
+    ).toEqual({
+      base: 'https://res.openai.azure.com/openai/deployments/gpt-4o?api-version=2024-10-21',
+      modelsUrl: 'https://res.openai.azure.com/openai/deployments/gpt-4o/models?api-version=2024-10-21',
+      chatUrl:
+        'https://res.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21',
+    });
+
+    expect(
+      normalizeOpenAiUrls(
+        'https://res.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21'
+      ).chatUrl
+    ).toBe(
+      'https://res.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21'
+    );
+
+    expect(normalizeAnthropicUrls('https://proxy.example/v1/messages?v=2')).toEqual({
+      base: 'https://proxy.example/v1?v=2',
+      modelsUrl: 'https://proxy.example/v1/models?v=2',
+      messagesUrl: 'https://proxy.example/v1/messages?v=2',
+    });
+  });
+});
+
+describe('official vendor dialect fixes & max_tokens clamping', () => {
+  it('omits invalid reasoning_effort=none on Gemini 2.5 Pro / 3 while keeping it on Gemini 2.5 Flash', () => {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/openai';
+    expect(buildProviderThinkParams(url, false, 'medium', 'gemini-2.5-pro')).toEqual({});
+    expect(buildProviderThinkParams(url, false, 'medium', 'gemini-3-flash')).toEqual({});
+    expect(buildProviderThinkParams(url, false, 'medium', 'gemini-3-pro')).toEqual({});
+    expect(buildProviderThinkParams(url, true, 'high', 'gemini-3-pro')).toEqual({
+      reasoning_effort: 'high',
+    });
+    expect(buildProviderThinkParams(url, false, 'medium', 'gemini-2.5-flash')).toEqual({
+      reasoning_effort: 'none',
+    });
+  });
+
+  it('sends thinking toggle for DeepSeek and scopes DashScope enable_thinking to Qwen3/QwQ models', () => {
+    expect(buildProviderThinkParams('https://api.deepseek.com/v1', false, 'medium', 'deepseek-reasoner')).toEqual({
+      thinking: { type: 'disabled' },
+    });
+    expect(buildProviderThinkParams('https://api.deepseek.com/v1', true, 'medium', 'deepseek-reasoner')).toEqual({
+      thinking: { type: 'enabled' },
+    });
+    expect(
+      buildProviderThinkParams('https://dashscope.aliyuncs.com/compatible-mode/v1', true, 'medium', 'qwen3-235b')
+    ).toEqual({ enable_thinking: true });
+    expect(
+      buildProviderThinkParams('https://dashscope.aliyuncs.com/compatible-mode/v1', true, 'medium', 'qwen-vl-max')
+    ).toEqual({});
+  });
+
+  it('clamps oversized max_tokens/max_completion_tokens on HTTP 400 without mis-swapping field names', () => {
+    const clampedOpenAi = adaptRequestBodyOn400(
+      { model: 'm', messages: [], stream: true, max_tokens: 32768 },
+      400,
+      'max_tokens exceeds the maximum allowed value of 8192'
+    );
+    expect(clampedOpenAi).toEqual({
+      body: { model: 'm', messages: [], stream: true, max_tokens: 8192 },
+      changed: true,
+      action: 'clamp:max_tokens->8192',
+    });
+
+    const clampedRange = adaptRequestBodyOn400(
+      { model: 'gpt-5', messages: [], stream: true, max_completion_tokens: 65536 },
+      400,
+      'max_completion_tokens must be in range [1, 16384]'
+    );
+    expect(clampedRange?.body).toEqual({
+      model: 'gpt-5',
+      messages: [],
+      stream: true,
+      max_completion_tokens: 16384,
+    });
+
+    // Anthropic thinking budget stays strictly below clamped max_tokens
+    const clampedAnthropic = adaptRequestBodyOn400(
+      {
+        model: 'claude',
+        messages: [],
+        stream: true,
+        max_tokens: 16000,
+        thinking: { type: 'enabled', budget_tokens: 8192 },
+      },
+      400,
+      'max_tokens must be <= 4096',
+      { protocol: 'anthropic' }
+    );
+    expect(clampedAnthropic?.body).toEqual({
+      model: 'claude',
+      messages: [],
+      stream: true,
+      max_tokens: 4096,
+      thinking: { type: 'enabled', budget_tokens: 3072 },
+    });
+
+    const droppedTinyThinking = adaptRequestBodyOn400(
+      {
+        model: 'claude',
+        messages: [],
+        stream: true,
+        max_tokens: 8192,
+        thinking: { type: 'enabled', budget_tokens: 4096 },
+      },
+      400,
+      'max_tokens must be at most 1024',
+      { protocol: 'anthropic' }
+    );
+    expect(droppedTinyThinking?.body).toEqual({
+      model: 'claude',
+      messages: [],
+      stream: true,
+      max_tokens: 1024,
+    });
+  });
+});
