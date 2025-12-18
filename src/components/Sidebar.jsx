@@ -201,17 +201,14 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
 
   const handleSignOut = useCallback(() => {
     setIsUserMenuOpen(false);
-    // 免登录体验退出会销毁全部体验数据，确认文案必须把后果说清楚；
-    // 正常账号退出也需确认，防止误触（菜单项紧挨着其他入口）
+    // 免登录体验退出仅回到入口页（保留本机聊天记录与配置），服务器账号退出会销毁服务端会话
     const isGuestSession = localStorage.getItem('demo_mode') === 'true';
     Modal.confirm({
       title: t('signOutConfirmTitle'),
       content: isGuestSession ? t('signOutConfirmDemoHint') : undefined,
       okText: t('signOut'),
       cancelText: t('cancel'),
-      okButtonProps: isGuestSession ? { danger: true } : undefined,
       onOk: async () => {
-        // 内部会清理 demo_mode 标记；免登录体验退出时还会销毁该体验身份的全部数据
         await userSignOut();
         userStore.clearUser();
         reloadForCurrentUser(); // 清掉该账号的配置内存缓存（明文 key 不留在内存里）

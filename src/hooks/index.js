@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getSession } from '../apis/auths';
-import { seedDemoUser } from '../store/db';
 import { userStore } from '../store';
 import { isDemoMode } from '../store/llmConfig';
 import { handleSessionExpired } from '../utils/session';
@@ -45,6 +44,11 @@ const resolveAuthState = () => {
   }
   // 本地 session 校验
   const session = getSession();
+  // 已废弃的旧版内置本地演示账号：退出登录态回到入口页，IndexedDB 存量会话保留供导出/迁移
+  if (session?.id === 'demo-user-fixed-id') {
+    localStorage.removeItem('auth_session');
+    return false;
+  }
   if (session?.id) {
     userStore.setUser(session);
     return true;
@@ -56,14 +60,10 @@ export const useAuth = () => {
   const [isLoggedIn] = useState(resolveAuthState);
 
   useEffect(() => {
-    // 预置演示账号（首次启动时异步写入，不阻塞登录检测）
-    seedDemoUser().catch(() => {});
-
     // 主动校验后端会话是否仍有效，纠正"localStorage 还在、cookie 已失效"的假登录。
     // 三重守卫缺一不可：
-    //  - !isDemoMode()：演示构建(USE_LOCAL_DATA)没有后端；快捷演示登录(demo_mode)没有
-    //    后端会话，探测必 401 会把演示用户误踢下线——这两种情况都不发请求，演示模式零影响
-    //  - getSession()?.id：本地本来就没登录态时无需校验（未登录本就会被路由挡去登录页）
+    //  - !isDemoMode()：静态构建(USE_LOCAL_DATA)或免登录体验(demo_mode)没有后端会话，不探测
+    //  - getSession()?.id：本地本来就没登录态时无需校验（未登录本就会被路由挡去入口页）
     // 401 之外的错误（网络抖动、服务暂不可用）不动登录态，避免误伤。
     if (!isDemoMode() && getSession()?.id) {
       request.get(`${WEBUI_API_BASE_URL}/auths/me`).catch((error) => {

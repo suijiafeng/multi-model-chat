@@ -1,8 +1,7 @@
 import { openDB } from 'idb';
 import { v4 as uuidv4 } from 'uuid';
-import { generateSalt, hashPassword } from '../utils/crypto';
 import { encryptString, decryptString, encryptJson, decryptJson } from '../utils/keyVault';
-import { DEMO_ACCOUNT, USE_LOCAL_DATA } from '../constants';
+import { USE_LOCAL_DATA } from '../constants';
 import {
   remoteListSessions,
   remoteSearchSessions,
@@ -31,10 +30,8 @@ const shouldUseRemoteChats = () => {
   }
 };
 
-const DEMO_USER_ID = 'demo-user-fixed-id';
-// 免登录体验（demo_mode）的固定身份——与 DEMO_USER_ID（demo@aichat.local 那个需要登录的
-// 演示账号）刻意分开：随手点"免登录体验"和真正登录默认演示账号，数据不该互通。
-const GUEST_USER_ID = 'guest-user-fixed-id';
+// 免登录体验（demo_mode）的固定身份，所有本机会话持久保存在该身份下
+export const GUEST_USER_ID = 'guest-user-fixed-id';
 
 const DB_NAME = 'chatDB';
 const DB_VERSION = 4;
@@ -86,53 +83,6 @@ export const initDB = async () => {
       }
     },
   });
-};
-
-// 预置演示账号（首次启动时写入）。
-// 账号固定 id，改邮箱/密码时按 id 覆盖写入即可完成升级——老用户库里那条
-// demo@example.com 记录会被同一条 id 直接替换，不会残留一个还能用的弱口令账号。
-// force：无视"邮箱已是最新"的跳过逻辑强制覆盖——用于登录自愈场景
-// （库里躺着同邮箱但旧密码的种子时，必须重写才能让公示的演示密码生效）
-export const seedDemoUser = async ({ force = false } = {}) => {
-  const db = await initDB();
-  const existing = await db.get(USERS_STORE, DEMO_USER_ID);
-  if (!force && existing?.email === DEMO_ACCOUNT.email) return; // 已是最新的演示账号，跳过
-
-  const salt = generateSalt();
-  const passwordHash = await hashPassword(DEMO_ACCOUNT.password, salt);
-  await db.put(USERS_STORE, {
-    id: DEMO_USER_ID,
-    name: DEMO_ACCOUNT.name,
-    email: DEMO_ACCOUNT.email,
-    passwordHash,
-    salt,
-    profile_image_url: '',
-    createdAt: new Date().toISOString(),
-  });
-};
-
-// ──────────────────────────────────────────────
-// 用户（User）操作
-// ──────────────────────────────────────────────
-
-export const getUserByEmail = async (email) => {
-  const db = await initDB();
-  return db.getFromIndex(USERS_STORE, 'email', email.toLowerCase().trim());
-};
-
-export const createUser = async ({ name, email, passwordHash, salt, profile_image_url = '' }) => {
-  const db = await initDB();
-  const user = {
-    id: uuidv4(),
-    name,
-    email: email.toLowerCase().trim(),
-    passwordHash,
-    salt,
-    profile_image_url,
-    createdAt: new Date().toISOString(),
-  };
-  await db.put(USERS_STORE, user);
-  return user;
 };
 
 // ──────────────────────────────────────────────
@@ -265,6 +215,88 @@ export const sortSessions = (sessions) =>
 export const filterSessionsByUser = (sessions, userId) =>
   sessions.filter((s) => !s.userId || s.userId === userId);
 
+// 筛选出旧浏览器本地账号（非免登录游客且尚未迁移）的存量会话，供导出与一键迁移使用。
+export const filterLegacyLocalSessions = (sessions, guestUserId = GUEST_USER_ID) =>
+  sessions.filter((s) => Boolean(s?.userId) && s.userId !== guestUserId && !s.migratedAt);
+
+const loadMessagesDirectFromDB = async (db, sessionId) => {
+  const tx = db.transaction(MESSAGES_STORE, 'readonly');
+  const index = tx.store.index('sessionId_timestamp');
+  const range = IDBKeyRange.bound([sessionId, ''], [sessionId, '\uffff']);
+  const records = await index.getAll(range);
+  return Promise.all(records.map(decryptMessageRecord));
+};
+
+/** 检查本机 IndexedDB 中是否留有旧本地账号的未迁移会话 */
+export const getLegacyLocalSessions = async () => {
+  const db = await initDB();
+  const all = await db.getAllFromIndex(SESSIONS_STORE, 'updatedAt');
+  const legacy = filterLegacyLocalSessions(all.reverse());
+  const decrypted = await Promise.all(legacy.map(decryptSession));
+  return { count: legacy.length, sessions: decrypted };
+};
+
+/** 读取旧本地账号的全部未迁移会话与消息（导出标准备份 JSON 形状，绕过当前账号归属限制） */
+export const loadLegacyLocalSessionsForExport = async () => {
+  const db = await initDB();
+  const all = await db.getAllFromIndex(SESSIONS_STORE, 'updatedAt');
+  const legacy = filterLegacyLocalSessions(all.reverse());
+  if (!legacy.length) return [];
+
+  return Promise.all(
+    legacy.map(async (rawSession) => {
+      const session = await decryptSession(rawSession);
+      const messages = await loadMessagesDirectFromDB(db, session.id);
+      return {
+        id: session.id,
+        title: session.title || '新对话',
+        model: session.model || '',
+        pinned: Boolean(session.pinned),
+        systemPrompt: session.systemPrompt || '',
+        createdAt: session.createdAt || '',
+        updatedAt: session.updatedAt || '',
+        messages,
+      };
+    })
+  );
+};
+
+/**
+ * 将旧本地账号留下的会话迁移到当前身份（非破坏性）：
+ * - 已登录自托管服务器：先打包导入云端，成功后再在本地标记 migratedAt；
+ * - 免登录游客模式：直接将本地会话归属划入 GUEST_USER_ID。
+ */
+export const migrateLegacyLocalSessionsToCurrent = async () => {
+  const db = await initDB();
+  const all = await db.getAll(SESSIONS_STORE);
+  const legacy = filterLegacyLocalSessions(all);
+  if (!legacy.length) return { migratedSessions: 0, migratedMessages: 0 };
+
+  if (shouldUseRemoteChats()) {
+    const payload = await loadLegacyLocalSessionsForExport();
+    const result = await remoteImportSessions(payload);
+    const now = new Date().toISOString();
+    const tx = db.transaction(SESSIONS_STORE, 'readwrite');
+    await Promise.all(legacy.map((s) => tx.store.put({ ...s, migratedAt: now })));
+    await tx.done;
+    const totalMessages = payload.reduce((sum, s) => sum + (s.messages?.length || 0), 0);
+    return {
+      migratedSessions: result?.importedSessions ?? payload.length,
+      migratedMessages: result?.importedMessages ?? totalMessages,
+    };
+  }
+
+  let migratedMessages = 0;
+  for (const s of legacy) {
+    const msgs = await db.getAllFromIndex(MESSAGES_STORE, 'sessionId', s.id);
+    migratedMessages += msgs.length;
+  }
+  const tx = db.transaction(SESSIONS_STORE, 'readwrite');
+  await Promise.all(legacy.map((s) => tx.store.put({ ...s, userId: GUEST_USER_ID })));
+  await tx.done;
+  return { migratedSessions: legacy.length, migratedMessages };
+};
+
 export const setSessionPinned = async (sessionId, pinned) => {
   if (shouldUseRemoteChats()) {
     await remoteUpdateSession(sessionId, { pinned: Boolean(pinned) });
@@ -379,14 +411,6 @@ export const clearAllSessions = async () => {
   for (const session of ownSessions) {
     await deleteSession(session.id);
   }
-};
-
-// 更新用户昵称（本地账号模式：IndexedDB users 表按 id 覆盖）
-export const updateUserName = async (userId, name) => {
-  const db = await initDB();
-  const user = await db.get(USERS_STORE, userId);
-  if (!user) return;
-  await db.put(USERS_STORE, { ...user, name });
 };
 
 export const deleteSession = async (sessionId) => {

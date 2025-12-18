@@ -1,6 +1,11 @@
 // 聊天记录完整 JSON 备份导出与导入恢复。
 
-import { getAllSessions, loadAllMessagesForSession, importBackupSessions } from '../store/db';
+import {
+  getAllSessions,
+  loadAllMessagesForSession,
+  importBackupSessions,
+  loadLegacyLocalSessionsForExport,
+} from '../store/db';
 
 export const BACKUP_VERSION = 1;
 
@@ -45,6 +50,21 @@ export const validateBackupPayload = (raw) => {
     });
 };
 
+const triggerJsonDownload = (payload, filenamePrefix) => {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dateTag = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `${filenamePrefix}-${dateTag}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+};
+
 /** 导出当前账号全部会话为 JSON 备份文件，返回导出的会话数 */
 export const exportAllSessionsAsJson = async () => {
   const sessions = await getAllSessions();
@@ -66,24 +86,14 @@ export const exportAllSessionsAsJson = async () => {
     })
   );
 
-  const payload = {
-    version: BACKUP_VERSION,
-    exportedAt: new Date().toISOString(),
-    sessions: exported,
-  };
-
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: 'application/json;charset=utf-8',
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const dateTag = new Date().toISOString().slice(0, 10);
-  a.href = url;
-  a.download = `ai-chat-backup-${dateTag}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  triggerJsonDownload(
+    {
+      version: BACKUP_VERSION,
+      exportedAt: new Date().toISOString(),
+      sessions: exported,
+    },
+    'ai-chat-backup'
+  );
   return exported.length;
 };
 
@@ -101,4 +111,21 @@ export const importSessionsFromJson = async (file) => {
     throw new Error('备份文件中没有可导入的会话');
   }
   return importBackupSessions(sessions);
+};
+
+/** 导出本机旧本地账号保留的全部会话为 JSON 备份文件，返回导出的会话数 */
+export const exportLegacyLocalSessionsAsJson = async () => {
+  const exported = await loadLegacyLocalSessionsForExport();
+  if (!exported.length) return 0;
+
+  triggerJsonDownload(
+    {
+      version: BACKUP_VERSION,
+      exportedAt: new Date().toISOString(),
+      source: 'legacy-local-accounts',
+      sessions: exported,
+    },
+    'ai-chat-legacy-backup'
+  );
+  return exported.length;
 };

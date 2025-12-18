@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { message, Spin } from 'antd';
-import { Eye, EyeOff, Info } from 'lucide-react';
+import { ArrowLeft, Download, Eye, EyeOff, Info, Server, Sparkles } from 'lucide-react';
 import NavHeader from '../components/NavHeader';
 import AppLogo from '../components/AppLogo';
 import { useLanguage, useAuth } from '../hooks';
@@ -10,7 +10,9 @@ import { userSignIn, userSignUp } from '../apis/auths';
 import { userStore } from '../store';
 import { consumeExpiredFlag } from '../utils/session';
 import { reloadForCurrentUser } from '../store/llmConfig';
-import { USE_LOCAL_DATA, DEMO_ACCOUNT, GUEST_ACCOUNT } from '../constants';
+import { getLegacyLocalSessions } from '../store/db';
+import { exportLegacyLocalSessionsAsJson } from '../utils/backup';
+import { USE_LOCAL_DATA, GUEST_ACCOUNT } from '../constants';
 
 const MIN_PASSWORD_LENGTH = 6;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -58,6 +60,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
   const location = useLocation();
   const { classes } = useTheme();
   const { t } = useLanguage();
+  const [view, setView] = useState('landing'); // 'landing' | 'server'
   const [mode, setMode] = useState('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -65,6 +68,8 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const [legacyCount, setLegacyCount] = useState(0);
+  const [exportingLegacy, setExportingLegacy] = useState(false);
   const { isLoggedIn } = useAuth();
 
   const redirectTo = location.state?.from?.pathname || '/';
@@ -98,15 +103,28 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
     return next;
   };
 
-  const handleDemoLogin = () => {
+  const handleGuestEnter = () => {
     localStorage.setItem('demo_mode', 'true');
     userStore.setUser({
       email: GUEST_ACCOUNT.email,
-      name: GUEST_ACCOUNT.name,
+      name: localStorage.getItem('demo_name') || GUEST_ACCOUNT.name,
       profile_image_url: '',
     });
     reloadForCurrentUser();
     navigate('/new', { replace: true });
+  };
+
+  const handleExportLegacy = async () => {
+    if (exportingLegacy) return;
+    setExportingLegacy(true);
+    try {
+      const count = await exportLegacyLocalSessionsAsJson();
+      if (!count) message.info(t('legacyExportEmpty'));
+    } catch (err) {
+      message.error(t('exportFailed', { msg: err.message }));
+    } finally {
+      setExportingLegacy(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -127,7 +145,12 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
         session = await userSignIn({ email: email.trim(), password });
         message.success(t('signInSuccess'));
       } else {
-        session = await userSignUp({ name: name.trim(), email: email.trim(), password, profile_image_url: '' });
+        session = await userSignUp({
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          profile_image_url: '',
+        });
         message.success(t('signUpSuccess'));
       }
       userStore.setUser(session);
@@ -150,8 +173,15 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
   useEffect(() => {
     if (consumeExpiredFlag()) {
       message.warning(t('sessionExpired'));
+      setView('server');
     }
   }, [t]);
+
+  useEffect(() => {
+    getLegacyLocalSessions()
+      .then(({ count }) => setLegacyCount(count))
+      .catch(() => {});
+  }, []);
 
   return (
     <div className={`${classes.bg} ${classes.text} ${classes.themeTransition} min-h-screen w-full flex flex-col`}>
@@ -161,138 +191,182 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
         <NavHeader />
       </div>
 
-      {/* 无外框居中表单 */}
+      {/* 无外框居中区域 */}
       <div className="flex-1 flex items-start justify-center px-5 pt-12 sm:pt-16 pb-10">
         <div className="w-full max-w-[380px]">
-          <Spin spinning={loading} delay={300}>
-            <form className="flex flex-col" onSubmit={handleSubmit} noValidate>
+          {view === 'landing' ? (
+            <div className="space-y-7">
               <div className="space-y-2">
-                <h1 className="font-editorial-serif text-2xl sm:text-[28px]">
-                  {mode === 'signin'
-                    ? t('signInTitle', { name: WEBUI_NAME })
-                    : t('signUpTitle', { name: WEBUI_NAME })}
-                </h1>
-                {mode === 'signup' && (
-                  <div className={`flex items-start gap-2 text-xs leading-5 ${classes.mutedText}`}>
-                    <Info size={15} strokeWidth={1.6} className="mt-0.5 shrink-0" />
-                    <span>{t('localStorageNotice')}</span>
+                <h1 className="font-editorial-serif text-2xl sm:text-[30px]">{WEBUI_NAME}</h1>
+                <p className={`text-sm leading-6 ${classes.mutedText}`}>{t('landingSubtitle')}</p>
+              </div>
+
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={handleGuestEnter}
+                    className={`min-h-11 w-full rounded-[10px] px-4 font-medium text-sm flex items-center justify-center gap-2 transition-all duration-150 ease-out ${classes.focusRing} active:scale-[0.99] ${classes.accentBtn}`}
+                  >
+                    <Sparkles size={15} strokeWidth={1.6} />
+                    <span>{t('tryDemo')}</span>
+                  </button>
+                  <p className={`text-xs leading-5 px-0.5 ${classes.tertiaryText}`}>{t('tryDemoHint')}</p>
+                </div>
+
+                {!USE_LOCAL_DATA ? (
+                  <div className="space-y-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setView('server')}
+                      className={`min-h-11 w-full rounded-[10px] border px-4 font-medium text-sm flex items-center justify-center gap-2 transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.99] ${classes.border} ${classes.text} ${classes.buttonHover}`}
+                    >
+                      <Server size={15} strokeWidth={1.6} />
+                      <span>{t('signInSelfHosted')}</span>
+                    </button>
+                    <p className={`text-xs leading-5 px-0.5 ${classes.tertiaryText}`}>{t('signInSelfHostedHint')}</p>
                   </div>
+                ) : (
+                  <p className={`pt-1 text-xs leading-5 ${classes.tertiaryText}`}>{t('staticServerUnavailable')}</p>
                 )}
               </div>
 
-              <div className="flex flex-col mt-6 gap-4 mb-6">
-                {mode === 'signup' && (
-                  <div>
-                    <div className={`text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>{t('Name')}</div>
-                    <input
-                      value={name}
-                      onChange={bind(setName, 'name')}
-                      type="text"
-                      className={`h-10 px-3 rounded-[10px] w-full text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
-                        errors.name ? errorBorder : classes.input
-                      }`}
-                      autoComplete="name"
-                      placeholder={t('Enter Your Full Name')}
-                      aria-invalid={Boolean(errors.name)}
-                    />
-                    <FieldError message={errors.name} />
-                  </div>
-                )}
-
-                <div>
-                  <div className={`text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>{t('Email')}</div>
-                  <input
-                    value={email}
-                    onChange={bind(setEmail, 'email')}
-                    type="email"
-                    className={`h-10 px-3 rounded-[10px] w-full text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
-                      errors.email ? errorBorder : classes.input
-                    }`}
-                    autoComplete="email"
-                    placeholder={t('Enter Your Email')}
-                    aria-invalid={Boolean(errors.email)}
-                  />
-                  <FieldError message={errors.email} />
+              {legacyCount > 0 && (
+                <div className={`rounded-xl border p-3.5 space-y-2.5 ${classes.hairline} ${classes.panel}`}>
+                  <div className="text-xs font-medium">{t('legacyDataFound', { count: legacyCount })}</div>
+                  <p className={`text-xs leading-5 ${classes.mutedText}`}>{t('legacyDataLandingHint')}</p>
+                  <button
+                    type="button"
+                    onClick={handleExportLegacy}
+                    disabled={exportingLegacy}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover} disabled:opacity-50`}
+                  >
+                    <Download size={13} strokeWidth={1.6} />
+                    <span>{t('exportLegacyJson')}</span>
+                  </button>
                 </div>
+              )}
+            </div>
+          ) : (
+            <Spin spinning={loading} delay={300}>
+              <form className="flex flex-col" onSubmit={handleSubmit} noValidate>
+                <button
+                  type="button"
+                  onClick={() => setView('landing')}
+                  className={`self-start mb-4 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 text-xs font-medium transition-colors ${classes.mutedText} ${classes.buttonHover}`}
+                >
+                  <ArrowLeft size={14} strokeWidth={1.6} />
+                  <span>{t('backToEntry')}</span>
+                </button>
 
-                <div>
-                  <div className={`text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>{t('Password')}</div>
-                  <PasswordInput
-                    value={password}
-                    onChange={bind(setPassword, 'password')}
-                    placeholder={t('Enter Your Password')}
-                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                    classes={classes}
-                    error={errors.password}
-                  />
-                  <FieldError message={errors.password} />
-                  {mode === 'signup' && !errors.password && (
-                    <div className={`mt-1.5 text-xs ${classes.mutedText}`}>{t('passwordHint')}</div>
+                <div className="space-y-2">
+                  <h1 className="font-editorial-serif text-2xl sm:text-[28px]">
+                    {mode === 'signin'
+                      ? t('signInTitle', { name: WEBUI_NAME })
+                      : t('signUpTitle', { name: WEBUI_NAME })}
+                  </h1>
+                  {mode === 'signup' && (
+                    <div className={`flex items-start gap-2 text-xs leading-5 ${classes.mutedText}`}>
+                      <Info size={15} strokeWidth={1.6} className="mt-0.5 shrink-0" />
+                      <span>{t('serverSyncNotice')}</span>
+                    </div>
                   )}
                 </div>
 
-                {mode === 'signup' && (
+                <div className="flex flex-col mt-6 gap-4 mb-6">
+                  {mode === 'signup' && (
+                    <div>
+                      <div className={`text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>{t('Name')}</div>
+                      <input
+                        value={name}
+                        onChange={bind(setName, 'name')}
+                        type="text"
+                        className={`h-10 px-3 rounded-[10px] w-full text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
+                          errors.name ? errorBorder : classes.input
+                        }`}
+                        autoComplete="name"
+                        placeholder={t('Enter Your Full Name')}
+                        aria-invalid={Boolean(errors.name)}
+                      />
+                      <FieldError message={errors.name} />
+                    </div>
+                  )}
+
                   <div>
-                    <div className={`text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>{t('Confirm Password')}</div>
-                    <PasswordInput
-                      value={confirmPassword}
-                      onChange={bind(setConfirmPassword, 'confirmPassword')}
-                      placeholder={t('Enter Your Password Again')}
-                      autoComplete="new-password"
-                      classes={classes}
-                      error={errors.confirmPassword}
+                    <div className={`text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>{t('Email')}</div>
+                    <input
+                      value={email}
+                      onChange={bind(setEmail, 'email')}
+                      type="email"
+                      className={`h-10 px-3 rounded-[10px] w-full text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
+                        errors.email ? errorBorder : classes.input
+                      }`}
+                      autoComplete="email"
+                      placeholder={t('Enter Your Email')}
+                      aria-invalid={Boolean(errors.email)}
                     />
-                    <FieldError message={errors.confirmPassword} />
+                    <FieldError message={errors.email} />
                   </div>
-                )}
-              </div>
 
-              <div className="space-y-2.5">
-                <button
-                  className={`min-h-10 w-full rounded-[10px] font-medium text-sm transition-all duration-150 ease-out ${classes.focusRing} active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100 ${classes.accentBtn}`}
-                  type="submit"
-                  disabled={loading}
-                >
-                  {loading
-                    ? t('submitting')
-                    : mode === 'signin'
-                      ? t('Sign in')
-                      : t('Create Account')}
-                </button>
+                  <div>
+                    <div className={`text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>{t('Password')}</div>
+                    <PasswordInput
+                      value={password}
+                      onChange={bind(setPassword, 'password')}
+                      placeholder={t('Enter Your Password')}
+                      autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                      classes={classes}
+                      error={errors.password}
+                    />
+                    <FieldError message={errors.password} />
+                    {mode === 'signup' && !errors.password && (
+                      <div className={`mt-1.5 text-xs ${classes.mutedText}`}>{t('passwordHint')}</div>
+                    )}
+                  </div>
 
-                {mode === 'signin' && (
-                  <button
-                    className={`min-h-10 w-full rounded-[10px] border font-medium text-sm transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.99] disabled:opacity-60 ${classes.border} ${classes.text} ${classes.buttonHover}`}
-                    type="button"
-                    onClick={handleDemoLogin}
-                    disabled={loading}
-                  >
-                    {t('tryDemo')}
-                  </button>
-                )}
-
-                <div className={`pt-2 text-xs ${classes.mutedText}`}>
-                  {mode === 'signin' ? t('Dont have an account?') : t('Already have an account?')}
-                  <button
-                    className={`font-medium underline underline-offset-4 ml-1 ${classes.text}`}
-                    type="button"
-                    onClick={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}
-                  >
-                    {mode === 'signin' ? t('Sign up') : t('Sign in')}
-                  </button>
+                  {mode === 'signup' && (
+                    <div>
+                      <div className={`text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>{t('Confirm Password')}</div>
+                      <PasswordInput
+                        value={confirmPassword}
+                        onChange={bind(setConfirmPassword, 'confirmPassword')}
+                        placeholder={t('Enter Your Password Again')}
+                        autoComplete="new-password"
+                        classes={classes}
+                        error={errors.confirmPassword}
+                      />
+                      <FieldError message={errors.confirmPassword} />
+                    </div>
+                  )}
                 </div>
 
-                {mode === 'signin' && USE_LOCAL_DATA && (
-                  <p className={`pt-2 text-center text-xs ${classes.tertiaryText}`}>
-                    {t('demoCredentialsHint')}
-                    <span className="font-mono tabular-nums ml-1">
-                      {DEMO_ACCOUNT.email} / {DEMO_ACCOUNT.password}
-                    </span>
-                  </p>
-                )}
-              </div>
-            </form>
-          </Spin>
+                <div className="space-y-2.5">
+                  <button
+                    className={`min-h-10 w-full rounded-[10px] font-medium text-sm transition-all duration-150 ease-out ${classes.focusRing} active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100 ${classes.accentBtn}`}
+                    type="submit"
+                    disabled={loading}
+                  >
+                    {loading
+                      ? t('submitting')
+                      : mode === 'signin'
+                        ? t('Sign in')
+                        : t('Create Account')}
+                  </button>
+
+                  <div className={`pt-2 text-xs ${classes.mutedText}`}>
+                    {mode === 'signin' ? t('Dont have an account?') : t('Already have an account?')}
+                    <button
+                      className={`font-medium underline underline-offset-4 ml-1 ${classes.text}`}
+                      type="button"
+                      onClick={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}
+                    >
+                      {mode === 'signin' ? t('Sign up') : t('Sign in')}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </Spin>
+          )}
         </div>
       </div>
     </div>
