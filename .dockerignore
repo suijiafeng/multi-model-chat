@@ -3,6 +3,7 @@ dist
 server
 screenshot
 docs
+backups
 .git
 .env*
 !.env.example
