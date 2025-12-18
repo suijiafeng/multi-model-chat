@@ -43,6 +43,7 @@ db.exec(`
     models_json TEXT NOT NULL DEFAULT '[]',
     enabled_models_json TEXT NOT NULL DEFAULT '[]',
     model TEXT NOT NULL DEFAULT '',
+    compat_json TEXT NOT NULL DEFAULT '{}',
     is_active INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, id)
@@ -74,6 +75,12 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_chat_messages_session_ts
     ON chat_messages (session_id, timestamp);
 `);
+
+// 安全增量迁移：旧数据库补齐 llm_profiles.compat_json 列
+const profileCols = db.prepare('PRAGMA table_info(llm_profiles)').all().map((c) => c.name);
+if (!profileCols.includes('compat_json')) {
+  db.exec("ALTER TABLE llm_profiles ADD COLUMN compat_json TEXT NOT NULL DEFAULT '{}'");
+}
 
 // ──────────────────────────────────────────────
 // 用户
@@ -132,6 +139,15 @@ const parseJsonArray = (raw) => {
   }
 };
 
+const parseJsonObject = (raw) => {
+  try {
+    const parsed = JSON.parse(raw || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
 const mapProfileRow = (row) => {
   if (!row) return null;
   return {
@@ -144,6 +160,7 @@ const mapProfileRow = (row) => {
     models: parseJsonArray(row.models_json),
     enabledModels: parseJsonArray(row.enabled_models_json),
     model: row.model,
+    compat: parseJsonObject(row.compat_json),
     isActive: Boolean(row.is_active),
     updatedAt: row.updated_at,
   };
@@ -172,10 +189,10 @@ export const replaceLlmProfiles = db.transaction((userId, profiles) => {
   const insert = db.prepare(
     `INSERT INTO llm_profiles (
        id, user_id, name, provider, api_url, api_key_encrypted,
-       models_json, enabled_models_json, model, is_active, updated_at
+       models_json, enabled_models_json, model, compat_json, is_active, updated_at
      ) VALUES (
        @id, @userId, @name, @provider, @apiUrl, @apiKeyEncrypted,
-       @modelsJson, @enabledModelsJson, @model, @isActive, @updatedAt
+       @modelsJson, @enabledModelsJson, @model, @compatJson, @isActive, @updatedAt
      )`
   );
   const now = new Date().toISOString();
@@ -190,6 +207,7 @@ export const replaceLlmProfiles = db.transaction((userId, profiles) => {
       modelsJson: JSON.stringify(p.models || []),
       enabledModelsJson: JSON.stringify(p.enabledModels || []),
       model: p.model || '',
+      compatJson: JSON.stringify(p.compat && typeof p.compat === 'object' ? p.compat : {}),
       isActive: p.isActive ? 1 : 0,
       updatedAt: now,
     });

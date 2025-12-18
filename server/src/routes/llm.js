@@ -19,27 +19,21 @@ import { encrypt, decrypt } from '../crypto.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 import { safeFetch, parseUpstreamUrl, UpstreamUrlError } from '../upstreamUrl.js';
-
-const ANTHROPIC_VERSION = '2023-06-01';
-const THINK_BUDGET_BY_EFFORT = { low: 2048, medium: 4096, high: 8192 };
-
-const maskApiKey = (key) => {
-  const trimmed = String(key || '').trim();
-  if (!trimmed) return '';
-  if (trimmed.length < 8) return '••••';
-  return `••••${trimmed.slice(-4)}`;
-};
-
-const isAnthropicUpstream = (apiUrl, provider = '') =>
-  provider === 'anthropic' || /api\.anthropic\.com/i.test(String(apiUrl || ''));
-
-const usesMaxCompletionTokens = (model) =>
-  /(?:^|\/)(?:o[134](?:-|\b)|gpt-[5-9])/i.test(String(model || '').trim());
-
-const supportsStreamUsage = (apiUrl) =>
-  /api\.openai\.com|api\.deepseek\.com|dashscope\.aliyuncs\.com|openrouter\.ai|api\.moonshot\.cn|api\.siliconflow\.cn|api\.x\.ai|api\.groq\.com/i.test(
-    apiUrl || ''
-  );
+import {
+  buildAnthropicMessagesBody,
+  buildOpenAiChatBody,
+  buildProtocolProbeBody,
+  buildProviderHeaders,
+  fetchJsonWithAdaptiveRetry,
+  isAnthropicUpstream,
+  isOllamaNativeUpstream,
+  maskApiKey,
+  normalizeAnthropicUrls,
+  normalizeCompat,
+  normalizeOllamaChatUrl,
+  normalizeOpenAiUrls,
+  toOllamaMessage,
+} from '../llmProtocol.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -124,6 +118,7 @@ router.get('/profiles', (req, res) => {
         models: p.models,
         enabledModels: p.enabledModels,
         model: p.model,
+        compat: normalizeCompat(p.compat),
         isActive: p.isActive,
       };
     });
@@ -146,6 +141,7 @@ router.get('/profiles', (req, res) => {
     models: legacy.model ? [legacy.model] : [],
     enabledModels: legacy.model ? [legacy.model] : [],
     model: legacy.model || '',
+    compat: {},
     isActive: true,
   };
   res.json({ profiles: [single], activeProfileId: 'default' });
@@ -201,6 +197,7 @@ router.put('/profiles', (req, res) => {
       models,
       enabledModels,
       model,
+      compat: normalizeCompat(p.compat),
       isActive: false,
     });
   }
@@ -228,21 +225,17 @@ router.put('/profiles', (req, res) => {
 
 // 向上游请求可用模型列表并统一响应格式。
 // 由服务端发起请求：既能带上加密存储的 Key，又绕开浏览器直连各模型商 /models 的 CORS 限制。
-const fetchUpstreamModels = async (apiUrl, apiKey, res, provider = '') => {
-  const base = apiUrl
-    .replace(/\/+$/, '')
-    .replace(/\/chat\/completions$/i, '')
-    .replace(/\/messages$/i, '');
-  const url = `${base}/models`;
+const fetchUpstreamModels = async (apiUrl, apiKey, res, provider = '', compat = {}) => {
   const isAnthropic = isAnthropicUpstream(apiUrl, provider);
-  const headers = isAnthropic
-    ? {
-        'anthropic-version': ANTHROPIC_VERSION,
-        ...(apiKey ? { 'x-api-key': apiKey } : {}),
-      }
-    : apiKey
-    ? { Authorization: `Bearer ${apiKey}` }
-    : {};
+  const url = isAnthropic
+    ? normalizeAnthropicUrls(apiUrl).modelsUrl
+    : normalizeOpenAiUrls(apiUrl.replace(/\/messages$/i, '')).modelsUrl;
+  const headers = buildProviderHeaders({
+    protocol: isAnthropic ? 'anthropic' : 'openai',
+    apiKey,
+    includeJson: false,
+    compat,
+  });
   try {
     const upstream = await safeFetch(url, {
       headers,
@@ -275,68 +268,44 @@ router.get('/models', async (req, res) => {
     getLlmConfig(req.session.userId);
   const apiUrl = (saved?.api_url || '').trim();
   if (!apiUrl) return res.status(400).json({ message: '尚未配置 API 接口地址' });
-  await fetchUpstreamModels(apiUrl, decrypt(saved?.api_key_encrypted || ''), res, saved?.provider || '');
+  await fetchUpstreamModels(
+    apiUrl,
+    decrypt(saved?.api_key_encrypted || ''),
+    res,
+    saved?.provider || '',
+    normalizeCompat(saved?.compat)
+  );
 });
 
 // 模型可用性探测：向上游发一条最小对话请求（非流式、几个 token 就停），
 // 验证"这个模型真的能对话"，而不只是接口能连通——网关通了但模型名错误/无权限/欠费
 // 的情况只有真正调用一次才能暴露。
-const probeUpstreamModel = async ({ apiUrl, apiKey, model, provider }, res) => {
-  const base = apiUrl.replace(/\/+$/, '');
+const probeUpstreamModel = async ({ apiUrl, apiKey, model, provider, compat = {} }, res) => {
   const isAnthropic = isAnthropicUpstream(apiUrl, provider);
-  const isOllamaNativeApi = !isAnthropic && (provider === 'ollama' || /:11434\b/.test(base));
+  const isOllamaNativeApi = isOllamaNativeUpstream(apiUrl, provider);
+  const protocol = isAnthropic ? 'anthropic' : isOllamaNativeApi ? 'ollama' : 'openai';
   const url = isAnthropic
-    ? `${base.replace(/\/messages$/i, '')}/messages`
+    ? normalizeAnthropicUrls(apiUrl).messagesUrl
     : isOllamaNativeApi
-    ? `${base.replace(/\/v1$/, '')}/api/chat`
-    : /\/chat\/completions$/i.test(base)
-    ? base
-    : `${base}/chat/completions`;
-  const buildBody = (useCompletionTokens) =>
-    isAnthropic
-      ? { model, max_tokens: 16, messages: [{ role: 'user', content: 'Hi' }] }
-      : isOllamaNativeApi
-      ? { model, messages: [{ role: 'user', content: 'Hi' }], stream: false, think: false, options: { num_predict: 8 } }
-      : {
-          model,
-          messages: [{ role: 'user', content: 'Hi' }],
-          stream: false,
-          ...(useCompletionTokens ? { max_completion_tokens: 32 } : { max_tokens: 16 }),
-        };
-  const headers = isAnthropic
-    ? {
-        'Content-Type': 'application/json',
-        'anthropic-version': ANTHROPIC_VERSION,
-        ...(apiKey ? { 'x-api-key': apiKey } : {}),
-      }
-    : {
-        'Content-Type': 'application/json',
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-      };
+    ? normalizeOllamaChatUrl(apiUrl)
+    : normalizeOpenAiUrls(apiUrl).chatUrl;
+  const body = buildProtocolProbeBody({ protocol, apiUrl, provider, model, compat });
+  const headers = buildProviderHeaders({ protocol, apiKey, compat });
 
   const startedAt = Date.now();
   try {
-    const sendProbe = (useCompletionTokens) =>
-      safeFetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(buildBody(useCompletionTokens)),
-        // 对话探测比 /models 慢得多（要真跑一次推理），超时放宽
-        signal: AbortSignal.timeout(30000),
-      });
-
-    const initialUseCompletion = !isAnthropic && usesMaxCompletionTokens(model);
-    let upstream = await sendProbe(initialUseCompletion);
-    let detail = '';
-    if (!upstream.ok && !isOllamaNativeApi && !isAnthropic && upstream.status === 400) {
-      detail = await readUpstreamError(upstream);
-      if (/max_(?:completion_)?tokens/i.test(detail)) {
-        upstream = await sendProbe(!initialUseCompletion);
-        detail = '';
-      }
-    }
+    const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
+      fetchImpl: safeFetch,
+      url,
+      headers,
+      body,
+      signal: AbortSignal.timeout(30000),
+      protocol,
+      readError: readUpstreamError,
+      maxRetries: isOllamaNativeApi ? 0 : 3,
+    });
     if (!upstream.ok) {
-      const errDetail = detail || (await readUpstreamError(upstream));
+      const errDetail = errorDetail || (await readUpstreamError(upstream));
       return res.status(upstream.status).json({ message: `模型调用失败 (${upstream.status}): ${errDetail}` });
     }
     await upstream.json();
@@ -355,7 +324,7 @@ const probeUpstreamModel = async ({ apiUrl, apiKey, model, provider }, res) => {
 // 浏览器网络面板的 URL 一栏等处。apiKey 为空则回退到已保存的 Key（改地址不重输密钥的场景）。
 // 不带 model：拉模型列表验证接口连通；带 model：做一次最小对话探测验证模型可用。
 router.post('/models/test', async (req, res) => {
-  const { apiUrl = '', apiKey = '', model = '', provider = '', profileId = '' } = req.body || {};
+  const { apiUrl = '', apiKey = '', model = '', provider = '', profileId = '', compat } = req.body || {};
   const url = apiUrl.trim();
   if (!url) return res.status(400).json({ message: '请填写 API 接口地址' });
 
@@ -363,160 +332,51 @@ router.post('/models/test', async (req, res) => {
     (profileId && getLlmProfileById(req.session.userId, profileId)) ||
     getLlmConfig(req.session.userId);
   const key = apiKey.trim() || decrypt(saved?.api_key_encrypted || '');
+  const resolvedCompat = normalizeCompat(compat ?? saved?.compat);
   if (model.trim()) {
-    return probeUpstreamModel({ apiUrl: url, apiKey: key, model: model.trim(), provider }, res);
+    return probeUpstreamModel(
+      { apiUrl: url, apiKey: key, model: model.trim(), provider, compat: resolvedCompat },
+      res
+    );
   }
-  await fetchUpstreamModels(url, key, res, provider);
+  await fetchUpstreamModels(url, key, res, provider, resolvedCompat);
 });
-
-// 是否走 Ollama 原生 /api/chat 接口。Ollama 的 OpenAI 兼容层（/v1/chat/completions）
-// 不支持 think 参数，思考型模型会把大段思维链堆在 reasoning 字段里拖慢首字节时间；
-// 原生接口支持 think:false 直接跳过思考。
-// 判定优先级：用户在设置里显式选择的 provided='ollama' > 端口号兜底猜测（:11434）。
-const useOllamaNative = (config) =>
-  config.provider === 'ollama' || /:11434\b/.test(config.api_url);
 
 // 把 Ollama 原生 /api/chat 的 NDJSON chunk 转成前端已经在解析的 OpenAI SSE 格式，
 // 这样协议差异完全在服务端吸收，前端 BaseProvider 不需要认识第二种格式。
 const toSseChunk = (delta) =>
   `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
 
-// 与前端 src/apis/providers/thinkTags.js 的 buildProviderThinkParams 保持一致——
-// 服务端转发（backend 模式）同样需要给这几家平台拼上各自的思考开关参数，
-// 两端各自独立维护是因为前后端是两套构建产物，没有共用模块的路径。
-const buildProviderThinkParams = (apiUrl, thinkEnabled, reasoningEffort = 'medium', model = '') => {
-  const effort = ['low', 'medium', 'high'].includes(reasoningEffort) ? reasoningEffort : 'medium';
-  if (/api\.anthropic\.com/.test(apiUrl)) {
-    return thinkEnabled
-      ? { thinking: { type: 'enabled', budget_tokens: THINK_BUDGET_BY_EFFORT[effort] } }
-      : { thinking: { type: 'disabled' } };
-  }
-  if (/generativelanguage\.googleapis\.com/.test(apiUrl)) {
-    return { reasoning_effort: thinkEnabled ? effort : 'none' };
-  }
-  if (/api\.openai\.com/.test(apiUrl) && usesMaxCompletionTokens(model) && thinkEnabled) {
-    return { reasoning_effort: effort };
-  }
-  if (/dashscope\.aliyuncs\.com/.test(apiUrl)) {
-    return { enable_thinking: thinkEnabled };
-  }
-  if (/open\.bigmodel\.cn/.test(apiUrl)) {
-    return { thinking: { type: thinkEnabled ? 'enabled' : 'disabled' } };
-  }
-  return {};
-};
-
-const buildSamplingParams = ({ model = '', temperature, topP, maxTokens } = {}) => {
-  const params = {};
-  const isOpenAiReasoningOnly = /(?:^|\/)o[134](?:-|\b)/i.test(String(model || '').trim());
-  if (typeof temperature === 'number' && Number.isFinite(temperature) && !isOpenAiReasoningOnly) {
-    params.temperature = temperature;
-  }
-  if (typeof topP === 'number' && Number.isFinite(topP)) {
-    params.top_p = topP;
-  }
-  if (typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0) {
-    const rounded = Math.round(maxTokens);
-    if (usesMaxCompletionTokens(model)) {
-      params.max_completion_tokens = rounded;
-    } else {
-      params.max_tokens = rounded;
-    }
-  }
-  return params;
-};
-
-const toAnthropicBlocks = (content) =>
-  typeof content === 'string'
-    ? content
-      ? [{ type: 'text', text: content }]
-      : []
-    : Array.isArray(content)
-    ? content
-    : [];
-
-const toAnthropicMessages = (messages = []) => {
-  const systemParts = [];
-  const converted = [];
-  for (const msg of messages) {
-    if (!msg) continue;
-    if (msg.role === 'system') {
-      const text = typeof msg.content === 'string' ? msg.content.trim() : '';
-      if (text) systemParts.push(text);
-      continue;
-    }
-    const role = msg.role === 'assistant' ? 'assistant' : 'user';
-    let content = null;
-    if (typeof msg.content === 'string') {
-      if (!msg.content.trim()) continue;
-      content = msg.content;
-    } else if (Array.isArray(msg.content)) {
-      const blocks = [];
-      for (const part of msg.content) {
-        if (!part) continue;
-        if (part.type === 'text') {
-          if (part.text) blocks.push({ type: 'text', text: part.text });
-        } else if (part.type === 'image_url' && part.image_url?.url) {
-          const url = String(part.image_url.url);
-          const dataMatch = url.match(/^data:(image\/[^;]+);base64,(.+)$/i);
-          if (dataMatch) {
-            blocks.push({
-              type: 'image',
-              source: { type: 'base64', media_type: dataMatch[1], data: dataMatch[2] },
-            });
-          } else {
-            blocks.push({ type: 'image', source: { type: 'url', url } });
-          }
-        }
-      }
-      if (!blocks.length) continue;
-      content = blocks;
-    } else {
-      continue;
-    }
-
-    if (converted.length === 0 && role === 'assistant') continue;
-
-    const prev = converted[converted.length - 1];
-    if (prev && prev.role === role) {
-      if (typeof prev.content === 'string' && typeof content === 'string') {
-        prev.content = `${prev.content}\n\n${content}`;
-      } else {
-        prev.content = [...toAnthropicBlocks(prev.content), ...toAnthropicBlocks(content)];
-      }
-    } else {
-      converted.push({ role, content });
-    }
-  }
-  return { system: systemParts.join('\n\n'), messages: converted };
-};
-
 async function proxyOpenAiCompat({ config, apiKey, messages, model, think, options = {}, signal, res }) {
-  let url = config.api_url.replace(/\/+$/, '');
-  if (!url.endsWith('/chat/completions')) url = `${url}/chat/completions`;
+  const { chatUrl: url } = normalizeOpenAiUrls(config.api_url);
   const targetModel = model || config.model;
+  const compat = normalizeCompat(config.compat);
+  const body = buildOpenAiChatBody({
+    apiUrl: config.api_url,
+    provider: config.provider || '',
+    model: targetModel,
+    messages,
+    stream: true,
+    think: Boolean(think),
+    options,
+    compat,
+  });
+  const headers = buildProviderHeaders({ protocol: 'openai', apiKey, compat });
 
   // 必须走 safeFetch：这里会把解密出的 Authorization 一并发往用户可控的地址，
   // 一旦地址指向内网，泄漏的不只是内网响应，还有上游 API Key。
-  const upstream = await safeFetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-    },
-    body: JSON.stringify({
-      model: targetModel,
-      messages: messages.map((m) => ({ role: m.role, content: m.content })),
-      stream: true,
-      ...(supportsStreamUsage(config.api_url) ? { stream_options: { include_usage: true } } : {}),
-      ...buildSamplingParams({ model: targetModel, ...options }),
-      ...buildProviderThinkParams(config.api_url, Boolean(think), options.reasoningEffort, targetModel),
-    }),
+  const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
+    fetchImpl: safeFetch,
+    url,
+    headers,
+    body,
     signal,
+    protocol: 'openai',
+    readError: readUpstreamError,
   });
 
   if (!upstream.ok || !upstream.body) {
-    const detail = await readUpstreamError(upstream);
+    const detail = errorDetail || (await readUpstreamError(upstream));
     res.status(upstream.status).json({ message: `上游返回错误 (${upstream.status}): ${detail}` });
     return;
   }
@@ -546,52 +406,32 @@ async function proxyOpenAiCompat({ config, apiKey, messages, model, think, optio
 }
 
 async function proxyAnthropicNative({ config, apiKey, messages, model, think, options = {}, signal, res }) {
-  const base = config.api_url.replace(/\/+$/, '').replace(/\/messages$/i, '');
-  const url = `${base}/messages`;
+  const { messagesUrl: url } = normalizeAnthropicUrls(config.api_url);
   const targetModel = model || config.model;
-  const thinkEnabled = Boolean(think);
-  const effort = ['low', 'medium', 'high'].includes(options.reasoningEffort)
-    ? options.reasoningEffort
-    : 'medium';
-  const budgetTokens = THINK_BUDGET_BY_EFFORT[effort];
-  const requestedMaxTokens =
-    typeof options.maxTokens === 'number' && Number.isFinite(options.maxTokens) && options.maxTokens > 0
-      ? Math.round(options.maxTokens)
-      : 4096;
-  const maxTokens = thinkEnabled ? Math.max(requestedMaxTokens, budgetTokens + 1024) : requestedMaxTokens;
-
-  const { system, messages: anthropicMessages } = toAnthropicMessages(messages);
-  const body = {
+  const compat = normalizeCompat(config.compat);
+  const body = buildAnthropicMessagesBody({
+    apiUrl: config.api_url,
     model: targetModel,
-    max_tokens: maxTokens,
+    messages,
     stream: true,
-    messages: anthropicMessages,
-    ...(system ? { system } : {}),
-  };
-  if (thinkEnabled) {
-    body.thinking = { type: 'enabled', budget_tokens: budgetTokens };
-  } else {
-    if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) {
-      body.temperature = options.temperature;
-    }
-    if (typeof options.topP === 'number' && Number.isFinite(options.topP)) {
-      body.top_p = options.topP;
-    }
-  }
+    think: Boolean(think),
+    options,
+    compat,
+  });
+  const headers = buildProviderHeaders({ protocol: 'anthropic', apiKey, compat });
 
-  const upstream = await safeFetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'anthropic-version': ANTHROPIC_VERSION,
-      ...(apiKey ? { 'x-api-key': apiKey } : {}),
-    },
-    body: JSON.stringify(body),
+  const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
+    fetchImpl: safeFetch,
+    url,
+    headers,
+    body,
     signal,
+    protocol: 'anthropic',
+    readError: readUpstreamError,
   });
 
   if (!upstream.ok || !upstream.body) {
-    const detail = await readUpstreamError(upstream);
+    const detail = errorDetail || (await readUpstreamError(upstream));
     res.status(upstream.status).json({ message: `上游返回错误 (${upstream.status}): ${detail}` });
     return;
   }
@@ -665,27 +505,9 @@ async function proxyAnthropicNative({ config, apiKey, messages, model, think, op
   }
 }
 
-const toOllamaMessage = (msg) => {
-  if (typeof msg.content === 'string') return { role: msg.role, content: msg.content };
-  const parts = Array.isArray(msg.content) ? msg.content : [];
-  const text = parts
-    .filter((p) => p?.type === 'text' && p.text)
-    .map((p) => p.text)
-    .join('\n');
-  const images = parts
-    .filter((p) => p?.type === 'image_url')
-    .map((p) => p.image_url?.url?.replace(/^data:[^,]+,/, ''))
-    .filter(Boolean);
-  return {
-    role: msg.role,
-    content: text,
-    ...(images.length ? { images } : {}),
-  };
-};
-
 async function proxyOllamaNative({ config, messages, model, think, options = {}, signal, res }) {
   // apiUrl 通常配的是 OpenAI 兼容地址（.../v1），原生接口在同一 host 的 /api/chat 上
-  const url = `${config.api_url.replace(/\/+$/, '').replace(/\/v1$/, '')}/api/chat`;
+  const url = normalizeOllamaChatUrl(config.api_url);
   const ollamaOptions = {};
   if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) {
     ollamaOptions.temperature = options.temperature;
@@ -807,7 +629,7 @@ router.post('/chat/completions', chatRateLimiter, async (req, res) => {
 
   const proxy = isAnthropicUpstream(config.api_url, config.provider)
     ? proxyAnthropicNative
-    : useOllamaNative(config)
+    : isOllamaNativeUpstream(config.api_url, config.provider)
     ? proxyOllamaNative
     : proxyOpenAiCompat;
 

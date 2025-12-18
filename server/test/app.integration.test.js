@@ -27,11 +27,15 @@ let fakeUpstreamPort;
 let upstreamMode = 'ok';
 let lastAnthropicBody = null;
 let lastOllamaBody = null;
+let lastUpstreamHeaders = null;
+let lastUpstreamUrl = '';
 
 before(async () => {
   // 假上游：模拟 OpenAI 兼容平台（/models + /chat/completions）、Anthropic（/messages）与 Ollama（/api/chat）
   fakeUpstream = http.createServer((req, res) => {
-    if (req.url.endsWith('/models')) {
+    lastUpstreamHeaders = req.headers;
+    lastUpstreamUrl = req.url;
+    if (req.url.includes('/models')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ data: [{ id: 'fake-a' }, { id: 'fake-b' }] }));
       return;
@@ -41,13 +45,14 @@ before(async () => {
       rawBody += chunk;
     });
     req.on('end', () => {
+      const pathname = (req.url || '').split('?')[0];
       let body = {};
       try {
         body = JSON.parse(rawBody || '{}');
       } catch {
         body = {};
       }
-      if (req.url.endsWith('/api/chat')) {
+      if (pathname.endsWith('/api/chat')) {
         lastOllamaBody = body;
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
         res.write(JSON.stringify({ message: { role: 'assistant', thinking: 'ollama想' }, done: false }) + '\n');
@@ -57,7 +62,7 @@ before(async () => {
         res.end();
         return;
       }
-      if (req.url.endsWith('/messages')) {
+      if (pathname.endsWith('/messages')) {
         lastAnthropicBody = body;
         if (body.stream === false) {
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -86,6 +91,22 @@ before(async () => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
         return;
+      }
+      if (body.model === 'strict-stream-model') {
+        if (body.stream_options !== undefined) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: "Unknown parameter: 'stream_options'" } }));
+          return;
+        }
+        if (body.max_tokens !== undefined) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: { message: "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead." },
+            })
+          );
+          return;
+        }
       }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.write('data: {"choices":[{"delta":{"content":"你好，"}}]}\n\n');
@@ -398,6 +419,20 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
   assert.equal(lastAnthropicBody?.messages?.length, 1);
   assert.equal(lastAnthropicBody?.messages?.[0]?.content, 'hi\n\nagain');
 
+  // Anthropic think=false 且同时传入 temperature 与 topP 时，只保留 temperature 避免 400
+  await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-claude',
+      model: 'claude-sonnet-4-5',
+      think: false,
+      options: { temperature: 0.4, topP: 0.9 },
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  }).then(readAll);
+  assert.equal(lastAnthropicBody?.temperature, 0.4);
+  assert.equal(lastAnthropicBody?.top_p, undefined);
+
   // 按 profileId 切换到 OpenAI 兼容服务商
   const openaiRes = await fetch(`${base}/llm/chat/completions`, {
     method: 'POST', headers: { ...json, Cookie: cookie },
@@ -667,4 +702,137 @@ test('大体积备份导入/带图消息/LLM 代理放行，auth 保持 100kb �
   assert.equal(afterMsgs.messages.length, 1);
   assert.equal(afterMsgs.messages[0].id, 'msg-big');
   assert.equal(afterMsgs.messages[0].text, '编辑后的提问');
+});
+
+test('compat 持久化与对话流式代理 HTTP 400 自适应重试', async () => {
+  const su = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 'compat', email: 'compat@e.com', password: 'secret1' }),
+  });
+  const cookie = cookieOf(su);
+  const apiUrl = `http://localhost:${fakeUpstreamPort}/v1`;
+
+  const saveRes = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-compat',
+      profiles: [
+        {
+          id: 'p-compat',
+          name: 'StrictGateway',
+          provider: 'custom',
+          apiUrl,
+          apiKey: 'sk-compat',
+          models: ['strict-stream-model'],
+          enabledModels: ['strict-stream-model'],
+          model: 'strict-stream-model',
+          compat: { streamUsage: true, thinkingFormat: 'auto', tokenLimitParam: 'max_tokens' },
+        },
+      ],
+    }),
+  });
+  assert.equal(saveRes.status, 200);
+
+  const got = await (await fetch(`${base}/llm/profiles`, { headers: { Cookie: cookie } })).json();
+  assert.deepEqual(got.profiles[0].compat, { streamUsage: true, tokenLimitParam: 'max_tokens' });
+
+  upstreamMode = 'ok';
+  const streamRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-compat',
+      model: 'strict-stream-model',
+      options: { maxTokens: 256 },
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  assert.equal(streamRes.status, 200);
+  const raw = await readAll(streamRes);
+  assert.ok(raw.includes('你好，') && raw.includes('data: [DONE]'));
+});
+
+test('自定义鉴权头、额外请求头过滤与 URL 查询参数保留', async () => {
+  const su = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 'hdr', email: 'hdr@e.com', password: 'secret1' }),
+  });
+  const cookie = cookieOf(su);
+  const azureLikeUrl = `http://localhost:${fakeUpstreamPort}/openai/deployments/demo?api-version=2024-10-21`;
+
+  await fetch(`${base}/llm/profiles`, {
+    method: 'PUT', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-azure',
+      profiles: [
+        {
+          id: 'p-azure',
+          name: 'AzureGateway',
+          provider: 'custom',
+          apiUrl: azureLikeUrl,
+          apiKey: 'az-secret-9999',
+          models: ['gpt-4o'],
+          enabledModels: ['gpt-4o'],
+          model: 'gpt-4o',
+          compat: {
+            authType: 'api-key',
+            extraHeaders: {
+              'X-Tenant': 'acme',
+              'HTTP-Referer': 'https://chat.example',
+              Cookie: 'should-be-dropped',
+            },
+          },
+        },
+        {
+          id: 'p-custom-hdr',
+          name: 'CustomHeaderGateway',
+          provider: 'custom',
+          apiUrl: `http://localhost:${fakeUpstreamPort}/v1`,
+          apiKey: 'gw-token-8888',
+          models: ['fake-a'],
+          enabledModels: ['fake-a'],
+          model: 'fake-a',
+          compat: {
+            authType: 'custom',
+            authHeader: 'X-Gateway-Token',
+          },
+        },
+      ],
+    }),
+  });
+
+  const got = await (await fetch(`${base}/llm/profiles`, { headers: { Cookie: cookie } })).json();
+  assert.deepEqual(got.profiles[0].compat, {
+    authType: 'api-key',
+    extraHeaders: { 'X-Tenant': 'acme', 'HTTP-Referer': 'https://chat.example' },
+  });
+  assert.ok(!JSON.stringify(got).includes('az-secret-9999'));
+
+  upstreamMode = 'ok';
+  const azureRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-azure',
+      model: 'gpt-4o',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  await readAll(azureRes);
+  assert.equal(lastUpstreamUrl, '/openai/deployments/demo/chat/completions?api-version=2024-10-21');
+  assert.equal(lastUpstreamHeaders['api-key'], 'az-secret-9999');
+  assert.equal(lastUpstreamHeaders.authorization, undefined);
+  assert.equal(lastUpstreamHeaders['x-tenant'], 'acme');
+  assert.equal(lastUpstreamHeaders['http-referer'], 'https://chat.example');
+  assert.equal(lastUpstreamHeaders.cookie, undefined);
+
+  const customRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-custom-hdr',
+      model: 'fake-a',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  await readAll(customRes);
+  assert.equal(lastUpstreamHeaders['x-gateway-token'], 'gw-token-8888');
+  assert.equal(lastUpstreamHeaders.authorization, undefined);
 });
