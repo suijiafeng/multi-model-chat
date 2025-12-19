@@ -1,33 +1,72 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { message as antdMessage } from 'antd';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import { visit } from 'unist-util-visit';
 import rehypeHighlightLite from './markdown/rehypeHighlightLite';
 import MermaidBlock from './markdown/MermaidBlock';
-import { ChevronDown, Copy, Check, WrapText } from 'lucide-react';
+import {
+  ChevronDown,
+  Copy,
+  Check,
+  WrapText,
+  Download,
+  PanelRightOpen,
+  FileCode2,
+  FileText,
+  Globe,
+  Shapes,
+  Loader2,
+} from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
+import { useArtifactContext } from '../contexts/ArtifactContext';
 import { useLanguage } from '../hooks';
 import { copyText } from '../utils/clipboard';
+import { inferCodeFilename } from '../utils/modelCapabilities';
+import {
+  getArtifactKind,
+  shouldCollapseAsArtifact,
+  inferArtifactTitle,
+  buildArtifactId,
+} from '../utils/artifacts';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.css';
 
-const remarkMarkLastParagraph = () => (tree) => {
-  const paragraphs = [];
-  const visitNode = (node) => {
-    if (!node) return;
-    if (node.type === 'paragraph') paragraphs.push(node);
-    if (Array.isArray(node.children)) node.children.forEach(visitNode);
-  };
-  visitNode(tree);
-  const lastParagraph = paragraphs[paragraphs.length - 1];
-  if (lastParagraph) {
-    lastParagraph.data = {
-      ...lastParagraph.data,
+const TAIL_BLOCK_TYPES = new Set(['paragraph', 'heading', 'code', 'table']);
+
+// 把代码围栏的 meta（如 title="..."）和在当前消息中的序号透传给 <code>，
+// 让 Artifact 卡片与右侧预览小窗在流式与长消息分段场景下都能精准同步
+const createRemarkCodeMeta = (offset = 0) => () => (tree) => {
+  let idx = offset;
+  visit(tree, 'code', (node) => {
+    node.data = {
+      ...node.data,
       hProperties: {
-        ...lastParagraph.data?.hProperties,
-        'data-last-paragraph': 'true',
+        ...node.data?.hProperties,
+        ...(node.meta ? { 'data-meta': node.meta } : {}),
+        'data-block-index': String(idx++),
+      },
+    };
+  });
+};
+
+// 标记当前 Markdown AST 最后一个可展示尾块（段落 / 标题 / 代码块 / 表格），
+// 让流式光标在非段落内容末尾也能正常延续显示
+const remarkMarkLastBlock = () => (tree) => {
+  let node = tree;
+  while (node && Array.isArray(node.children) && node.children.length > 0) {
+    const next = node.children[node.children.length - 1];
+    node = next;
+    if (TAIL_BLOCK_TYPES.has(node?.type)) break;
+  }
+  if (node && node !== tree) {
+    node.data = {
+      ...node.data,
+      hProperties: {
+        ...node.data?.hProperties,
+        'data-typing-tail': 'true',
       },
     };
   }
@@ -36,10 +75,175 @@ const remarkMarkLastParagraph = () => (tree) => {
 // 长代码块默认折叠的行数阈值
 const CODE_COLLAPSE_LINES = 30;
 
-// 带复制与软换行切换的代码块组件；超长代码默认折叠带柔和渐变遮罩
-const CodeBlock = React.memo(({ lang, codeText, children }) => {
+const ARTIFACT_ICON_BY_KIND = {
+  html: Globe,
+  svg: Shapes,
+  markdown: FileText,
+  code: FileCode2,
+};
+
+const ARTIFACT_BADGE_BY_KIND = {
+  html: 'HTML',
+  svg: 'SVG',
+  markdown: 'DOC',
+};
+
+const triggerCodeDownload = (codeText, lang) => {
+  const blob = new Blob([codeText], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = inferCodeFilename(lang);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+};
+
+// 对话流内的紧凑文档/代码卡片：替代刷屏的大段代码/文档，点击在右侧预览小窗打开详情
+const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTail = false }) => {
+  const { isDark, classes } = useTheme();
+  const { t } = useLanguage();
+  const { activeArtifactId, openArtifact, messageId } = useArtifactContext();
+  const [copied, setCopied] = useState(false);
+
+  const kind = getArtifactKind(lang);
+  const title = inferArtifactTitle({ lang, code: codeText, meta });
+  const lineCount = codeText ? codeText.replace(/\n$/, '').split('\n').length : 0;
+  const artifactId = buildArtifactId(messageId, blockIndex);
+  const isActive = Boolean(openArtifact && activeArtifactId === artifactId);
+  const Icon = ARTIFACT_ICON_BY_KIND[kind] || FileCode2;
+  const badge = ARTIFACT_BADGE_BY_KIND[kind] || (lang ? lang.toUpperCase() : 'CODE');
+
+  const handleOpen = () => {
+    openArtifact?.({
+      id: artifactId,
+      messageId,
+      blockIndex,
+      lang,
+      kind,
+      meta,
+      code: codeText,
+      lineCount,
+      title,
+      isComplete: !isTypingTail,
+      collapsed: true,
+    });
+  };
+
+  const handleCopy = async (e) => {
+    e.stopPropagation();
+    const ok = await copyText(codeText);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      antdMessage.error(t('copyFailed'));
+    }
+  };
+
+  const handleDownload = (e) => {
+    e.stopPropagation();
+    triggerCodeDownload(codeText, lang);
+  };
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={handleOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleOpen();
+        }
+      }}
+      aria-label={`${t('artifactOpenDetail')}: ${title}`}
+      className={`group/art my-3 flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left cursor-pointer transition-colors duration-150 ease-out ${classes.focusRing} ${
+        isActive
+          ? isDark
+            ? 'border-[#8ab4f8]/55 bg-[#8ab4f8]/10'
+            : 'border-[#2659b8]/40 bg-[#ebf1fa]/70'
+          : isDark
+          ? 'border-[rgba(244,243,239,0.10)] bg-[#141412] hover:bg-[#1a1a17] hover:border-[rgba(244,243,239,0.18)]'
+          : 'border-[rgba(24,24,22,0.09)] bg-[#f6f5f0] hover:bg-[#efeee9] hover:border-[rgba(24,24,22,0.16)]'
+      }`}
+    >
+      <span
+        className={`shrink-0 ${
+          isActive
+            ? isDark
+              ? 'text-[#8ab4f8]'
+              : 'text-[#2659b8]'
+            : classes.mutedText
+        }`}
+        aria-hidden="true"
+      >
+        {isTypingTail ? (
+          <Loader2 size={17} strokeWidth={1.7} className="animate-spin" />
+        ) : (
+          <Icon size={17} strokeWidth={1.6} />
+        )}
+      </span>
+
+      <div className="min-w-0 flex-1">
+        <div className={`truncate text-sm font-medium leading-5 ${classes.text}`}>
+          {title}
+        </div>
+        <div className={`mt-0.5 flex items-center gap-1.5 text-xs tabular-nums whitespace-nowrap overflow-hidden ${classes.mutedText}`}>
+          <span className="font-mono shrink-0">{badge}</span>
+          <span aria-hidden="true" className="shrink-0">·</span>
+          <span className="shrink-0">{isTypingTail ? t('artifactGenerating') : t('artifactLines', { n: lineCount })}</span>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-0.5 shrink-0">
+        <button
+          type="button"
+          onClick={handleDownload}
+          title={t('download')}
+          aria-label={t('download')}
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-150 ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${
+            isActive
+              ? 'opacity-100'
+              : 'opacity-0 group-hover/art:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
+          }`}
+        >
+          <Download size={14} strokeWidth={1.6} />
+        </button>
+        <button
+          type="button"
+          onClick={handleCopy}
+          title={copied ? t('codeCopied') : t('copy')}
+          aria-label={copied ? t('codeCopied') : t('copy')}
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-150 ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${
+            isActive || copied
+              ? 'opacity-100'
+              : 'opacity-0 group-hover/art:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
+          }`}
+        >
+          {copied ? <Check size={14} strokeWidth={1.6} /> : <Copy size={14} strokeWidth={1.6} />}
+        </button>
+        <span
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${
+            isActive ? (isDark ? 'text-[#8ab4f8]' : 'text-[#2659b8]') : classes.mutedText
+          }`}
+          aria-hidden="true"
+        >
+          <PanelRightOpen size={15} strokeWidth={1.6} />
+        </span>
+      </div>
+    </div>
+  );
+});
+
+ArtifactCard.displayName = 'ArtifactCard';
+
+// 带复制、下载、右侧小窗打开与软换行切换的代码块组件
+const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTypingTail = false, children }) => {
   const { isDark } = useTheme();
   const { t } = useLanguage();
+  const { openArtifact, messageId } = useArtifactContext();
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [wrapped, setWrapped] = useState(false);
@@ -66,11 +270,42 @@ const CodeBlock = React.memo(({ lang, codeText, children }) => {
     }
   };
 
+  const handleDownload = () => triggerCodeDownload(codeText, lang);
+
+  const handleOpenPanel = () => {
+    const kind = getArtifactKind(lang);
+    openArtifact?.({
+      id: buildArtifactId(messageId, blockIndex),
+      messageId,
+      blockIndex,
+      lang,
+      kind,
+      meta,
+      code: codeText,
+      lineCount,
+      title: inferArtifactTitle({ lang, code: codeText, meta }),
+      isComplete: !isTypingTail,
+      collapsed: false,
+    });
+  };
+
   return (
-    <div className={`my-4 min-w-0 max-w-full overflow-hidden rounded-xl border font-mono text-sm ${surface}`}>
-      <div className={`flex items-center justify-between px-3.5 py-2 text-xs select-none ${chrome}`}>
+    <div className={`my-4 min-w-0 max-w-full rounded-xl border font-mono text-sm ${surface}`}>
+      <div className={`sticky top-0 z-[2] flex items-center justify-between rounded-t-xl border-b px-3.5 py-2 text-xs select-none ${chrome}`}>
         <span className="font-medium tracking-normal">{lang || 'text'}</span>
         <div className="flex items-center gap-3">
+          {openArtifact && (
+            <button
+              type="button"
+              onClick={handleOpenPanel}
+              title={t('artifactOpenInPanel')}
+              aria-label={t('artifactOpenInPanel')}
+              className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+            >
+              <PanelRightOpen size={13} strokeWidth={1.6} />
+              <span className="hidden sm:inline">{t('artifactPreview')}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setWrapped((v) => !v)}
@@ -78,6 +313,15 @@ const CodeBlock = React.memo(({ lang, codeText, children }) => {
           >
             <WrapText size={13} strokeWidth={1.6} />
             <span>{wrapped ? t('codeNoWrap') : t('codeWrap')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownload}
+            title={t('download')}
+            aria-label={t('download')}
+            className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+          >
+            <Download size={13} strokeWidth={1.6} />
           </button>
           <button
             type="button"
@@ -91,7 +335,7 @@ const CodeBlock = React.memo(({ lang, codeText, children }) => {
       </div>
       <div
         className={`relative min-w-0 overflow-x-auto p-4 leading-6 ${
-          collapsed ? 'max-h-[26rem] overflow-y-hidden' : ''
+          collapsed ? 'max-h-[26rem] overflow-y-hidden' : 'rounded-b-xl'
         }`}
       >
         <pre
@@ -100,6 +344,7 @@ const CodeBlock = React.memo(({ lang, codeText, children }) => {
           }`}
         >
           {children}
+          {isTypingTail && <span className="typing-cursor" aria-hidden="true" />}
         </pre>
         {collapsed && (
           <div
@@ -113,7 +358,7 @@ const CodeBlock = React.memo(({ lang, codeText, children }) => {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className={`flex w-full items-center justify-center gap-1 border-t px-3 py-1.5 text-xs transition-colors duration-150 ease-out select-none tabular-nums ${chrome} ${chromeBtn}`}
+          className={`flex w-full items-center justify-center gap-1 rounded-b-xl border-t px-3 py-1.5 text-xs transition-colors duration-150 ease-out select-none tabular-nums ${chrome} ${chromeBtn}`}
         >
           {collapsed ? t('codeExpand', { n: lineCount }) : t('codeCollapse')}
           <ChevronDown
@@ -140,14 +385,46 @@ function extractText(node) {
 
 const buildPre = (isTyping) =>
   function Pre({ children }) {
+    const { openArtifact } = useArtifactContext();
     const codeEl = Array.isArray(children) ? children[0] : children;
     const className = codeEl?.props?.className || '';
     const lang = /language-([^\s]+)/.exec(className)?.[1] || '';
+    const meta = codeEl?.props?.['data-meta'] || '';
+    const blockIndex = Number(codeEl?.props?.['data-block-index'] || 0);
+    const codeText = extractText(codeEl);
+    const isTypingTail = isTyping && codeEl?.props?.['data-typing-tail'] === 'true';
+
     if (lang === 'mermaid') {
-      return <MermaidBlock code={extractText(codeEl)} isTyping={isTyping} />;
+      return (
+        <MermaidBlock
+          code={codeText}
+          isTyping={isTyping}
+          blockIndex={blockIndex}
+          meta={meta}
+        />
+      );
     }
+
+    if (openArtifact && shouldCollapseAsArtifact({ lang, code: codeText, meta })) {
+      return (
+        <ArtifactCard
+          lang={lang}
+          codeText={codeText}
+          meta={meta}
+          blockIndex={blockIndex}
+          isTypingTail={isTypingTail}
+        />
+      );
+    }
+
     return (
-      <CodeBlock lang={lang} codeText={extractText(codeEl)}>
+      <CodeBlock
+        lang={lang}
+        codeText={codeText}
+        meta={meta}
+        blockIndex={blockIndex}
+        isTypingTail={isTypingTail}
+      >
         {children}
       </CodeBlock>
     );
@@ -187,26 +464,44 @@ const components = {
       </a>
     );
   },
-  h1: ({ children }) => (
+  h1: ({ children, node }) => (
     <h1 className={`mt-5 mb-3 border-b pb-2 text-2xl font-semibold leading-snug tracking-normal text-inherit ${line}`}>
       {children}
+      {node?.properties?.['data-typing-tail'] === 'true' && <span className="typing-cursor" aria-hidden="true" />}
     </h1>
   ),
-  h2: ({ children }) => (
+  h2: ({ children, node }) => (
     <h2 className={`mt-5 mb-3 border-b pb-2 text-xl font-semibold leading-snug tracking-normal text-inherit ${line}`}>
       {children}
+      {node?.properties?.['data-typing-tail'] === 'true' && <span className="typing-cursor" aria-hidden="true" />}
     </h2>
   ),
-  h3: ({ children }) => <h3 className="text-lg font-semibold leading-snug tracking-normal mt-4 mb-2 text-inherit">{children}</h3>,
-  h4: ({ children }) => <h4 className="text-base font-semibold mt-3 mb-2 text-inherit">{children}</h4>,
-  h5: ({ children }) => <h5 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-inherit">{children}</h5>,
-  h6: ({ children }) => (
+  h3: ({ children, node }) => (
+    <h3 className="text-lg font-semibold leading-snug tracking-normal mt-4 mb-2 text-inherit">
+      {children}
+      {node?.properties?.['data-typing-tail'] === 'true' && <span className="typing-cursor" aria-hidden="true" />}
+    </h3>
+  ),
+  h4: ({ children, node }) => (
+    <h4 className="text-base font-semibold mt-3 mb-2 text-inherit">
+      {children}
+      {node?.properties?.['data-typing-tail'] === 'true' && <span className="typing-cursor" aria-hidden="true" />}
+    </h4>
+  ),
+  h5: ({ children, node }) => (
+    <h5 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-inherit">
+      {children}
+      {node?.properties?.['data-typing-tail'] === 'true' && <span className="typing-cursor" aria-hidden="true" />}
+    </h5>
+  ),
+  h6: ({ children, node }) => (
     <h6 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-[#63615b] dark:text-[#a3a19a]">
       {children}
+      {node?.properties?.['data-typing-tail'] === 'true' && <span className="typing-cursor" aria-hidden="true" />}
     </h6>
   ),
   p: ({ children, node }) => {
-    const showCursor = node?.properties?.['data-last-paragraph'] === 'true';
+    const showCursor = node?.properties?.['data-typing-tail'] === 'true';
     return (
       <p className="leading-7 my-2">
         {children}
@@ -227,10 +522,17 @@ const components = {
     <ol className="my-2 list-decimal space-y-1 pl-6 marker:text-[#87857e] dark:marker:text-[#7d7b74]">{children}</ol>
   ),
   li: ({ children }) => <li className="pl-1 leading-7">{children}</li>,
-  table: ({ children }) => (
-    <div className={`my-4 min-w-0 max-w-full overflow-x-auto rounded-xl border ${line}`}>
-      <table className="w-full border-collapse text-left">{children}</table>
-    </div>
+  table: ({ children, node }) => (
+    <>
+      <div className={`my-4 min-w-0 max-w-full overflow-x-auto rounded-xl border ${line}`}>
+        <table className="w-full border-collapse text-left">{children}</table>
+      </div>
+      {node?.properties?.['data-typing-tail'] === 'true' && (
+        <div className="mt-1">
+          <span className="typing-cursor" aria-hidden="true" />
+        </div>
+      )}
+    </>
   ),
   thead: ({ children }) => <thead className={washSoft}>{children}</thead>,
   tr: ({ children }) => (
@@ -239,12 +541,12 @@ const components = {
     </tr>
   ),
   th: ({ children }) => (
-    <th className={`border-r px-4 py-2 text-sm font-semibold last:border-r-0 ${line}`}>
+    <th className={`border-r px-4 py-2 text-sm font-semibold whitespace-nowrap last:border-r-0 ${line}`}>
       {children}
     </th>
   ),
   td: ({ children }) => (
-    <td className={`border-r px-4 py-2 align-top text-sm last:border-r-0 ${line}`}>
+    <td className={`border-r px-4 py-2 align-top text-sm min-w-[110px] last:border-r-0 ${line}`}>
       {children}
     </td>
   ),
@@ -266,10 +568,13 @@ const componentsTyping = { ...components, pre: buildPre(true) };
 const componentsStatic = { ...components, pre: buildPre(false) };
 
 // 空内容守卫在 MarkdownRenderer 里，这里只负责渲染
-const MarkdownContent = ({ content, isTyping }) => {
-  const remarkPlugins = isTyping
-    ? [remarkGfm, remarkMath, remarkMarkLastParagraph]
-    : [remarkGfm, remarkMath];
+const MarkdownContent = ({ content, isTyping, blockIndexOffset = 0 }) => {
+  const remarkPlugins = useMemo(() => {
+    const codeMetaPlugin = createRemarkCodeMeta(blockIndexOffset);
+    return isTyping
+      ? [remarkGfm, remarkMath, codeMetaPlugin, remarkMarkLastBlock]
+      : [remarkGfm, remarkMath, codeMetaPlugin];
+  }, [isTyping, blockIndexOffset]);
 
   return (
     <div

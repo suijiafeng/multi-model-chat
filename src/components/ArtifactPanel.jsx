@@ -1,0 +1,501 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { message as antdMessage } from 'antd';
+import {
+  X,
+  Copy,
+  Check,
+  Download,
+  Maximize2,
+  Minimize2,
+  Eye,
+  Code2,
+  RotateCw,
+  WrapText,
+  ChevronDown,
+  FileCode2,
+  FileText,
+  Globe,
+  Shapes,
+  Loader2,
+} from 'lucide-react';
+import { useTheme } from '../contexts/ThemeContext';
+import { ArtifactContext } from '../contexts/ArtifactContext';
+import { useLanguage } from '../hooks';
+import MarkdownRenderer from './MarkdownRenderer';
+import MermaidBlock from './markdown/MermaidBlock';
+import { lowlight } from './markdown/rehypeHighlightLite';
+import { copyText } from '../utils/clipboard';
+import { inferCodeFilename } from '../utils/modelCapabilities';
+import {
+  isPreviewableKind,
+  buildHtmlSrcDoc,
+  buildSvgSrcDoc,
+} from '../utils/artifacts';
+
+const KIND_ICON = {
+  html: Globe,
+  svg: Shapes,
+  markdown: FileText,
+  mermaid: Shapes,
+  code: FileCode2,
+};
+
+// 空 Artifact 上下文：避免右侧预览 Markdown 文档时嵌套代码块再次折叠成卡片
+const NESTED_ARTIFACT_CTX = {
+  activeArtifactId: null,
+  openArtifact: null,
+  messageId: '',
+  isTypingMessage: false,
+};
+
+// 将 lowlight 生成的 HAST 节点安全转为 React 元素（不使用 dangerouslySetInnerHTML）
+const renderHastNode = (node, key) => {
+  if (!node) return null;
+  if (node.type === 'text') return node.value;
+  if (node.type === 'element') {
+    const Tag = node.tagName || 'span';
+    const className = Array.isArray(node.properties?.className)
+      ? node.properties.className.join(' ')
+      : node.properties?.className;
+    const children = Array.isArray(node.children)
+      ? node.children.map((child, idx) => renderHastNode(child, `${key}-${idx}`))
+      : null;
+    return (
+      <Tag key={key} className={className}>
+        {children}
+      </Tag>
+    );
+  }
+  return null;
+};
+
+const CodeSourceView = React.memo(({ code, lang, wrapped }) => {
+  const { isDark, classes } = useTheme();
+  const lines = useMemo(() => String(code || '').replace(/\n$/, '').split('\n'), [code]);
+
+  const highlighted = useMemo(() => {
+    const raw = String(code || '').replace(/\n$/, '');
+    if (!raw || raw.length > 50000 || !lang || !lowlight.registered(lang)) {
+      return null;
+    }
+    try {
+      const tree = lowlight.highlight(lang, raw);
+      return tree.children.map((node, idx) => renderHastNode(node, `n-${idx}`));
+    } catch {
+      return null;
+    }
+  }, [code, lang]);
+
+  return (
+    <div
+      className={`min-h-full font-mono text-[13px] leading-6 ${
+        isDark ? 'bg-[#141412] text-[#e5e4df]' : 'bg-[#f6f5f0] text-[#2c2b28]'
+      }`}
+    >
+      <div className="flex min-w-0">
+        {!wrapped && (
+          <div
+            aria-hidden="true"
+            className={`shrink-0 select-none border-r px-3 py-4 text-right tabular-nums ${
+              isDark
+                ? 'border-[rgba(244,243,239,0.06)] text-[#7d7b74]'
+                : 'border-[rgba(24,24,22,0.06)] text-[#87857e]'
+            }`}
+          >
+            {lines.map((_, idx) => (
+              <div key={idx}>{idx + 1}</div>
+            ))}
+          </div>
+        )}
+        <div className={`markdown-body min-w-0 flex-1 overflow-x-auto p-4 ${classes.themeTransition}`}>
+          <pre
+            className={`!m-0 !bg-transparent !p-0 ${
+              wrapped ? 'w-full whitespace-pre-wrap break-words' : 'w-max min-w-full whitespace-pre'
+            }`}
+          >
+            <code className={highlighted ? 'hljs block' : 'block'}>
+              {highlighted || code}
+            </code>
+          </pre>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+CodeSourceView.displayName = 'CodeSourceView';
+
+const ArtifactPanel = ({
+  artifact,
+  artifacts = [],
+  onSelectArtifact,
+  onClose,
+  isWide = false,
+  onToggleWide,
+}) => {
+  const { isDark, classes } = useTheme();
+  const { t } = useLanguage();
+  const previewable = isPreviewableKind(artifact?.kind);
+
+  // 可预览类型默认进入「预览」，纯代码默认进入「源码」；流式生成中的 HTML/SVG 先看源码避免闪错
+  const [tab, setTab] = useState(() => {
+    if (!previewable) return 'source';
+    if ((artifact?.kind === 'html' || artifact?.kind === 'svg') && !artifact?.isComplete) {
+      return 'source';
+    }
+    return 'preview';
+  });
+  const [wrapped, setWrapped] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const switcherRef = useRef(null);
+  const prevArtifactIdRef = useRef(artifact?.id);
+  const prevCompleteRef = useRef(artifact?.isComplete);
+
+  // 切换 Artifact 时重置默认标签页；HTML/SVG 生成完成瞬间自动切到实时预览
+  useEffect(() => {
+    const idChanged = prevArtifactIdRef.current !== artifact?.id;
+    const justCompleted = !prevCompleteRef.current && Boolean(artifact?.isComplete);
+    prevArtifactIdRef.current = artifact?.id;
+    prevCompleteRef.current = artifact?.isComplete;
+
+    if (idChanged) {
+      if (!previewable) setTab('source');
+      else if ((artifact?.kind === 'html' || artifact?.kind === 'svg') && !artifact?.isComplete) {
+        setTab('source');
+      } else {
+        setTab('preview');
+      }
+      setSwitcherOpen(false);
+    } else if (justCompleted && (artifact?.kind === 'html' || artifact?.kind === 'svg')) {
+      setTab('preview');
+    }
+  }, [artifact?.id, artifact?.kind, artifact?.isComplete, previewable]);
+
+  useEffect(() => {
+    if (!switcherOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (!switcherRef.current?.contains(e.target)) setSwitcherOpen(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSwitcherOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [switcherOpen]);
+
+  // Escape 关闭右侧面板（当无弹窗打开时）
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !switcherOpen &&
+        !document.querySelector('.ant-modal-wrap:not([style*="display: none"])')
+      ) {
+        e.preventDefault();
+        onClose?.();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose, switcherOpen]);
+
+  if (!artifact) return null;
+
+  const Icon = KIND_ICON[artifact.kind] || FileCode2;
+  const effectiveTab = previewable ? tab : 'source';
+  const showSwitcher = artifacts.length > 1;
+
+  const handleCopy = async () => {
+    const ok = await copyText(artifact.code || '');
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      antdMessage.error(t('copyFailed'));
+    }
+  };
+
+  const handleDownload = () => {
+    const filename =
+      artifact.meta?.match(/filename\s*=\s*(?:"([^"]+)"|'([^']+)'|(\S+))/i)?.slice(1).find(Boolean) ||
+      inferCodeFilename(artifact.lang);
+    const blob = new Blob([artifact.code || ''], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const renderPreview = () => {
+    if (artifact.kind === 'html') {
+      if (!artifact.isComplete) {
+        return (
+          <div className={`flex h-full flex-col items-center justify-center gap-3 p-6 text-center ${classes.mutedText}`}>
+            <Loader2 size={20} strokeWidth={1.6} className="animate-spin" />
+            <div className="text-sm">{t('artifactPreviewWait')}</div>
+            <button
+              type="button"
+              onClick={() => setTab('source')}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${classes.border} ${classes.text} ${classes.buttonHover}`}
+            >
+              {t('artifactSource')}
+            </button>
+          </div>
+        );
+      }
+      return (
+        <iframe
+          key={`${artifact.id}-${reloadKey}`}
+          title={artifact.title}
+          srcDoc={buildHtmlSrcDoc(artifact.code)}
+          sandbox="allow-scripts allow-forms"
+          referrerPolicy="no-referrer"
+          className="h-full w-full border-0 bg-[#fcfcfb]"
+        />
+      );
+    }
+
+    if (artifact.kind === 'svg') {
+      return (
+        <iframe
+          key={`${artifact.id}-${isDark ? 'd' : 'l'}`}
+          title={artifact.title}
+          srcDoc={buildSvgSrcDoc(artifact.code, isDark)}
+          sandbox=""
+          referrerPolicy="no-referrer"
+          className="h-full w-full border-0"
+        />
+      );
+    }
+
+    if (artifact.kind === 'markdown') {
+      return (
+        <ArtifactContext.Provider value={NESTED_ARTIFACT_CTX}>
+          <div className="mx-auto max-w-[68ch] px-6 py-6 text-[15px] leading-7">
+            <MarkdownRenderer content={artifact.code || ''} isTyping={!artifact.isComplete} />
+          </div>
+        </ArtifactContext.Provider>
+      );
+    }
+
+    if (artifact.kind === 'mermaid') {
+      return (
+        <ArtifactContext.Provider value={NESTED_ARTIFACT_CTX}>
+          <div className="p-5">
+            <MermaidBlock code={artifact.code || ''} isTyping={!artifact.isComplete} />
+          </div>
+        </ArtifactContext.Provider>
+      );
+    }
+
+    return <CodeSourceView code={artifact.code} lang={artifact.lang} wrapped={wrapped} />;
+  };
+
+  return (
+    <aside
+      aria-label={artifact.title}
+      className={`fixed inset-0 h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] z-50 flex flex-col lg:relative lg:inset-auto lg:h-auto lg:pt-0 lg:pb-0 lg:z-20 lg:border-l shrink-0 ${
+        isWide ? 'lg:w-[66%] lg:max-w-[1080px]' : 'lg:w-[46%] xl:w-[48%] lg:min-w-[380px] lg:max-w-[780px]'
+      } ${classes.bg} ${classes.hairline} ${classes.themeTransition}`}
+    >
+      {/* 顶部工具栏：与 ChatHeader 等高（h-14）保持空间基准一致 */}
+      <div
+        className={`h-14 px-3 flex items-center justify-between gap-2 border-b shrink-0 ${classes.panel} ${classes.hairline}`}
+      >
+        <div className="relative flex items-center gap-2 min-w-0 flex-1" ref={switcherRef}>
+          <button
+            type="button"
+            disabled={!showSwitcher}
+            onClick={() => showSwitcher && setSwitcherOpen((v) => !v)}
+            className={`flex items-center gap-2 min-w-0 rounded-[10px] px-2 py-1.5 text-left transition-colors ${
+              showSwitcher ? `${classes.buttonHover} ${classes.focusRing} cursor-pointer` : 'cursor-default'
+            }`}
+          >
+            <Icon size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
+            <span className={`truncate text-sm font-medium ${classes.text}`}>
+              {artifact.title}
+            </span>
+            {showSwitcher && (
+              <ChevronDown
+                size={14}
+                strokeWidth={1.6}
+                className={`shrink-0 ${classes.mutedText} transition-transform duration-150 ${
+                  switcherOpen ? 'rotate-180' : ''
+                }`}
+              />
+            )}
+          </button>
+
+          {switcherOpen && showSwitcher && (
+            <div
+              className={`absolute left-0 top-full mt-1.5 z-40 w-[280px] max-w-[calc(100vw-32px)] max-h-[320px] overflow-y-auto rounded-2xl p-1.5 ${classes.menu}`}
+            >
+              <div className={`px-2.5 pt-1 pb-1.5 text-xs font-medium ${classes.tertiaryText}`}>
+                {t('artifactAllInChat', { n: artifacts.length })}
+              </div>
+              {artifacts.map((item) => {
+                const ItemIcon = KIND_ICON[item.kind] || FileCode2;
+                const active = item.id === artifact.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectArtifact?.(item.id);
+                      setSwitcherOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-xs transition-colors ${
+                      active ? `${classes.accentSoft} font-medium` : `${classes.text} ${classes.buttonHover}`
+                    }`}
+                  >
+                    <ItemIcon size={14} strokeWidth={1.6} className="shrink-0" />
+                    <span className="truncate flex-1">{item.title}</span>
+                    <span className={`font-mono uppercase shrink-0 ${classes.tertiaryText}`}>
+                      {item.kind === 'markdown' ? 'DOC' : item.lang || item.kind}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {previewable && (
+            <div
+              role="tablist"
+              className={`inline-flex items-center rounded-[10px] p-0.5 mr-1 ${classes.subtle}`}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === 'preview'}
+                onClick={() => setTab('preview')}
+                className={`inline-flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-xs font-medium transition-colors ${
+                  effectiveTab === 'preview'
+                    ? isDark
+                      ? 'bg-[#2a2a27] text-[#f4f3ef]'
+                      : 'bg-white text-[#181816] shadow-[0_1px_2px_rgba(24,24,22,0.08)]'
+                    : `${classes.mutedText} ${classes.buttonHover}`
+                }`}
+              >
+                <Eye size={13} strokeWidth={1.6} />
+                <span>{t('artifactPreview')}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === 'source'}
+                onClick={() => setTab('source')}
+                className={`inline-flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-xs font-medium transition-colors ${
+                  effectiveTab === 'source'
+                    ? isDark
+                      ? 'bg-[#2a2a27] text-[#f4f3ef]'
+                      : 'bg-white text-[#181816] shadow-[0_1px_2px_rgba(24,24,22,0.08)]'
+                    : `${classes.mutedText} ${classes.buttonHover}`
+                }`}
+              >
+                <Code2 size={13} strokeWidth={1.6} />
+                <span>{t('artifactSource')}</span>
+              </button>
+            </div>
+          )}
+
+          {effectiveTab === 'preview' && artifact.kind === 'html' && artifact.isComplete && (
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              title={t('artifactReloadPreview')}
+              aria-label={t('artifactReloadPreview')}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+            >
+              <RotateCw size={14} strokeWidth={1.6} />
+            </button>
+          )}
+
+          {effectiveTab === 'source' && (
+            <button
+              type="button"
+              onClick={() => setWrapped((v) => !v)}
+              title={wrapped ? t('codeNoWrap') : t('codeWrap')}
+              aria-label={wrapped ? t('codeNoWrap') : t('codeWrap')}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                wrapped ? classes.accentSoft : `${classes.buttonText} ${classes.buttonHover}`
+              } ${classes.focusRing}`}
+            >
+              <WrapText size={14} strokeWidth={1.6} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleDownload}
+            title={t('download')}
+            aria-label={t('download')}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+          >
+            <Download size={14} strokeWidth={1.6} />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopy}
+            title={copied ? t('codeCopied') : t('copy')}
+            aria-label={copied ? t('codeCopied') : t('copy')}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+          >
+            {copied ? <Check size={14} strokeWidth={1.6} /> : <Copy size={14} strokeWidth={1.6} />}
+          </button>
+
+          {onToggleWide && (
+            <button
+              type="button"
+              onClick={onToggleWide}
+              title={isWide ? t('artifactRestoreWidth') : t('artifactExpandWidth')}
+              aria-label={isWide ? t('artifactRestoreWidth') : t('artifactExpandWidth')}
+              className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+            >
+              {isWide ? <Minimize2 size={14} strokeWidth={1.6} /> : <Maximize2 size={14} strokeWidth={1.6} />}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            title={t('artifactClose')}
+            aria-label={t('artifactClose')}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+          >
+            <X size={16} strokeWidth={1.6} />
+          </button>
+        </div>
+      </div>
+
+      {/* 内容区 */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {effectiveTab === 'preview' ? (
+          renderPreview()
+        ) : (
+          <CodeSourceView code={artifact.code} lang={artifact.lang} wrapped={wrapped} />
+        )}
+      </div>
+    </aside>
+  );
+};
+
+export default ArtifactPanel;

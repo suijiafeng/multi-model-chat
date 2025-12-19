@@ -1,6 +1,7 @@
 import React, { Suspense, useMemo, useRef } from 'react';
 import ErrorBoundary from './ErrorBoundary';
 import { splitStableMarkdown } from '../utils/streamingMarkdown';
+import { extractArtifactsFromText } from '../utils/artifacts';
 
 // 重量级渲染器（react-markdown + highlight.js + KaTeX）拆分为独立异步 chunk。
 // 本模块一加载就主动预取该 chunk，通常在第一条 AI 消息出现前就已就绪。
@@ -34,10 +35,14 @@ const MarkdownRenderer = ({ content, isTyping = false }) => {
     return splitStableMarkdown(content);
   }, [content, isTyping]);
 
-  if (!content) return null;
-
   const stableStr =
     stable === lastStableRef.current ? lastStableRef.current : (lastStableRef.current = stable);
+  const stableBlockCount = useMemo(
+    () => (stableStr ? extractArtifactsFromText(stableStr).length : 0),
+    [stableStr]
+  );
+
+  if (!content) return null;
 
   return (
     // 消息级错误边界：单条消息的 Markdown/公式/图表渲染崩溃时降级为纯文本，
@@ -50,11 +55,15 @@ const MarkdownRenderer = ({ content, isTyping = false }) => {
         {stableStr ? (
           <>
             {/* 稳定前缀：新块完成前内容不变，memo 命中，零重解析 */}
-            <MarkdownContent content={stableStr} isTyping={false} />
-            <MarkdownContent content={tail} isTyping={isTyping} />
+            <MarkdownContent content={stableStr} isTyping={false} blockIndexOffset={0} />
+            <MarkdownContent
+              content={tail}
+              isTyping={isTyping}
+              blockIndexOffset={stableBlockCount}
+            />
           </>
         ) : (
-          <MarkdownContent content={tail} isTyping={isTyping} />
+          <MarkdownContent content={tail} isTyping={isTyping} blockIndexOffset={0} />
         )}
       </Suspense>
     </ErrorBoundary>

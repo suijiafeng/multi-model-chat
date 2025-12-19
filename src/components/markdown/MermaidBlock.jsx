@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { message as antdMessage } from 'antd';
+import { Copy, Check, PanelRightOpen } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useArtifactContext } from '../../contexts/ArtifactContext';
 import { useLanguage } from '../../hooks';
+import { copyText } from '../../utils/clipboard';
+import { buildArtifactId, inferArtifactTitle } from '../../utils/artifacts';
 
 // mermaid 体积很大（~1MB+），首次遇到 mermaid 代码块时才懒加载
 let mermaidPromise = null;
@@ -19,12 +24,40 @@ let renderSeq = 0;
  * - 生成完成后渲染为图表，可切换查看源码；
  * - 解析失败时回退到源码展示并附错误提示。
  */
-const MermaidBlock = React.memo(({ code, isTyping }) => {
+const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }) => {
   const { isDark } = useTheme();
   const { t } = useLanguage();
+  const { openArtifact, messageId } = useArtifactContext();
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
   const [showSource, setShowSource] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleOpenPanel = () => {
+    openArtifact?.({
+      id: buildArtifactId(messageId, blockIndex),
+      messageId,
+      blockIndex,
+      lang: 'mermaid',
+      kind: 'mermaid',
+      meta,
+      code,
+      lineCount: code ? code.split('\n').length : 0,
+      title: inferArtifactTitle({ lang: 'mermaid', code, meta }),
+      isComplete: !isTyping,
+      collapsed: false,
+    });
+  };
+
+  const handleCopy = async () => {
+    const ok = await copyText(code);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      antdMessage.error(t('copyFailed'));
+    }
+  };
 
   useEffect(() => {
     if (isTyping || !code.trim()) return;
@@ -54,33 +87,62 @@ const MermaidBlock = React.memo(({ code, isTyping }) => {
     </pre>
   );
 
+  const chromeBtn = isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]';
+
   return (
     <div
-      className={`my-4 min-w-0 max-w-full overflow-hidden rounded-lg border ${
-        isDark ? 'border-white/10 bg-[#1b1b1b] text-[#d4d4d4]' : 'border-black/10 bg-white text-gray-800'
+      className={`my-4 min-w-0 max-w-full overflow-hidden rounded-xl border ${
+        isDark
+          ? 'bg-[#141412] text-[#e5e4df] border-[rgba(244,243,239,0.08)]'
+          : 'bg-[#f6f5f0] text-[#2c2b28] border-[rgba(24,24,22,0.08)]'
       }`}
     >
       <div
-        className={`flex items-center justify-between px-3 py-1.5 text-[12px] select-none ${
-          isDark ? 'bg-[#2d2d2d] text-gray-400' : 'bg-gray-50 text-gray-500'
+        className={`flex items-center justify-between border-b px-3.5 py-2 text-xs select-none ${
+          isDark
+            ? 'bg-[#22221f] text-[#a3a19a] border-[rgba(244,243,239,0.06)]'
+            : 'bg-[#eae8e2] text-[#63615b] border-[rgba(24,24,22,0.06)]'
         }`}
       >
         <span className="font-mono font-medium tracking-normal">mermaid</span>
-        {!isTyping && !error && svg && (
+        <div className="flex items-center gap-3">
+          {openArtifact && (
+            <button
+              type="button"
+              onClick={handleOpenPanel}
+              title={t('artifactOpenInPanel')}
+              aria-label={t('artifactOpenInPanel')}
+              className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+            >
+              <PanelRightOpen size={13} strokeWidth={1.6} />
+              <span className="hidden sm:inline">{t('artifactPreview')}</span>
+            </button>
+          )}
           <button
-            onClick={() => setShowSource((v) => !v)}
-            className={`transition-colors duration-150 ease-out ${isDark ? 'hover:text-white' : 'hover:text-black'}`}
+            type="button"
+            onClick={handleCopy}
+            className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
           >
-            {showSource ? t('mermaidChart') : t('mermaidSource')}
+            {copied ? <Check size={13} strokeWidth={1.6} /> : <Copy size={13} strokeWidth={1.6} />}
+            <span>{copied ? t('codeCopied') : t('copy')}</span>
           </button>
-        )}
+          {!isTyping && !error && svg && (
+            <button
+              type="button"
+              onClick={() => setShowSource((v) => !v)}
+              className={`transition-colors duration-150 ease-out ${chromeBtn}`}
+            >
+              {showSource ? t('mermaidChart') : t('mermaidSource')}
+            </button>
+          )}
+        </div>
       </div>
       {isTyping || !svg || error || showSource ? (
         <>
           {sourceView}
           {error && !isTyping && (
-            <div className={`px-4 pb-3 text-[13px] ${isDark ? 'text-red-300' : 'text-red-600'}`}>
-              图表渲染失败：{error}
+            <div className={`px-4 pb-3 text-xs ${isDark ? 'text-[#d49585]' : 'text-[#9a5b4a]'}`}>
+              {t('mermaidError', { msg: error })}
             </div>
           )}
         </>

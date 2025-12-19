@@ -21,7 +21,7 @@ import sql from 'highlight.js/lib/languages/sql';
 import yaml from 'highlight.js/lib/languages/yaml';
 import markdown from 'highlight.js/lib/languages/markdown';
 
-const lowlight = createLowlight({
+export const lowlight = createLowlight({
   javascript,
   typescript,
   python,
