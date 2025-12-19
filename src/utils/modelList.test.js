@@ -5,8 +5,6 @@ import {
   filterChatModels,
   pickProbeModel,
   usesMaxCompletionTokens,
-  buildProbeBody,
-  isTokenLimitParamError,
   maskApiKey,
 } from './modelList';
 
@@ -101,7 +99,7 @@ describe('pickProbeModel', () => {
   });
 });
 
-describe('usesMaxCompletionTokens & buildProbeBody & isTokenLimitParamError', () => {
+describe('usesMaxCompletionTokens', () => {
   it('detects OpenAI reasoning and GPT-5+ models', () => {
     expect(usesMaxCompletionTokens('gpt-5')).toBe(true);
     expect(usesMaxCompletionTokens('openai/gpt-5-mini')).toBe(true);
@@ -109,30 +107,6 @@ describe('usesMaxCompletionTokens & buildProbeBody & isTokenLimitParamError', ()
     expect(usesMaxCompletionTokens('o4-mini')).toBe(true);
     expect(usesMaxCompletionTokens('gpt-4o')).toBe(false);
     expect(usesMaxCompletionTokens('deepseek-chat')).toBe(false);
-  });
-
-  it('builds probe payload with appropriate token limit field', () => {
-    expect(buildProbeBody('gpt-5', true)).toEqual({
-      model: 'gpt-5',
-      messages: [{ role: 'user', content: 'Hi' }],
-      stream: false,
-      max_completion_tokens: 32,
-    });
-    expect(buildProbeBody('deepseek-chat', false)).toEqual({
-      model: 'deepseek-chat',
-      messages: [{ role: 'user', content: 'Hi' }],
-      stream: false,
-      max_tokens: 16,
-    });
-  });
-
-  it('matches HTTP 400 token parameter errors only', () => {
-    expect(
-      isTokenLimitParamError(400, "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.")
-    ).toBe(true);
-    expect(isTokenLimitParamError(400, "Unknown parameter: 'max_completion_tokens'")).toBe(true);
-    expect(isTokenLimitParamError(401, 'Invalid max_tokens')).toBe(false);
-    expect(isTokenLimitParamError(400, 'Invalid model')).toBe(false);
   });
 });
 

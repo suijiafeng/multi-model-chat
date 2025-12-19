@@ -1,7 +1,4 @@
 import { describe, it, expect, vi } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   normalizeCompat,
   normalizeCustomHeaders,
@@ -17,17 +14,7 @@ import {
   buildProtocolProbeBody,
   adaptRequestBodyOn400,
   fetchJsonWithAdaptiveRetry,
-} from './protocol';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-describe('protocol parity between frontend and server', () => {
-  it('keeps src/apis/providers/protocol.js and server/src/llmProtocol.js byte-identical', () => {
-    const frontendPath = path.resolve(__dirname, 'protocol.js');
-    const backendPath = path.resolve(__dirname, '../../../server/src/llmProtocol.js');
-    expect(fs.readFileSync(frontendPath, 'utf8')).toBe(fs.readFileSync(backendPath, 'utf8'));
-  });
-});
+} from '../../../shared/llmProtocol';
 
 describe('compat normalization & declarative dialect resolution', () => {
   it('strips auto/invalid compat entries', () => {

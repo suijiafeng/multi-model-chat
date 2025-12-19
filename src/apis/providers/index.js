@@ -1,6 +1,5 @@
 import { DemoProvider } from './demo';
 import { OpenAIProvider } from './openai';
-import { OllamaProvider } from './ollama';
 import { BackendProvider } from './backend';
 
 class ProviderRegistry {
@@ -8,14 +7,13 @@ class ProviderRegistry {
     this.providers = {
       demo: new DemoProvider(),
       custom: new OpenAIProvider(),
-      ollama: new OllamaProvider(),
       backend: new BackendProvider(),
     };
   }
 
   /**
    * Get provider instance by name.
-   * @param {string} name - Provider identifier ('demo', 'custom', 'ollama', 'backend')
+   * @param {string} name - Provider identifier ('demo', 'custom', 'backend')
    * @returns {BaseProvider} Provider instance
    */
   getProvider(name) {

@@ -3,7 +3,7 @@ import {
   normalizeOpenAiUrls as normalizeOpenAiUrlsBase,
   usesMaxCompletionTokens as usesMaxCompletionTokensBase,
   maskApiKey as maskApiKeyBase,
-} from '../apis/providers/protocol';
+} from '../../shared/llmProtocol';
 
 const NON_CHAT_PREFIX_RE =
   /(?:^|\/)(?:whisper|tts(?:-|$)|dall-e|sora|omni-moderation|text-moderation|text-embedding|babbage|davinci|ada(?:-|$)|curie|gpt-image|image-generation)/i;
@@ -70,18 +70,6 @@ export const pickProbeModel = ({
 
 /** OpenAI o1/o3/o4 及 GPT-5+ 系列要求 max_completion_tokens，拒绝 max_tokens */
 export const usesMaxCompletionTokens = usesMaxCompletionTokensBase;
-
-/** 构造最小可用性探测请求体 */
-export const buildProbeBody = (model, useCompletionTokens = usesMaxCompletionTokens(model)) => ({
-  model,
-  messages: [{ role: 'user', content: 'Hi' }],
-  stream: false,
-  ...(useCompletionTokens ? { max_completion_tokens: 32 } : { max_tokens: 16 }),
-});
-
-/** 是否为 token 上限参数名不兼容导致的 400 错误 */
-export const isTokenLimitParamError = (status, detail) =>
-  status === 400 && /max_(?:completion_)?tokens/i.test(String(detail || ''));
 
 /** 生成不泄露主体的 API Key 尾号脱敏标识 */
 export const maskApiKey = maskApiKeyBase;

@@ -17,7 +17,7 @@ import { USE_LOCAL_DATA, DEFAULT_LLM_PROVIDER, DEFAULT_LLM_MODEL } from '../cons
 import { PROVIDER_PRESETS } from '../constants/providerPresets';
 import { encryptString, decryptString, isEncrypted } from '../utils/keyVault';
 import { maskApiKey } from '../utils/modelList';
-import { normalizeCompat } from '../apis/providers/protocol';
+import { normalizeCompat } from '../../shared/llmProtocol';
 
 const KEYS = {
   provider: 'llm_provider',
@@ -483,7 +483,7 @@ export const resolveProviderName = () => {
   // 没有可用服务商、也不在演示环境：交给部署方配置的默认值
   return DEFAULT_LLM_PROVIDER === 'custom' || DEFAULT_LLM_PROVIDER === 'demo'
     ? DEFAULT_LLM_PROVIDER
-    : 'ollama';
+    : 'demo';
 };
 
 /** 当前生效的模型显示名（模型选择器 / 发请求时用） */

@@ -3,14 +3,9 @@
 import request from './config';
 import { WEBUI_API_BASE_URL } from '../constants';
 
-export const getBackendLlmConfig = () => request.get(`${WEBUI_API_BASE_URL}/llm/config`);
-
-// provider 区分上游接口类型：'custom'=OpenAI 兼容层，'ollama'=Ollama 原生 /api/chat，'anthropic'=Anthropic 原生。
-export const saveBackendLlmConfig = ({ apiUrl, apiKey, model, provider = 'custom', clearApiKey = false }) =>
-  request.put(`${WEBUI_API_BASE_URL}/llm/config`, { provider, apiUrl, apiKey, model, clearApiKey });
-
 export const getBackendLlmProfiles = () => request.get(`${WEBUI_API_BASE_URL}/llm/profiles`);
 
+// provider 区分上游接口类型：'custom'=OpenAI 兼容层，'ollama'=Ollama 原生 /api/chat，'anthropic'=Anthropic 原生。
 export const saveBackendLlmProfiles = ({ profiles, activeProfileId }) =>
   request.put(`${WEBUI_API_BASE_URL}/llm/profiles`, { profiles, activeProfileId });
 

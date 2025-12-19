@@ -1,7 +1,4 @@
 // Pure zero-dependency LLM protocol & dialect adapter shared by browser and server.
-// Keep src/apis/providers/protocol.js and server/src/llmProtocol.js byte-identical
-// (enforced by src/apis/providers/protocol.test.js) because Docker builds server/
-// separately from the frontend context.
 
 export const ANTHROPIC_VERSION = '2023-06-01';
 

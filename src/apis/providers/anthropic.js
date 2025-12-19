@@ -11,7 +11,7 @@ import {
   buildAnthropicMessagesBody,
   buildProviderHeaders,
   fetchJsonWithAdaptiveRetry,
-} from './protocol';
+} from '../../../shared/llmProtocol';
 
 export { ANTHROPIC_VERSION, normalizeAnthropicUrls, toAnthropicMessages };
 

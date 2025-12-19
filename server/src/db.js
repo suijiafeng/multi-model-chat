@@ -24,15 +24,6 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
-  CREATE TABLE IF NOT EXISTS llm_configs (
-    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL DEFAULT 'custom',
-    api_url TEXT NOT NULL DEFAULT '',
-    api_key_encrypted TEXT NOT NULL DEFAULT '',
-    model TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL
-  );
-
   CREATE TABLE IF NOT EXISTS llm_profiles (
     id TEXT NOT NULL,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -82,6 +73,56 @@ if (!profileCols.includes('compat_json')) {
   db.exec("ALTER TABLE llm_profiles ADD COLUMN compat_json TEXT NOT NULL DEFAULT '{}'");
 }
 
+// 一次性幂等迁移：旧版单配置表 llm_configs 若仍存在且对应用户尚无 llm_profiles，则迁入 llm_profiles
+export const migrateLegacyLlmConfigs = db.transaction(() => {
+  const hasLegacyTable = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'llm_configs'")
+    .get();
+  if (!hasLegacyTable) return 0;
+
+  const legacyRows = db
+    .prepare(
+      `SELECT c.user_id, c.provider, c.api_url, c.api_key_encrypted, c.model, c.updated_at
+       FROM llm_configs c
+       WHERE TRIM(c.api_url) != ''
+         AND NOT EXISTS (SELECT 1 FROM llm_profiles p WHERE p.user_id = c.user_id)`
+    )
+    .all();
+
+  if (legacyRows.length === 0) return 0;
+
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO llm_profiles (
+       id, user_id, name, provider, api_url, api_key_encrypted,
+       models_json, enabled_models_json, model, compat_json, is_active, updated_at
+     ) VALUES (
+       'default', @userId, @name, @provider, @apiUrl, @apiKeyEncrypted,
+       @modelsJson, @enabledModelsJson, @model, '{}', 1, @updatedAt
+     )`
+  );
+
+  for (const row of legacyRows) {
+    const provider = ['custom', 'ollama', 'anthropic'].includes(row.provider) ? row.provider : 'custom';
+    const name = provider === 'ollama' ? 'Ollama' : provider === 'anthropic' ? 'Anthropic' : 'Default';
+    const model = (row.model || '').trim();
+    const modelsJson = JSON.stringify(model ? [model] : []);
+    insert.run({
+      userId: row.user_id,
+      name,
+      provider,
+      apiUrl: row.api_url,
+      apiKeyEncrypted: row.api_key_encrypted || '',
+      modelsJson,
+      enabledModelsJson: modelsJson,
+      model,
+      updatedAt: row.updated_at || new Date().toISOString(),
+    });
+  }
+  return legacyRows.length;
+});
+
+migrateLegacyLlmConfigs();
+
 // ──────────────────────────────────────────────
 // 用户
 // ──────────────────────────────────────────────
@@ -97,33 +138,6 @@ export const insertUser = (user) => {
      VALUES (@id, @name, @email, @password_hash, @profile_image_url, @created_at)`
   ).run(user);
   return findUserById(user.id);
-};
-
-// ──────────────────────────────────────────────
-// LLM 配置
-// ──────────────────────────────────────────────
-
-export const getLlmConfig = (userId) =>
-  db.prepare('SELECT * FROM llm_configs WHERE user_id = ?').get(userId);
-
-export const upsertLlmConfig = (userId, { provider, apiUrl, apiKeyEncrypted, model }) => {
-  db.prepare(
-    `INSERT INTO llm_configs (user_id, provider, api_url, api_key_encrypted, model, updated_at)
-     VALUES (@userId, @provider, @apiUrl, @apiKeyEncrypted, @model, @updatedAt)
-     ON CONFLICT(user_id) DO UPDATE SET
-       provider = excluded.provider,
-       api_url = excluded.api_url,
-       api_key_encrypted = excluded.api_key_encrypted,
-       model = excluded.model,
-       updated_at = excluded.updated_at`
-  ).run({
-    userId,
-    provider,
-    apiUrl,
-    apiKeyEncrypted,
-    model,
-    updatedAt: new Date().toISOString(),
-  });
 };
 
 // ──────────────────────────────────────────────

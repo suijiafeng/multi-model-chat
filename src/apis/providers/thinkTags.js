@@ -18,7 +18,7 @@ import {
   buildProviderThinkParams,
   buildSamplingParams,
   supportsStreamUsage,
-} from './protocol';
+} from '../../../shared/llmProtocol';
 
 export { buildProviderThinkParams, buildSamplingParams, supportsStreamUsage };
 

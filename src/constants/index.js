@@ -21,8 +21,6 @@ export const WEBUI_BASE_URL = import.meta.env.VITE_WEBUI_BASE_URL !== undefined
 
 export const WEBUI_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1`;
 
-export const OLLAMA_API_BASE_URL = `${WEBUI_BASE_URL}/ollama`;
-
 // 免登录体验：点击即用，不需要输入邮箱密码，聊天记录与本机配置持久保留在当前浏览器中；
 // 登录自托管服务器后可启用跨设备同步。
 export const GUEST_ACCOUNT = {

@@ -7,7 +7,7 @@ import {
   fetchJsonWithAdaptiveRetry,
   isAnthropicUpstream,
   normalizeOpenAiUrls,
-} from './protocol';
+} from '../../../shared/llmProtocol';
 import { AnthropicProvider } from './anthropic';
 import { formatHttpStatusError } from '../../utils/errorDisplay';
 import i18n from '../../locales/i18n';

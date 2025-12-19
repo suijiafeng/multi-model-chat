@@ -1,6 +1,10 @@
 node_modules
 dist
-server
+server/node_modules
+server/data
+server/test
+server/*.md
+server/.env*
 screenshot
 docs
 backups

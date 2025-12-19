@@ -8,8 +8,6 @@
 
 import { Router } from 'express';
 import {
-  getLlmConfig,
-  upsertLlmConfig,
   getLlmProfiles,
   getLlmProfileById,
   getActiveLlmProfile,
@@ -33,7 +31,7 @@ import {
   normalizeOllamaChatUrl,
   normalizeOpenAiUrls,
   toOllamaMessage,
-} from '../llmProtocol.js';
+} from '../../../shared/llmProtocol.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -59,95 +57,33 @@ const readUpstreamError = async (upstream) => {
   }
 };
 
-// 读取当前用户保存的配置。出于安全考虑不回传明文 Key，只回传是否已配置。
-router.get('/config', (req, res) => {
-  const config = getLlmConfig(req.session.userId);
-  if (!config) {
-    return res.json({ provider: 'custom', apiUrl: '', model: '', hasApiKey: false });
-  }
-  res.json({
-    provider: config.provider,
-    apiUrl: config.api_url,
-    model: config.model,
-    hasApiKey: Boolean(config.api_key_encrypted),
-  });
-});
-
-// 保存/更新配置。apiKey 为空字符串时默认"保留原有 Key 不变"（避免每次保存都要求重新输入）；
-// 显式传入 clearApiKey: true 时清空已保存密钥。
-router.put('/config', (req, res) => {
-  const { provider = 'custom', apiUrl = '', apiKey, model = '', clearApiKey = false } = req.body || {};
-  if (!model.trim()) return res.status(400).json({ message: '请填写模型名称' });
-
-  // 在落库这一步就把地址挡住：存进去的都是已校验的地址，后续每个转发点仍会再校验一次
-  // （防止有人直接改数据库），但用户能在设置页立刻看到错误提示，而不是保存成功、发消息才报错。
-  let normalized;
-  try {
-    normalized = parseUpstreamUrl(apiUrl).toString();
-  } catch (error) {
-    if (error instanceof UpstreamUrlError) return res.status(400).json({ message: error.message });
-    throw error;
-  }
-
-  const existing = getLlmConfig(req.session.userId);
-  const apiKeyEncrypted =
-    apiKey && apiKey.trim()
-      ? encrypt(apiKey.trim())
-      : clearApiKey === true
-      ? ''
-      : existing?.api_key_encrypted || '';
-
-  upsertLlmConfig(req.session.userId, { provider, apiUrl: normalized, apiKeyEncrypted, model: model.trim() });
-  res.json({ ok: true });
-});
-
 // 读取当前用户的多服务商配置列表（仅返回 hasApiKey 与脱敏尾号，绝不回传明文 Key）。
-// 若 llm_profiles 为空但旧单配置表有记录，则返回一条兼容映射条目。
 router.get('/profiles', (req, res) => {
   const rows = getLlmProfiles(req.session.userId);
-  if (rows.length > 0) {
-    const profiles = rows.map((p) => {
-      const plain = decrypt(p.api_key_encrypted || '');
-      return {
-        id: p.id,
-        name: p.name,
-        provider: p.provider,
-        apiUrl: p.api_url,
-        hasApiKey: Boolean(p.api_key_encrypted),
-        apiKeyMask: maskApiKey(plain),
-        models: p.models,
-        enabledModels: p.enabledModels,
-        model: p.model,
-        compat: normalizeCompat(p.compat),
-        isActive: p.isActive,
-      };
-    });
-    const active = profiles.find((p) => p.isActive) || profiles[0];
-    return res.json({ profiles, activeProfileId: active?.id || '' });
-  }
-
-  const legacy = getLlmConfig(req.session.userId);
-  if (!legacy || !legacy.api_url) {
+  if (rows.length === 0) {
     return res.json({ profiles: [], activeProfileId: '' });
   }
-  const plain = decrypt(legacy.api_key_encrypted || '');
-  const single = {
-    id: 'default',
-    name: legacy.provider === 'ollama' ? 'Ollama' : legacy.provider === 'anthropic' ? 'Anthropic' : 'Default',
-    provider: legacy.provider || 'custom',
-    apiUrl: legacy.api_url,
-    hasApiKey: Boolean(legacy.api_key_encrypted),
-    apiKeyMask: maskApiKey(plain),
-    models: legacy.model ? [legacy.model] : [],
-    enabledModels: legacy.model ? [legacy.model] : [],
-    model: legacy.model || '',
-    compat: {},
-    isActive: true,
-  };
-  res.json({ profiles: [single], activeProfileId: 'default' });
+  const profiles = rows.map((p) => {
+    const plain = decrypt(p.api_key_encrypted || '');
+    return {
+      id: p.id,
+      name: p.name,
+      provider: p.provider,
+      apiUrl: p.api_url,
+      hasApiKey: Boolean(p.api_key_encrypted),
+      apiKeyMask: maskApiKey(plain),
+      models: p.models,
+      enabledModels: p.enabledModels,
+      model: p.model,
+      compat: normalizeCompat(p.compat),
+      isActive: p.isActive,
+    };
+  });
+  const active = profiles.find((p) => p.isActive) || profiles[0];
+  return res.json({ profiles, activeProfileId: active?.id || '' });
 });
 
-// 保存多服务商配置列表，同时把当前激活条目镜像回 llm_configs 以兼容旧调用方。
+// 保存多服务商配置列表。
 router.put('/profiles', (req, res) => {
   const { profiles = [], activeProfileId = '' } = req.body || {};
   if (!Array.isArray(profiles)) {
@@ -155,7 +91,6 @@ router.put('/profiles', (req, res) => {
   }
 
   const existingById = new Map(getLlmProfiles(req.session.userId).map((p) => [p.id, p]));
-  const legacy = getLlmConfig(req.session.userId);
 
   const validInput = profiles.filter((p) => p && typeof p.apiUrl === 'string' && p.apiUrl.trim());
   const prepared = [];
@@ -168,7 +103,7 @@ router.put('/profiles', (req, res) => {
       throw error;
     }
 
-    const prev = existingById.get(p.id) || (p.id === 'default' ? legacy : null);
+    const prev = existingById.get(p.id);
     const apiKeyEncrypted =
       p.apiKey && String(p.apiKey).trim()
         ? encrypt(String(p.apiKey).trim())
@@ -212,14 +147,6 @@ router.put('/profiles', (req, res) => {
   if (active) active.isActive = true;
 
   replaceLlmProfiles(req.session.userId, prepared);
-  if (active) {
-    upsertLlmConfig(req.session.userId, {
-      provider: active.provider,
-      apiUrl: active.apiUrl,
-      apiKeyEncrypted: active.apiKeyEncrypted,
-      model: active.model,
-    });
-  }
   res.json({ ok: true, activeProfileId: active?.id || '' });
 });
 
@@ -264,8 +191,7 @@ router.get('/models', async (req, res) => {
   const profileId = typeof req.query.profileId === 'string' ? req.query.profileId : '';
   const saved =
     (profileId && getLlmProfileById(req.session.userId, profileId)) ||
-    getActiveLlmProfile(req.session.userId) ||
-    getLlmConfig(req.session.userId);
+    getActiveLlmProfile(req.session.userId);
   const apiUrl = (saved?.api_url || '').trim();
   if (!apiUrl) return res.status(400).json({ message: '尚未配置 API 接口地址' });
   await fetchUpstreamModels(
@@ -328,9 +254,7 @@ router.post('/models/test', async (req, res) => {
   const url = apiUrl.trim();
   if (!url) return res.status(400).json({ message: '请填写 API 接口地址' });
 
-  const saved =
-    (profileId && getLlmProfileById(req.session.userId, profileId)) ||
-    getLlmConfig(req.session.userId);
+  const saved = profileId ? getLlmProfileById(req.session.userId, profileId) : null;
   const key = apiKey.trim() || decrypt(saved?.api_key_encrypted || '');
   const resolvedCompat = normalizeCompat(compat ?? saved?.compat);
   if (model.trim()) {
@@ -605,8 +529,7 @@ router.post('/chat/completions', chatRateLimiter, async (req, res) => {
   const { messages, model, think, options = {}, profileId = '' } = req.body || {};
   const config =
     (profileId && getLlmProfileById(req.session.userId, profileId)) ||
-    getActiveLlmProfile(req.session.userId) ||
-    getLlmConfig(req.session.userId);
+    getActiveLlmProfile(req.session.userId);
   if (!config?.api_url) {
     return res.status(400).json({ message: '尚未配置模型服务，请先在设置里保存 API 地址' });
   }

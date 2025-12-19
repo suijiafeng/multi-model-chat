@@ -172,7 +172,7 @@ test('登录链路：注册→me→重登录换会话ID→退出后全部 401', 
   // 退出销毁服务端会话，旧 cookie 全部失效
   const so = await fetch(`${base}/auths/signout`, { method: 'POST', headers: { Cookie: cookieB } });
   assert.equal(so.status, 200);
-  for (const url of [`${base}/auths/me`, `${base}/llm/config`]) {
+  for (const url of [`${base}/auths/me`, `${base}/llm/profiles`]) {
     const r = await fetch(url, { headers: { Cookie: cookieB } });
     assert.equal(r.status, 401, `退出后 ${url} 应拒绝`);
   }
@@ -180,7 +180,7 @@ test('登录链路：注册→me→重登录换会话ID→退出后全部 401', 
 
 test('未登录访问受保护接口一律 401', async () => {
   for (const [method, url] of [
-    ['GET', `${base}/llm/config`],
+    ['GET', `${base}/llm/profiles`],
     ['GET', `${base}/llm/models`],
     ['POST', `${base}/llm/chat/completions`],
   ]) {
@@ -189,7 +189,7 @@ test('未登录访问受保护接口一律 401', async () => {
   }
 });
 
-test('LLM 配置：密文落库、不回显、留空保留旧 Key', async () => {
+test('LLM 配置：密文落库、不回显、留空保留旧 Key、支持清空', async () => {
   const su = await fetch(`${base}/auths/signup`, {
     method: 'POST', headers: json,
     body: JSON.stringify({ name: 't', email: 't2@e.com', password: 'secret1' }),
@@ -197,48 +197,103 @@ test('LLM 配置：密文落库、不回显、留空保留旧 Key', async () => 
   const cookie = cookieOf(su);
   const apiUrl = `http://localhost:${fakeUpstreamPort}/v1`;
 
-  const sv = await fetch(`${base}/llm/config`, {
+  const sv = await fetch(`${base}/llm/profiles`, {
     method: 'PUT', headers: { ...json, Cookie: cookie },
-    body: JSON.stringify({ provider: 'custom', apiUrl, apiKey: 'sk-plain-secret', model: 'fake-a' }),
+    body: JSON.stringify({
+      activeProfileId: 'p-main',
+      profiles: [{
+        id: 'p-main', name: 'Main', provider: 'custom', apiUrl,
+        apiKey: 'sk-plain-secret', models: ['fake-a', 'fake-b'], enabledModels: ['fake-a'], model: 'fake-a',
+      }],
+    }),
   });
   assert.equal(sv.status, 200);
 
   // 直接查库确认密文形态
   const { db } = await import('../src/db.js');
   const row = db.prepare(
-    "SELECT api_key_encrypted FROM llm_configs WHERE user_id=(SELECT id FROM users WHERE email='t2@e.com')"
+    "SELECT api_key_encrypted FROM llm_profiles WHERE user_id=(SELECT id FROM users WHERE email='t2@e.com') AND id='p-main'"
   ).get();
   assert.ok(!row.api_key_encrypted.includes('sk-plain-secret'), '库内不得出现明文');
 
-  // 回读只有 hasApiKey 布尔
-  const cg = await fetch(`${base}/llm/config`, { headers: { Cookie: cookie } });
+  // 回读只有 hasApiKey 布尔与脱敏尾号
+  const cg = await fetch(`${base}/llm/profiles`, { headers: { Cookie: cookie } });
   const cfg = await cg.json();
-  assert.equal(cfg.hasApiKey, true);
+  assert.equal(cfg.profiles[0].hasApiKey, true);
   assert.ok(!JSON.stringify(cfg).includes('sk-plain-secret'), '回读不得回显明文');
 
   // apiKey 留空更新 → 旧密文保留
-  await fetch(`${base}/llm/config`, {
+  await fetch(`${base}/llm/profiles`, {
     method: 'PUT', headers: { ...json, Cookie: cookie },
-    body: JSON.stringify({ provider: 'custom', apiUrl, apiKey: '', model: 'fake-b' }),
+    body: JSON.stringify({
+      activeProfileId: 'p-main',
+      profiles: [{
+        id: 'p-main', name: 'Main', provider: 'custom', apiUrl,
+        apiKey: '', models: ['fake-a', 'fake-b'], enabledModels: ['fake-b'], model: 'fake-b',
+      }],
+    }),
   });
   const row2 = db.prepare(
-    "SELECT api_key_encrypted, model FROM llm_configs WHERE user_id=(SELECT id FROM users WHERE email='t2@e.com')"
+    "SELECT api_key_encrypted, model FROM llm_profiles WHERE user_id=(SELECT id FROM users WHERE email='t2@e.com') AND id='p-main'"
   ).get();
   assert.equal(row2.api_key_encrypted, row.api_key_encrypted, '留空应保留旧 Key');
   assert.equal(row2.model, 'fake-b');
 
   // clearApiKey: true → 清空密文，GET 返回 hasApiKey: false
-  const clr = await fetch(`${base}/llm/config`, {
+  const clr = await fetch(`${base}/llm/profiles`, {
     method: 'PUT', headers: { ...json, Cookie: cookie },
-    body: JSON.stringify({ provider: 'custom', apiUrl, apiKey: '', clearApiKey: true, model: 'fake-b' }),
+    body: JSON.stringify({
+      activeProfileId: 'p-main',
+      profiles: [{
+        id: 'p-main', name: 'Main', provider: 'custom', apiUrl,
+        apiKey: '', clearApiKey: true, models: ['fake-b'], enabledModels: ['fake-b'], model: 'fake-b',
+      }],
+    }),
   });
   assert.equal(clr.status, 200);
   const row3 = db.prepare(
-    "SELECT api_key_encrypted FROM llm_configs WHERE user_id=(SELECT id FROM users WHERE email='t2@e.com')"
+    "SELECT api_key_encrypted FROM llm_profiles WHERE user_id=(SELECT id FROM users WHERE email='t2@e.com') AND id='p-main'"
   ).get();
   assert.equal(row3.api_key_encrypted, '', 'clearApiKey 应清空密文');
-  const cgAfter = await fetch(`${base}/llm/config`, { headers: { Cookie: cookie } });
-  assert.equal((await cgAfter.json()).hasApiKey, false);
+  const cgAfter = await fetch(`${base}/llm/profiles`, { headers: { Cookie: cookie } });
+  assert.equal((await cgAfter.json()).profiles[0].hasApiKey, false);
+});
+
+test('启动迁移：旧表 llm_configs 自动幂等迁入 llm_profiles', async () => {
+  const su = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 'legacy', email: 'legacy@e.com', password: 'secret1' }),
+  });
+  const cookie = cookieOf(su);
+  const { db, migrateLegacyLlmConfigs } = await import('../src/db.js');
+  const { encrypt } = await import('../src/crypto.js');
+  const user = db.prepare("SELECT id FROM users WHERE email='legacy@e.com'").get();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS llm_configs (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL DEFAULT 'custom',
+      api_url TEXT NOT NULL DEFAULT '',
+      api_key_encrypted TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    )
+  `);
+  db.prepare(
+    `INSERT OR REPLACE INTO llm_configs (user_id, provider, api_url, api_key_encrypted, model, updated_at)
+     VALUES (?, 'anthropic', 'https://api.anthropic.com/v1', ?, 'claude-test', '2025-12-01T00:00:00.000Z')`
+  ).run(user.id, encrypt('sk-legacy-1234'));
+
+  assert.equal(migrateLegacyLlmConfigs(), 1);
+  assert.equal(migrateLegacyLlmConfigs(), 0, '重复迁移应幂等');
+
+  const res = await fetch(`${base}/llm/profiles`, { headers: { Cookie: cookie } });
+  const data = await res.json();
+  assert.equal(data.activeProfileId, 'default');
+  assert.equal(data.profiles.length, 1);
+  assert.equal(data.profiles[0].provider, 'anthropic');
+  assert.equal(data.profiles[0].model, 'claude-test');
+  assert.equal(data.profiles[0].hasApiKey, true);
+  assert.equal(data.profiles[0].apiKeyMask, '••••1234');
 });
 
 test('模型列表：GET 用已存配置，POST /models/test 用临时参数（密钥在 body）', async () => {
@@ -258,9 +313,15 @@ test('模型列表：GET 用已存配置，POST /models/test 用临时参数（�
   assert.deepEqual((await t.json()).data.map((m) => m.id), ['fake-a', 'fake-b']);
 
   // 保存后 GET 直接用已存配置
-  await fetch(`${base}/llm/config`, {
+  await fetch(`${base}/llm/profiles`, {
     method: 'PUT', headers: { ...json, Cookie: cookie },
-    body: JSON.stringify({ provider: 'custom', apiUrl, apiKey: 'sk-x', model: 'fake-a' }),
+    body: JSON.stringify({
+      activeProfileId: 'p-list',
+      profiles: [{
+        id: 'p-list', name: 'List', provider: 'custom', apiUrl,
+        apiKey: 'sk-x', models: ['fake-a'], enabledModels: ['fake-a'], model: 'fake-a',
+      }],
+    }),
   });
   const ms = await fetch(`${base}/llm/models`, { headers: { Cookie: cookie } });
   assert.equal(ms.status, 200);
@@ -273,12 +334,15 @@ test('对话代理：正常流式透传；上游中断时补发错误块与 [DON
     body: JSON.stringify({ name: 't', email: 't4@e.com', password: 'secret1' }),
   });
   const cookie = cookieOf(su);
-  await fetch(`${base}/llm/config`, {
+  await fetch(`${base}/llm/profiles`, {
     method: 'PUT', headers: { ...json, Cookie: cookie },
     body: JSON.stringify({
-      provider: 'custom',
-      apiUrl: `http://localhost:${fakeUpstreamPort}/v1`,
-      apiKey: 'sk-x', model: 'fake-a',
+      activeProfileId: 'p-chat',
+      profiles: [{
+        id: 'p-chat', name: 'Chat', provider: 'custom',
+        apiUrl: `http://localhost:${fakeUpstreamPort}/v1`,
+        apiKey: 'sk-x', models: ['fake-a'], enabledModels: ['fake-a'], model: 'fake-a',
+      }],
     }),
   });
   const ask = () =>

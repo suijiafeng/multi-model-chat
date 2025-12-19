@@ -3,7 +3,7 @@ import { getBackendLlmProfiles } from '../apis/llm';
 import { DEMO_MODELS } from '../store/llmConfig';
 
 /**
- * 汇总当前可用的服务商与模型分组（兼容 demo / custom / ollama / backend 多 Profile）。
+ * 汇总当前可用的服务商与模型分组（兼容 demo / custom / backend 多 Profile）。
  * 供顶栏 ModelSelector 与消息级「切换模型重试」弹窗复用，避免重复拉取逻辑。
  */
 export const useAvailableModels = ({ providerName, config, enabled = true }) => {
@@ -14,7 +14,7 @@ export const useAvailableModels = ({ providerName, config, enabled = true }) => 
 
   useEffect(() => {
     if (!enabled) return undefined;
-    if (providerName !== 'ollama' && providerName !== 'backend') {
+    if (providerName !== 'backend') {
       setLoadError(false);
       return undefined;
     }
@@ -24,23 +24,21 @@ export const useAvailableModels = ({ providerName, config, enabled = true }) => 
     let modelsFailed = false;
     const syncError = () => {
       if (!cancelled) {
-        setLoadError(profileFailed && (providerName !== 'backend' || modelsFailed));
+        setLoadError(profileFailed && modelsFailed);
       }
     };
-    if (providerName === 'backend') {
-      getBackendLlmProfiles()
-        .then((res) => {
-          if (cancelled) return;
-          const list = Array.isArray(res?.data?.profiles) ? res.data.profiles : [];
-          if (list.length > 0) {
-            setBackendProfiles(list);
-          }
-        })
-        .catch(() => {
-          profileFailed = true;
-          syncError();
-        });
-    }
+    getBackendLlmProfiles()
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.data?.profiles) ? res.data.profiles : [];
+        if (list.length > 0) {
+          setBackendProfiles(list);
+        }
+      })
+      .catch(() => {
+        profileFailed = true;
+        syncError();
+      });
     import('../apis/models').then(({ getModels }) =>
       getModels()
         .then((res) => {
@@ -49,7 +47,6 @@ export const useAvailableModels = ({ providerName, config, enabled = true }) => 
         })
         .catch(() => {
           modelsFailed = true;
-          if (providerName !== 'backend') profileFailed = true;
           syncError();
         })
     );
