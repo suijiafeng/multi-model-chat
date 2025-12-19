@@ -5,7 +5,7 @@ import { useLanguage } from '../hooks';
 // 右上角全局开关：语言切换 + 主题切换
 const NavHeader = () => {
   const { isDark, toggleTheme, classes } = useTheme();
-  const { language, changeLanguage } = useLanguage();
+  const { t, language, changeLanguage } = useLanguage();
   const isZh = language?.startsWith('zh');
 
   return (
@@ -24,7 +24,8 @@ const NavHeader = () => {
       <button
         type="button"
         onClick={toggleTheme}
-        aria-label={isDark ? '切换到浅色主题' : '切换到深色主题'}
+        aria-label={isDark ? t('switchToLight') : t('switchToDark')}
+        title={isDark ? t('switchToLight') : t('switchToDark')}
         className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} ${classes.themeTransition}`}
       >
         {isDark ? <Sun size={16} strokeWidth={1.6} /> : <Moon size={16} strokeWidth={1.6} />}

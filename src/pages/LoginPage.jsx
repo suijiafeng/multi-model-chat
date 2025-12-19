@@ -36,7 +36,7 @@ const PasswordInput = ({ value, onChange, placeholder, autoComplete, classes, er
         value={value}
         onChange={onChange}
         type={visible ? 'text' : 'password'}
-        className={`h-10 px-3 pr-10 rounded-[10px] w-full text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
+        className={`h-10 px-3 pr-10 rounded-[10px] w-full text-[16px] sm:text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
           error ? errorBorder : classes.input
         }`}
         placeholder={placeholder}
@@ -186,7 +186,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
   return (
     <div className={`${classes.bg} ${classes.text} ${classes.themeTransition} min-h-screen w-full flex flex-col`}>
       {/* 与主对话页同源的通透顶栏 */}
-      <div className={`h-14 px-4 md:px-6 flex items-center justify-between flex-shrink-0 ${classes.bg} ${classes.themeTransition}`}>
+      <div className={`h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 md:px-6 flex items-center justify-between flex-shrink-0 ${classes.bg} ${classes.themeTransition}`}>
         <AppLogo name={WEBUI_NAME} />
         <NavHeader />
       </div>
@@ -281,7 +281,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
                         value={name}
                         onChange={bind(setName, 'name')}
                         type="text"
-                        className={`h-10 px-3 rounded-[10px] w-full text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
+                        className={`h-10 px-3 rounded-[10px] w-full text-[16px] sm:text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
                           errors.name ? errorBorder : classes.input
                         }`}
                         autoComplete="name"
@@ -298,7 +298,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
                       value={email}
                       onChange={bind(setEmail, 'email')}
                       type="email"
-                      className={`h-10 px-3 rounded-[10px] w-full text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
+                      className={`h-10 px-3 rounded-[10px] w-full text-[16px] sm:text-sm outline-none border transition-colors duration-150 ease-out ${classes.focusRing} ${
                         errors.email ? errorBorder : classes.input
                       }`}
                       autoComplete="email"

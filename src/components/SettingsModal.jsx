@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Modal, Input, Radio, Button, Select, InputNumber, Switch, message, Popconfirm, Checkbox } from 'antd';
-import { Zap, CheckCircle2, XCircle, Loader2, Trash2, Plus, X, SlidersHorizontal } from 'lucide-react';
+import { Zap, CheckCircle2, XCircle, Loader2, Trash2, Plus, X, SlidersHorizontal, ChevronRight } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { getConfig, saveConfig, saveProfiles, resolveProviderName, isServerAccountSession } from '../store/llmConfig';
@@ -14,31 +14,34 @@ import { USE_LOCAL_DATA } from '../constants';
 import { PROVIDER_PRESETS } from '../constants/providerPresets';
 import { WebCryptoUnavailableError } from '../utils/keyVault';
 import i18n from '../locales/i18n';
-import { isAnthropicApi, normalizeAnthropicUrls, ANTHROPIC_VERSION } from '../apis/providers/anthropic';
+import { isAnthropicApi, normalizeAnthropicUrls } from '../apis/providers/anthropic';
+import {
+  buildProtocolProbeBody,
+  buildProviderHeaders,
+  fetchJsonWithAdaptiveRetry,
+  isValidCustomHeaderName,
+  MAX_CUSTOM_HEADERS,
+  normalizeCompat,
+} from '../apis/providers/protocol';
 import {
   normalizeOpenAiUrls,
   filterChatModels,
   pickProbeModel,
-  usesMaxCompletionTokens,
-  buildProbeBody,
-  isTokenLimitParamError,
 } from '../utils/modelList';
 
 // 从任意 OpenAI 兼容或 Anthropic 平台拉取模型 id 列表（浏览器直连，用于 custom 模式）。
-const fetchOpenAiModelIds = async (baseUrl, apiKey, apiFormat = '') => {
+const fetchOpenAiModelIds = async (baseUrl, apiKey, apiFormat = '', compat = {}) => {
   const isAnthropic = isAnthropicApi(baseUrl, apiFormat);
   const modelsUrl = isAnthropic
     ? normalizeAnthropicUrls(baseUrl).modelsUrl
     : normalizeOpenAiUrls(baseUrl).modelsUrl;
-  const headers = isAnthropic
-    ? {
-        'anthropic-version': ANTHROPIC_VERSION,
-        'anthropic-dangerous-direct-browser-access': 'true',
-        ...(apiKey.trim() ? { 'x-api-key': apiKey.trim() } : {}),
-      }
-    : apiKey.trim()
-    ? { Authorization: `Bearer ${apiKey.trim()}` }
-    : {};
+  const headers = buildProviderHeaders({
+    protocol: isAnthropic ? 'anthropic' : 'openai',
+    apiKey,
+    includeJson: false,
+    directBrowser: true,
+    compat,
+  });
   let res;
   try {
     res = await fetch(modelsUrl, { headers, signal: AbortSignal.timeout(10000) });
@@ -56,66 +59,62 @@ const fetchOpenAiModelIds = async (baseUrl, apiKey, apiFormat = '') => {
 // 模型可用性探测（浏览器直连，custom 模式）：向所选模型发一条最小对话请求。
 // 接口连通 ≠ 模型可用——模型名拼错、无权限、欠费只有真正调用一次才会暴露。
 // 非流式、限制 token 数为个位数/极小值，代价可忽略；返回耗时毫秒数。
-const probeModelCompletion = async (baseUrl, apiKey, model, abortSignal, apiFormat = '') => {
+const probeModelCompletion = async (baseUrl, apiKey, model, abortSignal, apiFormat = '', compat = {}) => {
   const isAnthropic = isAnthropicApi(baseUrl, apiFormat);
+  const protocol = isAnthropic ? 'anthropic' : 'openai';
   const chatUrl = isAnthropic
     ? normalizeAnthropicUrls(baseUrl).messagesUrl
     : normalizeOpenAiUrls(baseUrl).chatUrl;
-  const headers = isAnthropic
-    ? {
-        'Content-Type': 'application/json',
-        'anthropic-version': ANTHROPIC_VERSION,
-        'anthropic-dangerous-direct-browser-access': 'true',
-        ...(apiKey.trim() ? { 'x-api-key': apiKey.trim() } : {}),
-      }
-    : {
-        'Content-Type': 'application/json',
-        ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}),
-      };
+  const headers = buildProviderHeaders({
+    protocol,
+    apiKey,
+    directBrowser: true,
+    compat,
+  });
+  const body = buildProtocolProbeBody({
+    protocol,
+    apiUrl: baseUrl,
+    model,
+    compat: normalizeCompat(compat),
+  });
   const startedAt = Date.now();
   // 真跑一次推理比 /models 慢得多，超时放宽；外部 abortSignal（切换服务商等）可提前终止
   const timeout = AbortSignal.timeout(30000);
   const signal = abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout;
 
-  const sendProbe = async (useCompletionTokens) => {
-    const body = isAnthropic
-      ? { model, max_tokens: 16, messages: [{ role: 'user', content: 'Hi' }] }
-      : buildProbeBody(model, useCompletionTokens);
-    let res;
-    try {
-      res = await fetch(chatUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal,
-      });
-    } catch (error) {
-      if (error instanceof TypeError && !abortSignal?.aborted) {
-        throw new Error(i18n.t('set.networkOrCorsError'));
-      }
-      throw error;
-    }
-    if (res.ok) {
-      await res.json();
-      return { ok: true };
-    }
+  const readProbeError = async (res) => {
     let detail = `HTTP ${res.status}`;
     try {
       const data = await res.json();
       detail = data?.error?.message || data?.message || detail;
     } catch { /* 上游错误体不是 JSON 时保留状态码 */ }
-    return { ok: false, status: res.status, detail };
+    return detail;
   };
 
-  const initialUseCompletion = !isAnthropic && usesMaxCompletionTokens(model);
-  let result = await sendProbe(initialUseCompletion);
-  if (!isAnthropic && !result.ok && isTokenLimitParamError(result.status, result.detail)) {
-    result = await sendProbe(!initialUseCompletion);
+  let result;
+  try {
+    result = await fetchJsonWithAdaptiveRetry({
+      fetchImpl: fetch,
+      url: chatUrl,
+      headers,
+      body,
+      signal,
+      protocol,
+      readError: readProbeError,
+    });
+  } catch (error) {
+    if (error instanceof TypeError && !abortSignal?.aborted) {
+      throw new Error(i18n.t('set.networkOrCorsError'));
+    }
+    throw error;
   }
-  if (!result.ok) {
-    throw new Error(result.detail);
+
+  if (result.response.ok) {
+    await result.response.json();
+    return Date.now() - startedAt;
   }
-  return Date.now() - startedAt;
+  const detail = result.errorDetail || (await readProbeError(result.response));
+  throw new Error(detail);
 };
 
 // "测试连接"按钮 + 结果文案（custom / backend 两个分区共用同一套外观与状态图标）
@@ -171,6 +170,7 @@ const snapshotOf = ({
       id: p.id,
       name: p.name,
       apiFormat: p.apiFormat || '',
+      compat: normalizeCompat(p.compat),
       apiUrl: p.apiUrl,
       apiKey: p.apiKey,
       clearApiKey: Boolean(p.clearApiKey),
@@ -183,6 +183,7 @@ const snapshotOf = ({
         id: p.id,
         name: p.name,
         provider: p.provider,
+        compat: normalizeCompat(p.compat),
         apiUrl: p.apiUrl,
         apiKey: p.apiKey,
         clearApiKey: Boolean(p.clearApiKey),
@@ -240,6 +241,9 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const [backendTestState, setBackendTestState] = useState('idle');
   const [backendTestMessage, setBackendTestMessage] = useState('');
   const [backendModelsLoading, setBackendModelsLoading] = useState(false);
+  const [compatOpen, setCompatOpen] = useState(false);
+  const [headerDrafts, setHeaderDrafts] = useState([]);
+  const headerSeqRef = useRef(0);
   const lastBackendFetchSigRef = useRef(new Map());
 
   const selected = profiles.find((p) => p.id === selectedId) || null;
@@ -280,6 +284,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       clearApiKey: false,
       models: [...p.models],
       enabledModels: [...(p.enabledModels || [])],
+      compat: normalizeCompat(p.compat),
     }));
     const hosted = isServerAccountSession();
     let nextSelectedId = hosted ? '' : config.activeProfileId || config.profiles[0]?.id || '';
@@ -354,6 +359,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
             models: Array.isArray(p.models) ? p.models : [],
             enabledModels: Array.isArray(p.enabledModels) ? p.enabledModels : [],
             model: p.model || '',
+            compat: normalizeCompat(p.compat),
           }));
           // 首次登录自托管服务器尚无配置时，直接预置一张待填服务商卡，填好地址和 Key 即可使用
           const initialProfiles = loaded.length > 0
@@ -371,6 +377,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                   models: [],
                   enabledModels: [],
                   model: '',
+                  compat: {},
                 },
               ];
           const activeId = res.data?.activeProfileId || initialProfiles[0]?.id || '';
@@ -387,6 +394,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                   id: p.id,
                   name: p.name,
                   provider: p.provider,
+                  compat: normalizeCompat(p.compat),
                   apiUrl: p.apiUrl,
                   apiKey: '',
                   clearApiKey: false,
@@ -450,6 +458,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         // 启用模型一律由用户手动勾选，不默认补选
         enabledModels: [],
         model: '',
+        compat: {},
       };
       setProfiles((prev) => [...prev, profile]);
       setSelectedId(preset.id);
@@ -480,6 +489,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         models: [],
         enabledModels: [],
         model: '',
+        compat: {},
       },
     ]);
     setSelectedId(id);
@@ -543,10 +553,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
     let fetchedIds = [];
     let modelsError = null;
     try {
-      fetchedIds = await fetchOpenAiModelIds(selected.apiUrl, apiKey, selected.apiFormat);
+      fetchedIds = await fetchOpenAiModelIds(selected.apiUrl, apiKey, selected.apiFormat, selected.compat);
       if (fetchedIds.length > 0) {
         applyFetchedModels(fetchedIds);
-        lastFetchSigRef.current.set(selected.id, selected.apiUrl.trim() + '|' + apiKey);
+        lastFetchSigRef.current.set(
+          selected.id,
+          `${selected.apiUrl.trim()}|${apiKey}|${JSON.stringify(normalizeCompat(selected.compat))}`
+        );
       }
     } catch (error) {
       modelsError = error;
@@ -578,7 +591,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
         apiKey,
         modelToProbe,
         controller.signal,
-        selected.apiFormat
+        selected.apiFormat,
+        selected.compat
       );
       if (controller.signal.aborted) return;
       const needAutoEnable = !(selected.enabledModels || []).length;
@@ -651,7 +665,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
           apiKey,
           model,
           controller.signal,
-          selected.apiFormat
+          selected.apiFormat,
+          selected.compat
         );
         setBatchResults((prev) => ({ ...prev, [model]: { status: 'ok', ms } }));
       } catch (error) {
@@ -683,7 +698,19 @@ const SettingsModal = ({ isOpen, onClose }) => {
     setVerifyEachEnabled(false);
     setTestState('idle');
     setTestMessage('');
-  }, [selectedId, isOpen]);
+    setCompatOpen(false);
+  }, [selectedId, backendActiveId, isOpen]);
+
+  const activeCompatProfile = provider === 'backend' ? selectedBackend : selected;
+  const activeCompatKey = `${provider}:${activeCompatProfile?.id || ''}`;
+  useEffect(() => {
+    const entries = Object.entries(activeCompatProfile?.compat?.extraHeaders || {});
+    setHeaderDrafts(
+      entries.map(([name, value]) => ({ id: headerSeqRef.current++, name, value: String(value ?? '') }))
+    );
+    // Sync draft rows only when switching profile or reopening modal so keystrokes stay stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCompatKey, isOpen, backendLoading]);
 
   // 从验证结果列表删除失败的模型：同步从上方"启用的模型"里移除，
   // 默认模型恰好是它时顺移到剩余第一个（与 Select 手动取消勾选的行为一致）
@@ -708,12 +735,12 @@ const SettingsModal = ({ isOpen, onClose }) => {
     const base = selected.apiUrl?.trim();
     if (!base) return;
     const apiKey = effectiveKey(selected);
-    const sig = base + '|' + apiKey;
+    const sig = `${base}|${apiKey}|${JSON.stringify(normalizeCompat(selected.compat))}`;
     if (sig === lastFetchSigRef.current.get(selected.id)) return;
 
     setModelsAutoLoading(true);
     try {
-      const ids = await fetchOpenAiModelIds(selected.apiUrl, apiKey, selected.apiFormat);
+      const ids = await fetchOpenAiModelIds(selected.apiUrl, apiKey, selected.apiFormat, selected.compat);
       lastFetchSigRef.current.set(selected.id, sig);
       if (ids.length) {
         applyFetchedModels(ids);
@@ -754,6 +781,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       models: preset ? [...preset.fallbackModels] : [],
       enabledModels: [],
       model: '',
+      compat: {},
     };
     setBackendProfiles((prev) => [...prev, next]);
     setBackendActiveId(id);
@@ -776,7 +804,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
     if (provider !== 'backend' || USE_LOCAL_DATA || !selectedBackend) return;
     const base = selectedBackend.apiUrl?.trim();
     if (!base) return;
-    const sig = `${base}|${selectedBackend.apiKey?.trim() || ''}|${selectedBackend.provider}`;
+    const compatPayload = normalizeCompat(selectedBackend.compat);
+    const sig = `${base}|${selectedBackend.apiKey?.trim() || ''}|${selectedBackend.provider}|${JSON.stringify(compatPayload)}`;
     if (sig === lastBackendFetchSigRef.current.get(selectedBackend.id)) return;
 
     setBackendModelsLoading(true);
@@ -786,6 +815,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         apiKey: selectedBackend.clearApiKey ? '' : selectedBackend.apiKey?.trim() || '',
         provider: selectedBackend.provider,
         profileId: selectedBackend.id,
+        compat: compatPayload,
       });
       lastBackendFetchSigRef.current.set(selectedBackend.id, sig);
       const rawIds = (res.data?.data || []).map((m) => m.id).filter(Boolean);
@@ -828,6 +858,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
           apiKey: apiKeyTrimmed,
           provider: selectedBackend.provider,
           profileId: targetId,
+          compat: normalizeCompat(selectedBackend.compat),
         });
         fetchedIds = filterChatModels((res.data?.data || []).map((m) => m.id).filter(Boolean));
         if (fetchedIds.length > 0) {
@@ -855,6 +886,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
           model: modelToProbe,
           provider: selectedBackend.provider,
           profileId: targetId,
+          compat: normalizeCompat(selectedBackend.compat),
         });
         const needAutoEnable = !(selectedBackend.enabledModels || []).length;
         if (needAutoEnable) {
@@ -1076,6 +1108,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
       name: preset ? (preset.i18nKey ? t(preset.i18nKey) : preset.name) : configured.name,
       preset,
       configured,
+      hasKey: !!(configured && (configured.apiKey || configured.hasApiKey)),
+      enabledCount: configured?.enabledModels?.length || 0,
     };
   });
 
@@ -1087,6 +1121,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
         id: bp.id,
         isHosted: true,
         name: bp.name || t('set.customProviderDefaultName'),
+        hasKey: Boolean(bp.hasApiKey || bp.apiKey),
+        enabledCount: bp.enabledModels?.length || (bp.model ? 1 : 0),
       }))
     : [
         ...(resolveProviderName() === 'demo' || selectedId === DEMO_CHIP_ID
@@ -1095,6 +1131,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
                 id: DEMO_CHIP_ID,
                 isDemo: true,
                 name: t('set.demoProvider'),
+                hasKey: false,
+                enabledCount: 0,
               },
             ]
           : []),
@@ -1102,6 +1140,256 @@ const SettingsModal = ({ isOpen, onClose }) => {
       ];
 
   const paramsDisabled = !isHostedMode && nothingConfigured;
+
+  const renderCompatSection = (profile, onPatch, disabled = false) => {
+    const rawCompat = profile?.compat && typeof profile.compat === 'object' ? profile.compat : {};
+    const compat = normalizeCompat(rawCompat);
+    const overrideCount = Object.keys(compat).filter((k) => k !== 'authHeader').length;
+    const authTypeVal = rawCompat.authType || 'auto';
+    const authHeaderRaw = rawCompat.authHeader ?? '';
+    const authHeaderInvalid =
+      authTypeVal === 'custom' && authHeaderRaw.trim() !== '' && !isValidCustomHeaderName(authHeaderRaw);
+
+    const setField = (key, value) => {
+      const next = { ...rawCompat };
+      if (value === 'auto' || value === undefined || value === '') delete next[key];
+      else next[key] = value;
+      if (key === 'authType' && value !== 'custom') delete next.authHeader;
+      onPatch({ compat: next });
+    };
+
+    const syncDraftsToCompat = (drafts) => {
+      setHeaderDrafts(drafts);
+      const extraHeaders = {};
+      for (const row of drafts) {
+        const name = row.name.trim();
+        const val = row.value;
+        if (!name || !val.trim()) continue;
+        extraHeaders[name] = val;
+      }
+      const next = { ...rawCompat };
+      if (Object.keys(extraHeaders).length > 0) next.extraHeaders = extraHeaders;
+      else delete next.extraHeaders;
+      onPatch({ compat: next });
+    };
+
+    const streamUsageVal =
+      compat.streamUsage === true ? 'on' : compat.streamUsage === false ? 'off' : 'auto';
+    return (
+      <div className={`pt-2 border-t ${classes.hairline}`}>
+        <button
+          type="button"
+          onClick={() => setCompatOpen((v) => !v)}
+          disabled={disabled}
+          aria-expanded={compatOpen}
+          className={`flex items-center gap-1.5 text-xs py-1 transition-colors ${classes.mutedText} hover:opacity-100 disabled:opacity-50`}
+        >
+          <ChevronRight
+            size={13}
+            strokeWidth={1.6}
+            className={`transition-transform duration-150 ${compatOpen ? 'rotate-90' : ''}`}
+          />
+          <span>{t('set.compatToggle')}</span>
+          {overrideCount > 0 && (
+            <span className={`font-mono text-[11px] tabular-nums ${isDark ? 'text-[#8ab4f8]' : 'text-[#2659b8]'}`}>
+              {overrideCount}
+            </span>
+          )}
+        </button>
+        {compatOpen && (
+          <div className="pt-2.5 space-y-2.5">
+            <p className={helpTextCls}>{t('set.compatHint')}</p>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={labelCls}>{t('set.compatAuthType')}</span>
+                <Select
+                  size="small"
+                  value={authTypeVal}
+                  onChange={(v) => setField('authType', v)}
+                  disabled={disabled}
+                  popupMatchSelectWidth={false}
+                  className="w-full sm:w-[228px]"
+                  classNames={{ popup: { root: dropdownPopupClass } }}
+                  options={[
+                    { value: 'auto', label: t('set.compatAuthAuto') },
+                    { value: 'bearer', label: t('set.compatAuthBearer') },
+                    { value: 'x-api-key', label: t('set.compatAuthXApiKey') },
+                    { value: 'api-key', label: t('set.compatAuthApiKey') },
+                    { value: 'x-goog-api-key', label: t('set.compatAuthGoogle') },
+                    { value: 'custom', label: t('set.compatAuthCustom') },
+                    { value: 'none', label: t('set.compatAuthNone') },
+                  ]}
+                />
+              </div>
+              {authTypeVal === 'custom' && (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={labelCls}>{t('set.compatAuthHeader')}</span>
+                    <Input
+                      size="small"
+                      value={authHeaderRaw}
+                      onChange={(e) => {
+                        onPatch({ compat: { ...rawCompat, authType: 'custom', authHeader: e.target.value } });
+                      }}
+                      disabled={disabled}
+                      placeholder={t('set.compatAuthHeaderPlaceholder')}
+                      status={authHeaderInvalid ? 'error' : undefined}
+                      className={`w-full sm:w-[228px] font-mono text-xs ${classes.input}`}
+                    />
+                  </div>
+                  {authHeaderInvalid && (
+                    <p className={`text-[11px] sm:text-right ${errorTextCls}`}>{t('set.compatAuthHeaderInvalid')}</p>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={labelCls}>{t('set.compatThinkingFormat')}</span>
+                <Select
+                  size="small"
+                  value={compat.thinkingFormat || 'auto'}
+                  onChange={(v) => setField('thinkingFormat', v)}
+                  disabled={disabled}
+                  popupMatchSelectWidth={false}
+                  className="w-full sm:w-[228px]"
+                  classNames={{ popup: { root: dropdownPopupClass } }}
+                  options={[
+                    { value: 'auto', label: t('set.compatAuto') },
+                    { value: 'none', label: t('set.compatNone') },
+                    { value: 'reasoning_effort', label: t('set.compatFmtReasoningEffort') },
+                    { value: 'reasoning_effort_with_none', label: t('set.compatFmtReasoningEffortNone') },
+                    { value: 'thinking_budget', label: t('set.compatFmtThinkingBudget') },
+                    { value: 'thinking_toggle', label: t('set.compatFmtThinkingToggle') },
+                    { value: 'enable_thinking', label: t('set.compatFmtEnableThinking') },
+                    { value: 'ollama_think', label: t('set.compatFmtOllamaThink') },
+                  ]}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={labelCls}>{t('set.compatTokenLimit')}</span>
+                <Select
+                  size="small"
+                  value={compat.tokenLimitParam || 'auto'}
+                  onChange={(v) => setField('tokenLimitParam', v)}
+                  disabled={disabled}
+                  popupMatchSelectWidth={false}
+                  className="w-full sm:w-[228px]"
+                  classNames={{ popup: { root: dropdownPopupClass } }}
+                  options={[
+                    { value: 'auto', label: t('set.compatAuto') },
+                    { value: 'max_tokens', label: 'max_tokens' },
+                    { value: 'max_completion_tokens', label: 'max_completion_tokens' },
+                  ]}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={labelCls}>{t('set.compatStreamUsage')}</span>
+                <Select
+                  size="small"
+                  value={streamUsageVal}
+                  onChange={(v) =>
+                    setField('streamUsage', v === 'on' ? true : v === 'off' ? false : 'auto')
+                  }
+                  disabled={disabled}
+                  popupMatchSelectWidth={false}
+                  className="w-full sm:w-[228px]"
+                  classNames={{ popup: { root: dropdownPopupClass } }}
+                  options={[
+                    { value: 'auto', label: t('set.compatAuto') },
+                    { value: 'on', label: t('set.compatEnabled') },
+                    { value: 'off', label: t('set.compatDisabled') },
+                  ]}
+                />
+              </div>
+              <div className={`pt-2 border-t space-y-1.5 ${classes.hairline}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={labelCls}>{t('set.compatExtraHeaders')}</span>
+                  <button
+                    type="button"
+                    disabled={disabled || headerDrafts.length >= MAX_CUSTOM_HEADERS}
+                    onClick={() =>
+                      syncDraftsToCompat([
+                        ...headerDrafts,
+                        { id: headerSeqRef.current++, name: '', value: '' },
+                      ])
+                    }
+                    className={`inline-flex items-center gap-1 text-xs transition-colors ${classes.mutedText} hover:opacity-100 disabled:opacity-40`}
+                  >
+                    <Plus size={12} strokeWidth={1.6} />
+                    <span>{t('set.compatAddHeader')}</span>
+                  </button>
+                </div>
+                {headerDrafts.length > 0 && (
+                  <div className="space-y-1.5">
+                    {headerDrafts.map((row) => {
+                      const trimmedName = row.name.trim();
+                      const nameInvalid = trimmedName !== '' && !isValidCustomHeaderName(trimmedName);
+                      const valInvalid = /[\r\n]/.test(row.value) || row.value.trim().length > 512;
+                      return (
+                        <div key={row.id} className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              size="small"
+                              value={row.name}
+                              disabled={disabled}
+                              status={nameInvalid ? 'error' : undefined}
+                              placeholder={t('set.compatHeaderNamePlaceholder')}
+                              onChange={(e) =>
+                                syncDraftsToCompat(
+                                  headerDrafts.map((d) =>
+                                    d.id === row.id ? { ...d, name: e.target.value } : d
+                                  )
+                                )
+                              }
+                              className={`w-[42%] font-mono text-xs ${classes.input}`}
+                            />
+                            <Input
+                              size="small"
+                              value={row.value}
+                              disabled={disabled}
+                              status={valInvalid ? 'error' : undefined}
+                              placeholder={t('set.compatHeaderValuePlaceholder')}
+                              onChange={(e) =>
+                                syncDraftsToCompat(
+                                  headerDrafts.map((d) =>
+                                    d.id === row.id ? { ...d, value: e.target.value } : d
+                                  )
+                                )
+                              }
+                              className={`flex-1 font-mono text-xs ${classes.input}`}
+                            />
+                            <button
+                              type="button"
+                              disabled={disabled}
+                              aria-label={t('delete')}
+                              onClick={() =>
+                                syncDraftsToCompat(headerDrafts.filter((d) => d.id !== row.id))
+                              }
+                              className={`shrink-0 rounded p-1 transition-colors ${classes.mutedText} ${classes.buttonHover}`}
+                            >
+                              <X size={13} strokeWidth={1.6} />
+                            </button>
+                          </div>
+                          {nameInvalid && (
+                            <p className={`text-[11px] ${errorTextCls}`}>{t('set.compatHeaderInvalid')}</p>
+                          )}
+                          {valInvalid && (
+                            <p className={`text-[11px] ${errorTextCls}`}>{t('set.compatHeaderValueInvalid')}</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <p className={`text-[11px] leading-relaxed ${classes.tertiaryText}`}>
+                      {t('set.compatExtraHeadersHint')}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // 生成与思考参数面板：上下文预算、思考开关与深度、Temperature / Top P / Max Tokens
   const generalParams = (
@@ -1305,7 +1593,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                   if (item.isPreset) applyPreset(item.preset);
                   else setSelectedId(item.id);
                 }}
-                className={`shrink-0 sm:w-full flex items-center justify-start gap-2 rounded-[10px] px-2.5 py-2 text-xs sm:text-sm font-medium text-left transition-colors duration-150 ease-out ${classes.focusRing} ${
+                className={`shrink-0 sm:w-full flex items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-xs sm:text-sm font-medium text-left transition-colors duration-150 ease-out ${classes.focusRing} ${
                   isActive
                     ? isDark
                       ? 'bg-[#2e2e2b] text-[#f4f3ef]'
@@ -1314,6 +1602,27 @@ const SettingsModal = ({ isOpen, onClose }) => {
                 }`}
               >
                 <span className="truncate">{item.name}</span>
+                {item.enabledCount > 0 && (
+                  <span
+                    className="ml-auto flex items-center gap-1.5 shrink-0"
+                    title={item.hasKey ? t('set.chipKeyAndModel') : t('set.chipModelNoKey')}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        item.hasKey
+                          ? isDark
+                            ? 'bg-[#7bb890]'
+                            : 'bg-[#3f6b4e]'
+                          : isDark
+                            ? 'bg-[#9c9a93]'
+                            : 'bg-[#66635c]'
+                      }`}
+                    />
+                    <span className={`text-xs font-mono tabular-nums ${classes.tertiaryText}`}>
+                      {item.enabledCount}
+                    </span>
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1454,6 +1763,11 @@ const SettingsModal = ({ isOpen, onClose }) => {
                         </Button>
                       )}
                     </div>
+                    {!import.meta.env.DEV && !USE_LOCAL_DATA && (
+                      <p className={`text-[11px] leading-relaxed ${isDark ? 'text-amber-300/90' : 'text-amber-700'}`}>
+                        {t('set.directProdWarning')}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-1.5">
                     <label className={labelCls}>{t('modelName')}</label>
@@ -1487,6 +1801,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
                         <p className={helpTextCls}>{t('set.pickModelHint')}</p>
                       )}
                   </div>
+
+                  {selected.id !== 'ollama' && renderCompatSection(selected, updateSelected)}
 
                   <div className={`flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-3 border-t ${classes.hairline}`}>
                     {(selected.enabledModels?.length || 0) > 1 && (
@@ -1704,6 +2020,9 @@ const SettingsModal = ({ isOpen, onClose }) => {
                           <p className={helpTextCls}>{t('set.hostedEmptyHint')}</p>
                         )}
                       </div>
+
+                      {selectedBackend.provider !== 'ollama' &&
+                        renderCompatSection(selectedBackend, updateSelectedBackend, backendLoading)}
 
                       <div className={`flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-3 border-t ${classes.hairline}`}>
                         <TestConnection

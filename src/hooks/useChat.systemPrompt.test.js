@@ -11,6 +11,8 @@ vi.mock('../store/db', () => ({
   deleteMessageFromDB: vi.fn(),
   deleteMessagesByIds: vi.fn(),
   editMessageAndTruncateInDB: vi.fn(),
+  duplicateSessionBranch: vi.fn(),
+  getSessionById: vi.fn(),
 }));
 vi.mock('../store/llmConfig', () => ({
   getConfig: vi.fn(() => ({})),
@@ -37,6 +39,11 @@ import {
   buildContinueConversation,
   messagesReducer,
   isStaleSessionRequest,
+  getMessageVersions,
+  getActiveVersionIndex,
+  pushNewMessageVersion,
+  selectMessageVersion,
+  popVersionAndRestore,
 } from './useChat';
 
 describe('withSystemPrompt', () => {
@@ -123,7 +130,9 @@ describe('messagesReducer SET_TEXT', () => {
       id: 'a1',
       isUser: false,
       text: '',
+      errorMessage: '',
       reasoning: '',
+      thinkingMs: null,
       usage: null,
       interrupted: false,
       isError: false,
@@ -184,5 +193,83 @@ describe('isStaleSessionRequest', () => {
         requestSessionId: 's1',
       })
     ).toBe(true);
+  });
+});
+
+describe('messagesReducer SET_META & APPEND_ERROR', () => {
+  it('SET_META 写入 thinkingMs 与 model，APPEND_ERROR 保留已有正文并分离 errorMessage', () => {
+    const initial = [{ id: 'a1', isUser: false, text: '半截正文' }];
+    const withMeta = messagesReducer(initial, {
+      type: 'SET_META',
+      id: 'a1',
+      payload: { thinkingMs: 4200, model: 'claude-sonnet-4' },
+    });
+    expect(withMeta[0].thinkingMs).toBe(4200);
+    expect(withMeta[0].model).toBe('claude-sonnet-4');
+
+    const withErr = messagesReducer(withMeta, {
+      type: 'APPEND_ERROR',
+      id: 'a1',
+      payload: '上游连接中断',
+    });
+    expect(withErr[0].text).toBe('半截正文');
+    expect(withErr[0].errorMessage).toBe('上游连接中断');
+    expect(withErr[0].isError).toBe(true);
+
+    const reset = messagesReducer(withErr, {
+      type: 'SET_TEXT',
+      id: 'a1',
+      payload: '',
+      model: 'gpt-5',
+    });
+    expect(reset[0]).toMatchObject({
+      id: 'a1',
+      text: '',
+      errorMessage: '',
+      thinkingMs: null,
+      model: 'gpt-5',
+      isError: false,
+    });
+  });
+});
+
+describe('response versioning', () => {
+  it('PUSH_VERSION preserves previous reply, streams into active slot, and SELECT_VERSION switches cleanly', () => {
+    const initial = [
+      {
+        id: 'a1',
+        isUser: false,
+        text: 'Answer from GPT',
+        reasoning: 'GPT thought',
+        thinkingMs: 1200,
+        model: 'gpt-5',
+        usage: { totalTokens: 42 },
+      },
+    ];
+    let state = messagesReducer(initial, { type: 'PUSH_VERSION', id: 'a1', model: 'claude-sonnet-4' });
+    expect(getMessageVersions(state[0])).toHaveLength(2);
+    expect(getActiveVersionIndex(state[0])).toBe(1);
+    expect(state[0].text).toBe('');
+    expect(state[0].model).toBe('claude-sonnet-4');
+
+    state = messagesReducer(state, { type: 'UPDATE_MESSAGE', id: 'a1', payload: 'Answer from Claude' });
+    state = messagesReducer(state, { type: 'SET_USAGE', id: 'a1', payload: { totalTokens: 60 } });
+    expect(state[0].versions[1].text).toBe('Answer from Claude');
+    expect(state[0].versions[0].text).toBe('Answer from GPT');
+
+    state = messagesReducer(state, { type: 'SELECT_VERSION', id: 'a1', index: 0 });
+    expect(getActiveVersionIndex(state[0])).toBe(0);
+    expect(state[0].text).toBe('Answer from GPT');
+    expect(state[0].model).toBe('gpt-5');
+    expect(state[0].usage).toEqual({ totalTokens: 42 });
+
+    const popped = popVersionAndRestore(
+      pushNewMessageVersion(state[0], 'deepseek-r1'),
+      0
+    );
+    expect(getMessageVersions(popped)).toHaveLength(2);
+    expect(getActiveVersionIndex(popped)).toBe(0);
+    expect(popped.text).toBe('Answer from GPT');
+    expect(selectMessageVersion(popped, 99).activeVersionIndex).toBe(1);
   });
 });

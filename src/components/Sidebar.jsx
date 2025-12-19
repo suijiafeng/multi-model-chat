@@ -2,12 +2,10 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { observer } from 'mobx-react-lite';
 import { message as antdMessage, Modal } from 'antd';
 import {
-  MessageSquare,
   X,
   LogOut,
   PenSquare,
   ChevronUp,
-  ChevronDown,
   MoreHorizontal,
   Trash2,
   Download,
@@ -16,6 +14,8 @@ import {
   Pin,
   PinOff,
   UserRound,
+  RefreshCw,
+  Loader2,
 } from 'lucide-react';
 import ProfileModal from './ProfileModal';
 import SettingsModal from './SettingsModal';
@@ -29,8 +29,47 @@ import { userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { APP_NAME } from '../constants';
 import { shouldSubmitOnEnter } from '../utils/ime';
+import { classifyError } from '../utils/errorDisplay';
+import { groupSessionsByTime } from '../utils/sessionGroups';
 
-const RECENT_CHATS_COLLAPSED_KEY = 'recent_chats_collapsed';
+const SEARCH_SHORTCUT_HINT =
+  typeof navigator !== 'undefined' &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')
+    ? '⌘K'
+    : 'Ctrl K';
+
+const GROUP_LABEL_KEYS = {
+  pinned: 'groupPinned',
+  today: 'groupToday',
+  yesterday: 'groupYesterday',
+  last7Days: 'groupLast7Days',
+  earlier: 'groupEarlier',
+};
+
+// 安全高亮搜索关键词（纯 React 文本分片，不使用 dangerouslySetInnerHTML）
+const renderHighlightedText = (text, query, isDark) => {
+  const raw = String(text || '');
+  const q = String(query || '').trim();
+  if (!q) return raw;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = raw.split(new RegExp(`(${escaped})`, 'ig'));
+  if (parts.length <= 1) return raw;
+  const lowerQ = q.toLowerCase();
+  return parts.map((part, idx) =>
+    part.toLowerCase() === lowerQ ? (
+      <mark
+        key={idx}
+        className={`rounded-[3px] px-0.5 ${
+          isDark ? 'bg-[#8ab4f8]/25 text-[#f4f3ef]' : 'bg-[#2659b8]/15 text-[#181816]'
+        }`}
+      >
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+};
 
 const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
   const { classes, isDark } = useTheme();
@@ -44,22 +83,28 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
   // null = 尚未从 IndexedDB 加载完成。加载完成前不渲染"暂无聊天记录"，
   // 避免刷新时占位文字先闪现、列表随后才顶上来的抖动
   const [sessions, setSessions] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [isRecentChatsCollapsed, setIsRecentChatsCollapsed] = useState(
-    () => localStorage.getItem(RECENT_CHATS_COLLAPSED_KEY) === 'true'
-  );
   // 当前展开"更多操作"菜单的会话 id（同一时间只能有一个展开）
   const [openMenuSessionId, setOpenMenuSessionId] = useState(null);
   // 会话搜索关键词与防抖全文搜索结果（同时支持标题与消息正文）
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchResults, setSearchResults] = useState(null);
+  const [isSearching, setIsSearching] = useState(false);
   const userMenuRef = useRef(null);
   const sessionMenuRef = useRef(null);
   const searchInputRef = useRef(null);
 
   const loadSessions = useCallback(async () => {
-    const all = await getAllSessions();
-    setSessions(all);
+    try {
+      const all = await getAllSessions();
+      setLoadError(null);
+      setSessions(all);
+    } catch (error) {
+      console.error('Error loading sessions:', error);
+      setLoadError(error);
+      setSessions((prev) => (prev === null ? [] : prev));
+    }
   }, []);
 
   useEffect(() => {
@@ -70,46 +115,78 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
     const q = searchKeyword.trim();
     if (!q) {
       setSearchResults(null);
+      setIsSearching(false);
       return undefined;
     }
     let cancelled = false;
+    setIsSearching(true);
     const timer = setTimeout(() => {
       searchSessions(q)
         .then((res) => {
           if (!cancelled) setSearchResults(res);
         })
-        .catch(() => {});
+        .catch((error) => {
+          if (!cancelled) {
+            console.error('Error searching sessions:', error);
+            antdMessage.error(t('actionFailed', { msg: classifyError(error, t).title }));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setIsSearching(false);
+        });
     }, 200);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [searchKeyword, sessions]);
+  }, [searchKeyword, sessions, t]);
 
   useEffect(() => {
-    if (!isUserMenuOpen) return;
+    if (!isUserMenuOpen) return undefined;
 
     const handlePointerDown = (event) => {
       if (!userMenuRef.current?.contains(event.target)) {
         setIsUserMenuOpen(false);
       }
     };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setIsUserMenuOpen(false);
+      }
+    };
 
     document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isUserMenuOpen]);
 
   useEffect(() => {
-    if (!openMenuSessionId) return;
+    if (!openMenuSessionId) return undefined;
 
     const handlePointerDown = (event) => {
       if (!sessionMenuRef.current?.contains(event.target)) {
         setOpenMenuSessionId(null);
       }
     };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpenMenuSessionId(null);
+      }
+    };
 
     document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [openMenuSessionId]);
 
   // Cmd/Ctrl+K 聚焦搜索框（侧边栏折叠时自动展开再聚焦）
@@ -144,16 +221,26 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
     const title = renameDraft.trim();
     setRenamingId(null);
     if (!id || !title) return;
-    await updateSessionTitle(id, title);
-    await loadSessions();
-  }, [renamingId, renameDraft, loadSessions]);
+    try {
+      await updateSessionTitle(id, title);
+      await loadSessions();
+    } catch (error) {
+      console.error('Error renaming session:', error);
+      antdMessage.error(t('actionFailed', { msg: classifyError(error, t).title }));
+    }
+  }, [renamingId, renameDraft, loadSessions, t]);
   const handleTogglePinned = useCallback(
     async (session) => {
       setOpenMenuSessionId(null);
-      await setSessionPinned(session.id, !session.pinned);
-      await loadSessions();
+      try {
+        await setSessionPinned(session.id, !session.pinned);
+        await loadSessions();
+      } catch (error) {
+        console.error('Error toggling pin:', error);
+        antdMessage.error(t('actionFailed', { msg: classifyError(error, t).title }));
+      }
     },
-    [loadSessions]
+    [loadSessions, t]
   );
 
   const handleNewChat = useCallback(() => {
@@ -179,10 +266,15 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
         cancelText: t('cancel'),
         okButtonProps: { danger: true },
         onOk: async () => {
-          await deleteSession(id);
-          setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev));
-          // 如果删除的是当前会话，跳到新对话
-          if (chatId === id) navigate('/new');
+          try {
+            await deleteSession(id);
+            setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev));
+            // 如果删除的是当前会话，跳到新对话
+            if (chatId === id) navigate('/new');
+          } catch (error) {
+            console.error('Error deleting session:', error);
+            antdMessage.error(t('actionFailed', { msg: classifyError(error, t).title }));
+          }
         },
       });
     },
@@ -217,27 +309,19 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
     });
   }, [navigate, t]);
 
-  const toggleRecentChats = useCallback(() => {
-    setIsRecentChatsCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem(RECENT_CHATS_COLLAPSED_KEY, String(next));
-      return next;
-    });
-  }, []);
-
   return (
     <div
       className={`fixed lg:relative top-0 left-0 flex flex-col h-full border-r ${classes.panel
         } ${classes.text} ${classes.hairline} ${classes.themeTransition} transition-[width,background-color,border-color,color] duration-150 ease-out ${isOpen ? 'w-[260px]' : 'w-0'
         } overflow-hidden z-50`}
     >
-      <div className="w-[260px] flex-1 flex flex-col min-h-0">
+      <div className="w-[260px] flex-1 flex flex-col min-h-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
         <div className="h-14 px-3.5 flex justify-between items-center flex-shrink-0">
           <AppLogo name={APP_NAME} />
           <button
             type="button"
             onClick={onClose}
-            aria-label={t('cancel')}
+            aria-label={t('closeSidebar')}
             className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} lg:hidden`}
           >
             <X size={16} strokeWidth={1.6} />
@@ -255,43 +339,73 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
           </button>
           {/* 会话搜索：标题与消息正文防抖检索，Cmd/Ctrl+K 快速聚焦 */}
           <div className="relative">
-            <Search
-              size={14}
-              strokeWidth={1.6}
-              className={`absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${classes.tertiaryText}`}
-            />
+            {isSearching ? (
+              <Loader2
+                size={14}
+                strokeWidth={1.6}
+                className={`absolute left-2.5 top-1/2 -translate-y-1/2 animate-spin pointer-events-none ${classes.tertiaryText}`}
+              />
+            ) : (
+              <Search
+                size={14}
+                strokeWidth={1.6}
+                className={`absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${classes.tertiaryText}`}
+              />
+            )}
             <input
               ref={searchInputRef}
               value={searchKeyword}
               onChange={(e) => setSearchKeyword(e.target.value)}
               type="text"
-              placeholder={`${t('searchChats')} (⌘K)`}
-              className={`h-9 w-full rounded-[10px] border pl-8 pr-2.5 text-sm outline-none ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
+              placeholder={`${t('searchChats')} (${SEARCH_SHORTCUT_HINT})`}
+              className={`h-9 w-full rounded-[10px] pl-8 ${
+                searchKeyword ? 'pr-8' : 'pr-2.5'
+              } text-[16px] sm:text-sm outline-none border border-transparent ${classes.focusRing} ${classes.subtle} ${classes.text} ${
+                isDark ? 'placeholder:text-[#7d7b74]' : 'placeholder:text-[#87857e]'
+              } ${classes.themeTransition}`}
             />
+            {searchKeyword && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchKeyword('');
+                  searchInputRef.current?.focus();
+                }}
+                aria-label={t('clearSearch')}
+                title={t('clearSearch')}
+                className={`absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+              >
+                <X size={13} strokeWidth={1.6} />
+              </button>
+            )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={toggleRecentChats}
-          className={`mx-2.5 mt-3 flex w-[calc(100%-1.25rem)] items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-xs font-medium tracking-normal ${classes.tertiaryText} ${classes.themeTransition} ${classes.buttonHover}`}
-        >
-          <span>{t('recentChats')}</span>
-          <ChevronDown
-            size={14}
-            strokeWidth={1.6}
-            className={`shrink-0 transition-transform duration-150 ease-out ${
-              isRecentChatsCollapsed ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
-
-        <div className={`min-h-0 flex-1 overflow-hidden px-2.5 transition-[padding] duration-150 ease-out ${
-          isRecentChatsCollapsed ? 'pb-0' : 'overflow-y-auto pt-1 pb-4'
-        }`}>
-          {!isRecentChatsCollapsed && (
-            <>
+        <div className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-4">
+          <>
+              {loadError && (
+                <div
+                  role="alert"
+                  className={`mx-0.5 mb-2 rounded-xl border px-3 py-2.5 space-y-2 text-xs ${
+                    isDark
+                      ? 'bg-[#2f2624] border-[#4a3935] text-[#f6dfd8]'
+                      : 'bg-[#faf3f1] border-[#e8d5cf] text-[#6d3224]'
+                  }`}
+                >
+                  <div className="leading-5">{t('loadSessionsFailed')}</div>
+                  <button
+                    type="button"
+                    onClick={loadSessions}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors ${classes.buttonHover} ${classes.focusRing}`}
+                  >
+                    <RefreshCw size={12} strokeWidth={1.6} />
+                    <span>{t('retry')}</span>
+                  </button>
+                </div>
+              )}
               {sessions === null ? null : sessions.length === 0 ? (
-                <div className={`px-2 py-6 text-sm ${classes.mutedText}`}>{t('noChats')}</div>
+                loadError ? null : (
+                  <div className={`px-2 py-6 text-sm ${classes.mutedText}`}>{t('noChats')}</div>
+                )
               ) : (
                 <div className="space-y-1">
                   {(() => {
@@ -316,120 +430,150 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
                         </div>
                       );
                     }
-                    return visibleSessions.map((session, idx) => {
-                      const popUpward = visibleSessions.length >= 4 && idx >= visibleSessions.length - 2;
+                    const renderSessionRow = (session, flatIdx, totalCount) => {
+                      const popUpward = totalCount >= 4 && flatIdx >= totalCount - 2;
                       return (
-                    <div
-                      key={session.id}
-                      className={`group relative flex items-center justify-between w-full rounded-[10px] text-sm ${classes.themeTransition} ${chatId === session.id
-                        ? isDark
-                          ? 'bg-[#2e2e2b] text-[#f4f3ef]'
-                          : 'bg-[#e5e3dc] text-[#181816]'
-                        : `${classes.text} ${classes.buttonHover}`
-                        }`}
-                    >
-                      {renamingId === session.id ? (
-                        <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5">
-                          <MessageSquare size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
-                          <input
-                            autoFocus
-                            value={renameDraft}
-                            onChange={(e) => setRenameDraft(e.target.value)}
-                            onBlur={commitRename}
-                            onKeyDown={(e) => {
-                              if (shouldSubmitOnEnter(e)) commitRename();
-                              if (e.key === 'Escape') setRenamingId(null);
-                            }}
-                            className={`w-full min-w-0 rounded-lg border px-2 py-1 text-sm outline-none ${classes.input} ${classes.themeTransition}`}
-                          />
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleSelectSession(session.id)}
-                          className={`flex min-h-9 min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left ${classes.focusRing}`}
-                        >
-                          {session.pinned ? (
-                            <Pin size={14} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
-                          ) : (
-                            <MessageSquare size={14} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate">{session.title || t('newChatTitle')}</div>
-                            {session.matchSnippet && (
-                              <div className={`truncate text-xs ${classes.mutedText}`}>
-                                {session.matchSnippet}
-                              </div>
-                            )}
-                          </div>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenMenuSessionId((prev) => (prev === session.id ? null : session.id))
-                        }
-                        aria-label={t('moreActions')}
-                        title={t('moreActions')}
-                        className={`mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-opacity duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 group-hover:opacity-100 ${classes.focusRing} ${
-                          openMenuSessionId === session.id ? 'opacity-100' : 'opacity-65'
-                        } ${classes.buttonText} ${classes.buttonHover}`}
-                      >
-                        <MoreHorizontal size={15} strokeWidth={1.6} />
-                      </button>
-                      {openMenuSessionId === session.id && (
                         <div
-                          ref={sessionMenuRef}
-                          className={`absolute right-1 z-30 w-40 rounded-2xl p-1.5 ${
-                            popUpward ? 'bottom-full mb-1' : 'top-full mt-1'
-                          } ${classes.menu}`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => startRename(session)}
-                            className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
-                          >
-                            <Pencil size={15} strokeWidth={1.6} />
-                            <span>{t('rename')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleTogglePinned(session)}
-                            className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
-                          >
-                            {session.pinned ? <PinOff size={15} strokeWidth={1.6} /> : <Pin size={15} strokeWidth={1.6} />}
-                            <span>{session.pinned ? t('unpin') : t('pin')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadSession(session.id)}
-                            className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
-                          >
-                            <Download size={15} strokeWidth={1.6} />
-                            <span>{t('download')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSession(session.id)}
-                            className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
-                              isDark
-                                ? 'text-red-400 hover:bg-red-500/10'
-                                : 'text-red-600 hover:bg-red-50'
+                          key={session.id}
+                          ref={openMenuSessionId === session.id ? sessionMenuRef : null}
+                          className={`group relative flex items-center justify-between w-full rounded-[10px] text-sm ${classes.themeTransition} ${chatId === session.id
+                            ? isDark
+                              ? 'bg-[#2e2e2b] text-[#f4f3ef]'
+                              : 'bg-[#e5e3dc] text-[#181816]'
+                            : `${classes.text} ${classes.buttonHover}`
                             }`}
+                        >
+                          {renamingId === session.id ? (
+                            <div className="flex min-w-0 flex-1 items-center px-2 py-1">
+                              <input
+                                autoFocus
+                                value={renameDraft}
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onBlur={commitRename}
+                                onKeyDown={(e) => {
+                                  if (shouldSubmitOnEnter(e)) commitRename();
+                                  if (e.key === 'Escape') setRenamingId(null);
+                                }}
+                                className={`w-full min-w-0 rounded-lg border px-2 py-1 text-[16px] sm:text-sm outline-none ${classes.input} ${classes.themeTransition}`}
+                              />
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              title={session.title || t('newChatTitle')}
+                              onClick={() => handleSelectSession(session.id)}
+                              className={`flex min-h-9 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left ${classes.focusRing}`}
+                            >
+                              {session.pinned && (
+                                <Pin size={12} strokeWidth={1.7} className={`shrink-0 ${classes.tertiaryText}`} />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate">
+                                  {renderHighlightedText(
+                                    session.title || t('newChatTitle'),
+                                    searchKeyword,
+                                    isDark
+                                  )}
+                                </div>
+                                {session.matchSnippet && (
+                                  <div className={`truncate text-xs ${classes.mutedText}`}>
+                                    {renderHighlightedText(session.matchSnippet, searchKeyword, isDark)}
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenMenuSessionId((prev) => (prev === session.id ? null : session.id))
+                            }
+                            aria-label={t('moreActions')}
+                            title={t('moreActions')}
+                            className={`mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-opacity duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 [@media(hover:none)]:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${classes.focusRing} ${
+                              openMenuSessionId === session.id || chatId === session.id
+                                ? 'opacity-100'
+                                : 'opacity-0'
+                            } ${classes.buttonText} ${classes.buttonHover}`}
                           >
-                            <Trash2 size={15} strokeWidth={1.6} />
-                            <span>{t('delete')}</span>
+                            <MoreHorizontal size={15} strokeWidth={1.6} />
                           </button>
+                          {openMenuSessionId === session.id && (
+                            <div
+                              className={`absolute right-1 z-30 w-40 rounded-2xl p-1.5 ${
+                                popUpward ? 'bottom-full mb-1' : 'top-full mt-1'
+                              } ${classes.menu}`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => startRename(session)}
+                                className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+                              >
+                                <Pencil size={15} strokeWidth={1.6} />
+                                <span>{t('rename')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePinned(session)}
+                                className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+                              >
+                                {session.pinned ? <PinOff size={15} strokeWidth={1.6} /> : <Pin size={15} strokeWidth={1.6} />}
+                                <span>{session.pinned ? t('unpin') : t('pin')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadSession(session.id)}
+                                className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+                              >
+                                <Download size={15} strokeWidth={1.6} />
+                                <span>{t('download')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSession(session.id)}
+                                className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
+                                  isDark
+                                    ? 'text-red-400 hover:bg-red-500/10'
+                                    : 'text-red-600 hover:bg-red-50'
+                                }`}
+                              >
+                                <Trash2 size={15} strokeWidth={1.6} />
+                                <span>{t('delete')}</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
                       );
-                    });
+                    };
+
+                    if (keyword) {
+                      return visibleSessions.map((session, idx) =>
+                        renderSessionRow(session, idx, visibleSessions.length)
+                      );
+                    }
+
+                    const groups = groupSessionsByTime(visibleSessions);
+                    let flatCursor = 0;
+                    return groups.map((group, gIdx) => (
+                      <div key={group.key}>
+                        <div
+                          className={`px-2.5 pb-1 text-xs font-medium select-none ${
+                            gIdx === 0 ? 'pt-0.5' : 'pt-3'
+                          } ${classes.tertiaryText}`}
+                        >
+                          {t(GROUP_LABEL_KEYS[group.key])}
+                        </div>
+                        <div className="space-y-1">
+                          {group.sessions.map((session) =>
+                            renderSessionRow(session, flatCursor++, visibleSessions.length)
+                          )}
+                        </div>
+                      </div>
+                    ));
                   })()}
                 </div>
               )}
-            </>
-          )}
+          </>
         </div>
 
         {userProfile && (
@@ -491,7 +635,7 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
                   </div>
                   <div className="ml-2.5 min-w-0">
                     <div className="truncate text-sm font-medium leading-tight">
-                      {userProfile.name || userProfile.email?.split('@')[0] || '用户'}
+                      {userProfile.name || userProfile.email?.split('@')[0] || t('defaultUser')}
                     </div>
                     <div className={`truncate text-xs leading-tight ${classes.mutedText}`}>{userProfile.email}</div>
                   </div>

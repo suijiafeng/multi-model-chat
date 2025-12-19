@@ -9,6 +9,8 @@ import {
   touchSession,
   deleteMessageFromDB,
   editMessageAndTruncateInDB,
+  duplicateSessionBranch,
+  getSessionById,
 } from '../store/db';
 import { getConfig, useLlmConfig } from '../store/llmConfig';
 import { trimConversationWithStats, estimateTokens } from '../utils/context';
@@ -32,6 +34,109 @@ const persistMessage = async (msg, sessionId) => {
   }
 };
 
+const MAX_MESSAGE_VERSIONS = 20;
+
+export const extractVersionSnapshot = (msg) => ({
+  text: msg?.text || '',
+  reasoning: msg?.reasoning || '',
+  thinkingMs: msg?.thinkingMs ?? null,
+  model: msg?.model || '',
+  errorMessage: msg?.errorMessage || '',
+  isError: Boolean(msg?.isError),
+  interrupted: Boolean(msg?.interrupted),
+  usage: msg?.usage || null,
+});
+
+export const getMessageVersions = (msg) =>
+  Array.isArray(msg?.versions) && msg.versions.length > 0
+    ? msg.versions
+    : [extractVersionSnapshot(msg)];
+
+export const getActiveVersionIndex = (msg) => {
+  if (!Array.isArray(msg?.versions) || msg.versions.length === 0) return 0;
+  const raw = typeof msg.activeVersionIndex === 'number' ? msg.activeVersionIndex : msg.versions.length - 1;
+  return Math.max(0, Math.min(raw, msg.versions.length - 1));
+};
+
+const syncActiveVersion = (msg) => {
+  if (!Array.isArray(msg?.versions) || msg.versions.length === 0) return msg;
+  const idx = getActiveVersionIndex(msg);
+  const nextVersions = msg.versions.map((v, i) => (i === idx ? extractVersionSnapshot(msg) : v));
+  return { ...msg, versions: nextVersions, activeVersionIndex: idx };
+};
+
+export const pushNewMessageVersion = (msg, nextModel = '') => {
+  const existing = getMessageVersions(msg);
+  const activeIdx = getActiveVersionIndex(msg);
+  const synced = existing.map((v, i) => (i === activeIdx ? extractVersionSnapshot(msg) : v));
+  const emptyVersion = {
+    text: '',
+    reasoning: '',
+    thinkingMs: null,
+    model: nextModel || msg.model || '',
+    errorMessage: '',
+    isError: false,
+    interrupted: false,
+    usage: null,
+  };
+  let nextVersions = [...synced, emptyVersion];
+  if (nextVersions.length > MAX_MESSAGE_VERSIONS) {
+    nextVersions = nextVersions.slice(nextVersions.length - MAX_MESSAGE_VERSIONS);
+  }
+  return {
+    ...msg,
+    ...emptyVersion,
+    versions: nextVersions,
+    activeVersionIndex: nextVersions.length - 1,
+  };
+};
+
+export const selectMessageVersion = (msg, nextIndex) => {
+  const versions = getMessageVersions(msg);
+  if (versions.length <= 1) return msg;
+  const activeIdx = getActiveVersionIndex(msg);
+  const synced = versions.map((v, i) => (i === activeIdx ? extractVersionSnapshot(msg) : v));
+  const targetIdx = Math.max(0, Math.min(nextIndex, synced.length - 1));
+  const target = synced[targetIdx];
+  return {
+    ...msg,
+    text: target.text || '',
+    reasoning: target.reasoning || '',
+    thinkingMs: target.thinkingMs ?? null,
+    model: target.model || '',
+    errorMessage: target.errorMessage || '',
+    isError: Boolean(target.isError),
+    interrupted: Boolean(target.interrupted),
+    usage: target.usage || null,
+    versions: synced,
+    activeVersionIndex: targetIdx,
+  };
+};
+
+export const popVersionAndRestore = (msg, restoreIndex = null) => {
+  const versions = getMessageVersions(msg);
+  if (versions.length <= 1) return msg;
+  const nextVersions = versions.slice(0, -1);
+  const targetIdx =
+    typeof restoreIndex === 'number'
+      ? Math.max(0, Math.min(restoreIndex, nextVersions.length - 1))
+      : nextVersions.length - 1;
+  const target = nextVersions[targetIdx];
+  return {
+    ...msg,
+    text: target.text || '',
+    reasoning: target.reasoning || '',
+    thinkingMs: target.thinkingMs ?? null,
+    model: target.model || '',
+    errorMessage: target.errorMessage || '',
+    isError: Boolean(target.isError),
+    interrupted: Boolean(target.interrupted),
+    usage: target.usage || null,
+    versions: nextVersions,
+    activeVersionIndex: targetIdx,
+  };
+};
+
 export const messagesReducer = (state, action) => {
   switch (action.type) {
     case 'SET_MESSAGES':
@@ -42,42 +147,68 @@ export const messagesReducer = (state, action) => {
       return [...action.payload, ...state];
     case 'UPDATE_MESSAGE':
       return state.map((msg) =>
-        msg.id === action.id ? { ...msg, text: msg.text + action.payload } : msg
+        msg.id === action.id ? syncActiveVersion({ ...msg, text: msg.text + action.payload }) : msg
       );
     case 'UPDATE_REASONING':
       return state.map((msg) =>
         msg.id === action.id
-          ? { ...msg, reasoning: `${msg.reasoning || ''}${action.payload}` }
+          ? syncActiveVersion({ ...msg, reasoning: `${msg.reasoning || ''}${action.payload}` })
           : msg
       );
     case 'APPEND_ERROR':
-      // 错误文本单独追加一段，并打上 isError 标记供 ChatMessage 做视觉区分——
-      // 不和 UPDATE_MESSAGE 共用，避免错误信息被当成模型的正常输出拼接在一起
+      // 错误文本单独记录在 errorMessage，保留已流出的部分正文不被覆盖
       return state.map((msg) =>
         msg.id === action.id
-          ? {
+          ? syncActiveVersion({
               ...msg,
-              text: msg.text ? `${msg.text}\n\n${action.payload}` : action.payload,
+              errorMessage: msg.errorMessage
+                ? `${msg.errorMessage}\n${action.payload}`
+                : action.payload,
               isError: true,
-            }
+            })
           : msg
       );
     case 'SET_TEXT':
       // 直接替换整条消息文本（编辑消息 / 重新生成前清空旧回复），
-      // 顺带清掉上一次可能残留的错误标记、思考过程、用量与中断标记
+      // 顺带清掉上一次可能残留的错误标记、思考过程、耗时、用量与中断标记
+      return state.map((msg) => {
+        if (msg.id !== action.id) return msg;
+        const next = {
+          ...msg,
+          text: action.payload,
+          isError: false,
+          ...(msg.isUser
+            ? {}
+            : {
+                errorMessage: '',
+                reasoning: '',
+                thinkingMs: null,
+                usage: null,
+                interrupted: false,
+                ...(action.model !== undefined ? { model: action.model } : {}),
+              }),
+        };
+        return msg.isUser ? next : syncActiveVersion(next);
+      });
+    case 'PUSH_VERSION':
       return state.map((msg) =>
-        msg.id === action.id
-          ? {
-              ...msg,
-              text: action.payload,
-              isError: false,
-              ...(msg.isUser ? {} : { reasoning: '', usage: null, interrupted: false }),
-            }
-          : msg
+        msg.id === action.id ? pushNewMessageVersion(msg, action.model) : msg
+      );
+    case 'SELECT_VERSION':
+      return state.map((msg) =>
+        msg.id === action.id ? selectMessageVersion(msg, action.index) : msg
+      );
+    case 'POP_VERSION':
+      return state.map((msg) =>
+        msg.id === action.id ? popVersionAndRestore(msg, action.restoreIndex) : msg
+      );
+    case 'SET_META':
+      return state.map((msg) =>
+        msg.id === action.id ? syncActiveVersion({ ...msg, ...action.payload }) : msg
       );
     case 'SET_USAGE':
       return state.map((msg) =>
-        msg.id === action.id ? { ...msg, usage: action.payload } : msg
+        msg.id === action.id ? syncActiveVersion({ ...msg, usage: action.payload }) : msg
       );
     case 'REMOVE_MESSAGE':
       return state.filter((msg) => msg.id !== action.id);
@@ -169,6 +300,12 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
   // 分页及滚动控制相关状态
   const [hasMore, setHasMore] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
+  const retryLoadMessages = useCallback(() => {
+    setLoadError(null);
+    setReloadSeq((n) => n + 1);
+  }, []);
   // 当前会话是否已完成首次消息加载。
   // 刷新 /c/:id 页面时，在首屏加载完成前不能断言"这是个空会话"，
   // 否则欢迎语和居中输入框会先闪现一下再跳回消息布局（页面抖动）。
@@ -193,14 +330,39 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     pending.controller?.abort();
     const partialText = pending.getContent();
     const partialReasoning = pending.getReasoning?.() || '';
+    const partialThinkingMs = pending.getThinkingMs?.() || 0;
     if (partialText || partialReasoning) {
       // interrupted 标记：这条 AI 回复是被中断的半成品。
       // 切回该会话/刷新页面加载历史时，据此恢复"继续生成"入口
+      const baseVersions = Array.isArray(pending.versions) ? pending.versions : null;
+      const versionIdx =
+        baseVersions && typeof pending.activeVersionIndex === 'number'
+          ? Math.max(0, Math.min(pending.activeVersionIndex, baseVersions.length - 1))
+          : baseVersions
+          ? baseVersions.length - 1
+          : 0;
+      const partialSnapshot = {
+        text: partialText,
+        reasoning: partialReasoning,
+        thinkingMs: partialThinkingMs || null,
+        model: pending.model || '',
+        errorMessage: '',
+        isError: false,
+        interrupted: true,
+        usage: null,
+      };
+      const syncedVersions = baseVersions
+        ? baseVersions.map((v, i) => (i === versionIdx ? partialSnapshot : v))
+        : null;
       saveMessageToDB(
         {
           id: pending.messageId,
           text: partialText,
           ...(partialReasoning ? { reasoning: partialReasoning } : {}),
+          ...(partialThinkingMs ? { thinkingMs: partialThinkingMs } : {}),
+          ...(pending.model ? { model: pending.model } : {}),
+          ...(pending.timestamp ? { timestamp: pending.timestamp } : {}),
+          ...(syncedVersions ? { versions: syncedVersions, activeVersionIndex: versionIdx } : {}),
           isUser: false,
           interrupted: true,
         },
@@ -241,6 +403,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       dispatchMessages({ type: 'CLEAR_HISTORY' });
       setHasMore(false);
       setIsLoadingMore(false);
+      setLoadError(null);
       setInitialLoaded(true); // /new 没有历史可加载，可以立即展示空状态
       return () => {
         cancelled = true;
@@ -251,12 +414,14 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       skipNextLoadRef.current = false;
       setHasMore(false);
       setIsLoadingMore(false);
+      setLoadError(null);
       setInitialLoaded(true);
       return () => {
         cancelled = true;
       };
     }
     setInitialLoaded(false);
+    setLoadError(null);
     // 先清空上一个会话残留的消息，避免切换/刷新时短暂显示错误内容；
     // hasMore 也重置为 true，避免沿用上一个会话的旧值导致"加载中"提示该出现时没出现
     dispatchMessages({ type: 'CLEAR_HISTORY' });
@@ -296,6 +461,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           })
         ) {
           console.error('Error loading initial messages:', error);
+          setLoadError(error);
         }
       } finally {
         if (
@@ -316,7 +482,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, reloadSeq]);
 
   // 加载更多历史消息
   // 返回值：本次实际加载到的历史消息条数（0 表示没有更多/未加载到新内容）
@@ -350,6 +516,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       return olderMessages.length;
     } catch (error) {
       console.error('Error loading older messages:', error);
+      antdMessage.error(i18n.t('loadMoreFailed'));
       return 0;
     } finally {
       if (
@@ -388,6 +555,13 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       activeSessionId,
       existingText = '',
       existingReasoning = '',
+      existingThinkingMs = 0,
+      existingTimestamp = null,
+      baseVersions = null,
+      activeVersionIndex = null,
+      previousVersionIndex = null,
+      modelOverride = '',
+      profileIdOverride = undefined,
       titlePrompt = null,
     }) => {
       // 兜底：理论上不应该出现"上一个请求还没清理掉就开始新请求"，万一发生先结束它
@@ -400,12 +574,22 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       setIsStreaming(true);
       setCanContinue(false);
 
+      const effectiveModel = modelOverride || currentModel;
       let aiMessageContent = existingText;
       let aiReasoningContent = existingReasoning;
+      let aiErrorMessage = '';
       let hadError = false;
       let capturedUsage = null;
+      let thinkingStartedAt = null;
+      let thinkingMs = existingThinkingMs || 0;
       const startedAt = Date.now();
       const abortController = new AbortController();
+      const finalizeThinkingDuration = () => {
+        if (thinkingStartedAt !== null && thinkingMs === 0) {
+          thinkingMs = Math.max(1000, Date.now() - thinkingStartedAt);
+          dispatchMessages({ type: 'SET_META', id: aiMessageId, payload: { thinkingMs } });
+        }
+      };
       const {
         think,
         temperature,
@@ -413,7 +597,6 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         maxTokens,
         reasoningEffort,
         contextTokens,
-        backendActiveProfileId,
       } = getConfig();
       const trimStats = trimConversationWithStats(
         withSystemPrompt(conversation, systemPromptRef.current),
@@ -423,8 +606,15 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         messageId: aiMessageId,
         sessionId: activeSessionId,
         controller: abortController,
+        model: effectiveModel,
+        timestamp: existingTimestamp,
+        versions: baseVersions,
+        activeVersionIndex,
+        previousVersionIndex,
         getContent: () => aiMessageContent,
         getReasoning: () => aiReasoningContent,
+        getThinkingMs: () =>
+          thinkingMs || (thinkingStartedAt !== null ? Math.max(1000, Date.now() - thinkingStartedAt) : 0),
       };
       // 判断"这次回调是否还对应着 hook 当前在追踪的请求"——
       // 避免一个已经被切走/取消的旧请求在竞态情况下反过来覆盖新请求的状态
@@ -476,11 +666,11 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         await generateChatCompletion(
           {
             stream: true,
-            model: currentModel,
+            model: effectiveModel,
             messages: trimStats.messages,
             options: { temperature, topP, maxTokens, reasoningEffort },
             think,
-            profileId: backendActiveProfileId,
+            ...(profileIdOverride !== undefined ? { profileId: profileIdOverride } : {}),
             session_id: activeSessionId,
             chat_id: activeSessionId,
             id: uuidv4(),
@@ -494,7 +684,8 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
               if (flushTimer) clearTimeout(flushTimer);
               flushPending();
 
-              if (isCurrent()) {
+              const wasCurrent = isCurrent();
+              if (wasCurrent) {
                 setIsStreaming(false);
                 streamingRef.current = null;
               }
@@ -519,15 +710,67 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
                 dispatchMessages({ type: 'SET_USAGE', id: aiMessageId, payload: finalUsage });
               }
 
-              // interrupted: false 显式覆盖——"继续生成"补完后清除中断标记
+              finalizeThinkingDuration();
+              if (effectiveModel || thinkingMs) {
+                dispatchMessages({
+                  type: 'SET_META',
+                  id: aiMessageId,
+                  payload: {
+                    ...(effectiveModel ? { model: effectiveModel } : {}),
+                    ...(thinkingMs ? { thinkingMs } : {}),
+                  },
+                });
+              }
+
+              // 空响应兜底：请求正常结束但既无正文又无思考过程，提示用户而不是留空白气泡
+              if (!hadError && !aiMessageContent.trim() && !aiReasoningContent.trim()) {
+                hadError = true;
+                aiErrorMessage = i18n.t('errorEmptyResponse');
+                dispatchMessages({ type: 'APPEND_ERROR', id: aiMessageId, payload: aiErrorMessage });
+              }
+
+              // 流式生成中途出错且已有部分正文：允许用户点「继续生成」接续写完
+              const hasPartialAfterError = hadError && Boolean(aiMessageContent.trim());
+              if (hasPartialAfterError && wasCurrent) {
+                setCanContinue(true);
+              }
+
+              const finalSnapshot = {
+                text: aiMessageContent,
+                reasoning: aiReasoningContent,
+                thinkingMs: thinkingMs || null,
+                model: effectiveModel || '',
+                errorMessage: aiErrorMessage || '',
+                isError: hadError,
+                interrupted: hasPartialAfterError,
+                usage: finalUsage || null,
+              };
+              const targetIdx =
+                Array.isArray(baseVersions) && typeof activeVersionIndex === 'number'
+                  ? Math.max(0, Math.min(activeVersionIndex, baseVersions.length - 1))
+                  : Array.isArray(baseVersions)
+                  ? baseVersions.length - 1
+                  : 0;
+              const persistedVersions = Array.isArray(baseVersions)
+                ? baseVersions.map((v, i) => (i === targetIdx ? finalSnapshot : v))
+                : null;
+
+              // interrupted: 中途报错保留的半成品标记为 true，正常完成时显式清为 false
               await persistMessage(
                 {
                   id: aiMessageId,
                   text: aiMessageContent,
                   ...(aiReasoningContent ? { reasoning: aiReasoningContent } : {}),
+                  ...(thinkingMs ? { thinkingMs } : {}),
+                  ...(effectiveModel ? { model: effectiveModel } : {}),
+                  ...(aiErrorMessage ? { errorMessage: aiErrorMessage } : {}),
+                  ...(existingTimestamp ? { timestamp: existingTimestamp } : {}),
+                  ...(persistedVersions
+                    ? { versions: persistedVersions, activeVersionIndex: targetIdx }
+                    : {}),
                   isUser: false,
                   isError: hadError,
-                  interrupted: false,
+                  interrupted: hasPartialAfterError,
                   ...(finalUsage ? { usage: finalUsage } : {}),
                 },
                 activeSessionId
@@ -538,7 +781,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
               if (titlePrompt) {
                 try {
                   const titleResponse = await generateTitle({
-                    model: currentModel,
+                    model: effectiveModel,
                     prompt: titlePrompt,
                     chat_id: activeSessionId,
                   });
@@ -569,7 +812,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
               flushPending();
 
               hadError = true;
-              aiMessageContent = aiMessageContent ? `${aiMessageContent}\n\n${chunk}` : chunk;
+              aiErrorMessage = aiErrorMessage ? `${aiErrorMessage}\n${chunk}` : chunk;
               dispatchMessages({ type: 'APPEND_ERROR', id: aiMessageId, payload: chunk });
               return;
             }
@@ -583,12 +826,16 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
             resetStallTimer();
 
             if (meta?.isReasoning) {
+              if (thinkingStartedAt === null && thinkingMs === 0) {
+                thinkingStartedAt = Date.now();
+              }
               aiReasoningContent += chunk;
               pendingReasoningChunk += chunk;
               scheduleFlush();
               return;
             }
 
+            finalizeThinkingDuration();
             aiMessageContent += chunk;
             pendingChunk += chunk;
             scheduleFlush();
@@ -631,14 +878,22 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         if (!activeSessionId) return;
 
         // extras.images / extras.attachments：随消息持久化，展示与后续重发都用得到
+        const nowMs = Date.now();
         const userMessage = {
           id: uuidv4(),
           text: input,
           isUser: true,
+          timestamp: new Date(nowMs).toISOString(),
           ...(extras.images?.length ? { images: extras.images } : {}),
           ...(extras.attachments?.length ? { attachments: extras.attachments } : {}),
         };
-        const aiMessage = { id: uuidv4(), text: '', isUser: false };
+        const aiMessage = {
+          id: uuidv4(),
+          text: '',
+          isUser: false,
+          model: currentModel,
+          timestamp: new Date(nowMs + 1).toISOString(),
+        };
 
         dispatchMessages({ type: 'ADD_MESSAGE', payload: userMessage });
         dispatchMessages({ type: 'ADD_MESSAGE', payload: aiMessage });
@@ -651,6 +906,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           conversation,
           aiMessageId: aiMessage.id,
           activeSessionId,
+          existingTimestamp: aiMessage.timestamp,
           // 首轮对话（会话里只有这一条用户消息）结束后自动生成标题
           titlePrompt: conversation.length === 1 ? input : null,
         });
@@ -658,44 +914,136 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         actionInFlightRef.current = false;
       }
     },
-    [runCompletion]
+    [runCompletion, currentModel]
   );
 
-  // 重新生成最后一条 AI 回复：删掉旧回复，基于同样的上下文重新请求
-  const regenerate = useCallback(async () => {
-    if (isStreaming || actionInFlightRef.current || streamingRef.current) return;
-    const activeSessionId = sessionIdRef.current;
-    if (!activeSessionId || messages.length === 0) return;
+  // 重新生成最后一条 AI 回复（支持指定模型/服务商重试，保留历史版本供 < 1/N > 切换）
+  const regenerate = useCallback(
+    async (options) => {
+      if (isStreaming || actionInFlightRef.current || streamingRef.current) return;
+      const activeSessionId = sessionIdRef.current;
+      if (!activeSessionId || messages.length === 0) return;
 
-    actionInFlightRef.current = true;
-    try {
-      const last = messages[messages.length - 1];
-      let aiMessageId;
-      let contextMessages;
+      const modelOverride =
+        options && typeof options === 'object' && typeof options.model === 'string'
+          ? options.model
+          : '';
+      const profileIdOverride =
+        options && typeof options === 'object' && options.profileId !== undefined
+          ? options.profileId
+          : undefined;
+      const targetModel = modelOverride || currentModel;
 
-      if (!last.isUser) {
-        // 常规情况：复用这条 AI 消息的 id，清空后重新流式写入
-        aiMessageId = last.id;
-        contextMessages = messages.slice(0, -1);
-        await deleteMessageFromDB(last.id, activeSessionId);
-        if (sessionIdRef.current !== activeSessionId) return;
-        dispatchMessages({ type: 'SET_TEXT', id: last.id, payload: '' });
-      } else {
-        // 边界情况：最后一条是用户消息（比如上次生成失败），直接补一条 AI 消息
-        aiMessageId = uuidv4();
-        contextMessages = messages;
-        dispatchMessages({ type: 'ADD_MESSAGE', payload: { id: aiMessageId, text: '', isUser: false } });
+      actionInFlightRef.current = true;
+      try {
+        const last = messages[messages.length - 1];
+        let aiMessageId;
+        let contextMessages;
+        let existingTimestamp = null;
+        let baseVersions = null;
+        let activeVersionIndex = null;
+        let previousVersionIndex = null;
+
+        if (!last.isUser) {
+          aiMessageId = last.id;
+          contextMessages = messages.slice(0, -1);
+          existingTimestamp = last.timestamp || new Date().toISOString();
+          const hasExistingBody = Boolean((last.text || '').trim() || (last.reasoning || '').trim());
+          if (hasExistingBody) {
+            previousVersionIndex = getActiveVersionIndex(last);
+            const nextMsg = pushNewMessageVersion(last, targetModel);
+            baseVersions = nextMsg.versions;
+            activeVersionIndex = nextMsg.activeVersionIndex;
+            dispatchMessages({ type: 'PUSH_VERSION', id: last.id, model: targetModel });
+          } else {
+            dispatchMessages({ type: 'SET_TEXT', id: last.id, payload: '', model: targetModel });
+          }
+        } else {
+          // 边界情况：最后一条是用户消息（比如上次生成失败），直接补一条 AI 消息
+          aiMessageId = uuidv4();
+          contextMessages = messages;
+          existingTimestamp = new Date().toISOString();
+          dispatchMessages({
+            type: 'ADD_MESSAGE',
+            payload: {
+              id: aiMessageId,
+              text: '',
+              isUser: false,
+              model: targetModel,
+              timestamp: existingTimestamp,
+            },
+          });
+        }
+
+        await runCompletion({
+          conversation: toConversation(contextMessages),
+          aiMessageId,
+          activeSessionId,
+          existingTimestamp,
+          baseVersions,
+          activeVersionIndex,
+          previousVersionIndex,
+          modelOverride: targetModel,
+          profileIdOverride,
+        });
+      } finally {
+        actionInFlightRef.current = false;
       }
+    },
+    [messages, isStreaming, runCompletion, currentModel]
+  );
 
-      await runCompletion({
-        conversation: toConversation(contextMessages),
-        aiMessageId,
-        activeSessionId,
-      });
-    } finally {
-      actionInFlightRef.current = false;
-    }
-  }, [messages, isStreaming, runCompletion]);
+  // 切换 AI 回复的版本（< 1 / N >），同步落盘以便刷新后保持当前选择
+  const switchVersion = useCallback(
+    async (messageId, nextIndex) => {
+      if (isStreaming || actionInFlightRef.current || streamingRef.current) return;
+      const activeSessionId = sessionIdRef.current;
+      if (!activeSessionId) return;
+      const target = messages.find((m) => m.id === messageId);
+      if (!target || target.isUser) return;
+      const updated = selectMessageVersion(target, nextIndex);
+      if (updated === target) return;
+
+      dispatchMessages({ type: 'SELECT_VERSION', id: messageId, index: nextIndex });
+      const last = messages[messages.length - 1];
+      if (last && last.id === messageId) {
+        setCanContinue(Boolean(updated.interrupted && updated.text));
+      }
+      await persistMessage(updated, activeSessionId);
+    },
+    [messages, isStreaming]
+  );
+
+  // 从任意消息处创建分支新对话（复制 0..idx 到新会话）
+  const branchFromMessage = useCallback(
+    async (messageId) => {
+      if (isStreaming || actionInFlightRef.current || streamingRef.current) return null;
+      const activeSessionId = sessionIdRef.current;
+      if (!activeSessionId) return null;
+      const idx = messages.findIndex((m) => m.id === messageId);
+      if (idx === -1) return null;
+      try {
+        const source = await getSessionById(activeSessionId).catch(() => null);
+        const baseTitle = source?.title || i18n.t('newChatTitle');
+        const suffix = i18n.t('branchTitleSuffix');
+        const branchTitle = baseTitle.endsWith(suffix) ? baseTitle : `${baseTitle}${suffix}`;
+        const { session } = await duplicateSessionBranch({
+          sourceSessionId: activeSessionId,
+          messages: messages.slice(0, idx + 1),
+          title: branchTitle,
+          model: currentModel,
+          systemPrompt: systemPromptRef.current,
+        });
+        onSessionTouchedRef.current?.();
+        return session;
+      } catch (error) {
+        console.error('Error branching session:', error);
+        antdMessage.error(i18n.t('actionFailed', { msg: error.message || i18n.t('somethingWentWrong') }));
+        return null;
+      }
+    },
+    [messages, isStreaming, currentModel]
+  );
 
   // 编辑一条已发送的用户消息并分叉重发：
   // 事务性更新该消息并清除其后的所有历史记录，全部持久化成功后再变更内存状态与重新请求
@@ -728,7 +1076,13 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         dispatchMessages({ type: 'TRUNCATE_AFTER', id: messageId });
         dispatchMessages({ type: 'SET_TEXT', id: messageId, payload: newText });
 
-        const aiMessage = { id: uuidv4(), text: '', isUser: false };
+        const aiMessage = {
+          id: uuidv4(),
+          text: '',
+          isUser: false,
+          model: currentModel,
+          timestamp: new Date().toISOString(),
+        };
         dispatchMessages({ type: 'ADD_MESSAGE', payload: aiMessage });
 
         const conversation = [
@@ -739,6 +1093,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           conversation,
           aiMessageId: aiMessage.id,
           activeSessionId,
+          existingTimestamp: aiMessage.timestamp,
           // 编辑的是会话第一条消息时，重新生成标题
           titlePrompt: idx === 0 ? newText : null,
         });
@@ -746,7 +1101,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         actionInFlightRef.current = false;
       }
     },
-    [messages, isStreaming, runCompletion]
+    [messages, isStreaming, runCompletion, currentModel]
   );
 
   // 继续生成：上次被手动停止后，让模型从中断处接着写。
@@ -761,24 +1116,36 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
 
     actionInFlightRef.current = true;
     try {
+      const nextVersions = Array.isArray(last.versions) ? last.versions : null;
+      const activeIdx = nextVersions ? getActiveVersionIndex(last) : null;
       await runCompletion({
         conversation: buildContinueConversation(messages),
         aiMessageId: last.id,
         activeSessionId,
         existingText: last.text,
         existingReasoning: last.reasoning || '',
+        existingThinkingMs: last.thinkingMs || 0,
+        existingTimestamp: last.timestamp || null,
+        baseVersions: nextVersions,
+        activeVersionIndex: activeIdx,
+        modelOverride: last.model || currentModel,
       });
     } finally {
       actionInFlightRef.current = false;
     }
-  }, [messages, isStreaming, runCompletion]);
+  }, [messages, isStreaming, runCompletion, currentModel]);
 
   // 删除单条消息（内存 + DB）。生成中不允许删除，避免与流式写入竞态
   const deleteMessage = useCallback(
     async (messageId) => {
       if (isStreaming) return;
-      await deleteMessageFromDB(messageId, sessionIdRef.current);
-      dispatchMessages({ type: 'REMOVE_MESSAGE', id: messageId });
+      try {
+        await deleteMessageFromDB(messageId, sessionIdRef.current);
+        dispatchMessages({ type: 'REMOVE_MESSAGE', id: messageId });
+      } catch (error) {
+        console.error('Error deleting message:', error);
+        antdMessage.error(i18n.t('actionFailed', { msg: error.message || i18n.t('somethingWentWrong') }));
+      }
     },
     [isStreaming]
   );
@@ -794,6 +1161,16 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         // 有部分内容：保存下来，并允许"继续生成"
         setCanContinue(true);
       } else if (!hasReasoning) {
+        if (Array.isArray(pending.versions) && pending.versions.length > 1) {
+          // 取消重新生成的空版本时，恢复上一版本而不丢弃历史回复
+          dispatchMessages({
+            type: 'POP_VERSION',
+            id: pending.messageId,
+            restoreIndex: pending.previousVersionIndex,
+          });
+          pending.controller?.abort();
+          return;
+        }
         // 既无正文又无思考过程时才移除空 AI 气泡；仅有思考过程则保留并持久化
         dispatchMessages({ type: 'REMOVE_MESSAGE', id: pending.messageId });
       }
@@ -817,10 +1194,14 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     hasMore,
     isLoadingMore,
     loadMoreMessages,
+    loadError,
+    retryLoadMessages,
     initialLoaded,
     // 消息级交互
     canContinue,
     regenerate,
+    switchVersion,
+    branchFromMessage,
     editAndResend,
     continueGeneration,
     deleteMessage,

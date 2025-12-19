@@ -7,6 +7,7 @@ import { handleSessionExpired } from '../utils/session';
 import { WEBUI_API_BASE_URL, GUEST_ACCOUNT } from '../constants';
 import request from '../apis/config';
 export * from './useChat';
+export * from './useNetworkStatus';
 
 export const useLanguage = () => {
   const { t, i18n } = useTranslation();

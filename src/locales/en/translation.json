@@ -138,6 +138,24 @@
   "deleteSessionConfirmContent": "All messages in this chat will be permanently deleted and cannot be recovered.",
   "copyFailed": "Copy failed, please copy manually",
   "editMessageFailed": "Failed to save edit. Your original conversation was kept; please try again.",
+  "retry": "Retry",
+  "openModelSettings": "Check model settings",
+  "viewErrorDetail": "Details",
+  "errorSummaryFallback": "Unable to get a response right now. Please check your network or model settings.",
+  "errorTimeoutSummary": "The model took too long to respond and was stopped.",
+  "demoModeBanner": "Demo mode",
+  "configureModel": "Configure your model",
+  "starterPrompts": "Starter prompts",
+  "systemPromptActive": "System prompt · Active",
+  "edit": "Edit",
+  "mermaidError": "Diagram render failed: {{msg}}",
+  "errorBoundaryTitle": "Something went wrong",
+  "reloadPage": "Reload page",
+  "groupPinned": "Pinned",
+  "groupToday": "Today",
+  "groupYesterday": "Yesterday",
+  "groupLast7Days": "Previous 7 days",
+  "groupEarlier": "Earlier",
   "demoParamsDisabled": "Demo replies don't use these settings. Connect a real model provider to enable them.",
   "set": {
     "demoProvider": "Demo",
@@ -210,7 +228,42 @@
     "backendModelsSelect": "Enabled models (select or type)",
     "keySavedOnServer": "Saved on server. Leave blank to keep",
     "backendModelPlaceholder": "Auto-fetched once the URL is set, or type manually, e.g. deepseek-chat",
-    "generalParams": "General"
+    "generalParams": "General",
+    "compatToggle": "Advanced compatibility",
+    "compatHint": "Vendor differences are detected automatically and retried once on HTTP 400 parameter errors. Override only for custom gateways or new models.",
+    "compatThinkingFormat": "Thinking param",
+    "compatTokenLimit": "Token limit field",
+    "compatStreamUsage": "Stream usage",
+    "compatAuto": "Auto",
+    "compatNone": "Omit",
+    "compatEnabled": "On",
+    "compatDisabled": "Off",
+    "compatFmtReasoningEffort": "reasoning_effort",
+    "compatFmtReasoningEffortNone": "reasoning_effort (with none)",
+    "compatFmtThinkingBudget": "thinking + budget_tokens",
+    "compatFmtThinkingToggle": "thinking toggle",
+    "compatFmtEnableThinking": "enable_thinking",
+    "compatFmtOllamaThink": "think (Ollama)",
+    "compatAuthType": "Auth header",
+    "compatAuthAuto": "Auto",
+    "compatAuthBearer": "Bearer (Authorization)",
+    "compatAuthXApiKey": "x-api-key",
+    "compatAuthApiKey": "api-key (Azure, etc.)",
+    "compatAuthGoogle": "x-goog-api-key (Gemini)",
+    "compatAuthCustom": "Custom header",
+    "compatAuthNone": "No auth header",
+    "compatAuthHeader": "Header name",
+    "compatAuthHeaderPlaceholder": "e.g. X-Custom-Token",
+    "compatAuthHeaderInvalid": "Invalid header name or restricted system header",
+    "compatExtraHeaders": "Extra headers",
+    "compatExtraHeadersHint": "For non-secret headers like HTTP-Referer, X-Title, or OpenAI-Organization. Store secrets in the API Key field with \"Custom header\" so they stay encrypted.",
+    "compatAddHeader": "Add header",
+    "compatHeaderNamePlaceholder": "Header name (e.g. X-Title)",
+    "compatHeaderValuePlaceholder": "Header value",
+    "compatHeaderInvalid": "Invalid or protected header name (ignored when sent)",
+    "compatHeaderValueInvalid": "Value cannot contain newlines or exceed 512 chars",
+    "compatMaxHeaders": "Up to {{n}} extra headers",
+    "directProdWarning": "Using direct browser mode. In production, sign in to use server-hosted mode for official API keys to avoid CORS issues and key exposure."
   },
   "systemPrompt": "System prompt",
   "systemPromptPlaceholder": "Set a system prompt for this chat, e.g. You are a senior translator. Keep answers concise.",
@@ -224,6 +277,46 @@
   "codeWrap": "Wrap",
   "codeNoWrap": "No wrap",
   "pageNotFoundHint": "The link may have expired or this conversation was deleted.",
+  "currentModelAria": "Current model {{model}}, click to switch",
+  "capVision": "Supports vision",
+  "capReasoning": "Supports reasoning",
+  "toggleSidebar": "Toggle sidebar",
+  "closeSidebar": "Close sidebar",
+  "switchToLight": "Switch to light theme",
+  "switchToDark": "Switch to dark theme",
+  "thinkToggle": "Think",
+  "thinkEnable": "Enable reasoning",
+  "thinkDisable": "Disable reasoning",
+  "systemPromptShort": "System",
+  "prevVersion": "Previous version",
+  "nextVersion": "Next version",
+  "retryWithModel": "Retry with model",
+  "branchInNewChat": "Branch in new chat",
+  "branchTitleSuffix": " (branch)",
+  "branchCreated": "Branched into a new chat",
+  "editReplacesBelow": "Saving replaces messages below",
+  "showMore": "Show more",
+  "showLess": "Show less",
+  "imageAltIndex": "Image {{n}}",
+  "defaultUser": "User",
+  "artifactPanelLabel": "Preview",
+  "artifactTogglePanel": "Toggle preview panel",
+  "artifactPreview": "Preview",
+  "artifactSource": "Source",
+  "artifactOpenDetail": "Open details in side panel",
+  "artifactOpenInPanel": "Open in side panel",
+  "artifactGenerating": "Generating…",
+  "artifactLines": "{{n}} lines",
+  "artifactClickPreview": "Click to preview",
+  "artifactClickInspect": "Click to inspect",
+  "artifactPreviewWait": "Live preview will appear once generation completes",
+  "artifactReloadPreview": "Reload preview",
+  "artifactAllInChat": "{{n}} items in this chat",
+  "artifactExpandWidth": "Expand panel",
+  "artifactRestoreWidth": "Restore width",
+  "artifactClose": "Close preview panel",
+  "switchModelRetry": "Switch model",
+  "demoErrorLink": "Error states",
   "sysRole": {
     "review": {
       "title": "Code review",
@@ -243,6 +336,78 @@
   "codeCollapse": "Collapse",
   "mermaidSource": "View source",
   "mermaidChart": "View chart",
+  "networkOfflineBanner": "You are offline. Reconnect to continue chatting.",
+  "networkRestoredBanner": "Back online",
+  "errorEmptyResponse": "The model returned an empty response, possibly due to a safety filter or upstream issue.",
+  "partialContentKept": "Content generated before the interruption has been kept.",
+  "copyErrorDetail": "Copy details",
+  "errorDetailCopied": "Error details copied",
+  "loadHistoryFailed": "Unable to load conversation history",
+  "loadMoreFailed": "Failed to load earlier messages. Please try again.",
+  "loadSessionsFailed": "Unable to load conversations",
+  "loadModelsFailed": "Failed to load models",
+  "actionFailed": "Action failed: {{msg}}",
+  "systemPromptSaveFailed": "Could not save system prompt; changes may not persist after reload.",
+  "errorBoundaryHint": "An unexpected error occurred. Your conversations and settings are safe. Try reloading or returning home.",
+  "errorBoundaryDetailLabel": "Technical details",
+  "err": {
+    "offline": {
+      "title": "You are currently offline",
+      "suggestion": "Check your internet connection and retry once you are back online."
+    },
+    "network": {
+      "title": "Could not reach the model service",
+      "suggestion": "Check your network, proxy, Base URL, or verify that CORS access is allowed."
+    },
+    "timeout": {
+      "title": "Model response timed out",
+      "suggestion": "The upstream service took too long to respond. Try again or switch to a faster model."
+    },
+    "auth": {
+      "title": "Invalid API key or insufficient permission",
+      "suggestion": "Open Model & API Settings to verify your API key is valid and has access to this model."
+    },
+    "quota": {
+      "title": "Insufficient balance or quota",
+      "suggestion": "Check your billing balance or quota on the provider dashboard, or switch models."
+    },
+    "rateLimit": {
+      "title": "Rate limit exceeded",
+      "suggestion": "Too many requests were sent in a short time. Wait a moment and try again."
+    },
+    "modelNotFound": {
+      "title": "Model or endpoint not found",
+      "suggestion": "Double-check the model name spelling and the Base URL path."
+    },
+    "contextLength": {
+      "title": "Conversation exceeds context limit",
+      "suggestion": "Start a new chat, lower the context budget, or shorten your attachments."
+    },
+    "payloadTooLarge": {
+      "title": "Message or attachment is too large",
+      "suggestion": "Remove large images/files or shorten the message and send again."
+    },
+    "contentFilter": {
+      "title": "Response blocked by safety policy",
+      "suggestion": "Try rephrasing your prompt and sending again."
+    },
+    "emptyResponse": {
+      "title": "The model returned no content",
+      "suggestion": "This may be an upstream hiccup or safety filter. Retry or try another model."
+    },
+    "server": {
+      "title": "Model service temporarily unavailable",
+      "suggestion": "The upstream or proxy server returned an error. Please try again shortly."
+    },
+    "storage": {
+      "title": "Local browser storage error",
+      "suggestion": "Check browser storage quota and permissions, or clear old chats to free space."
+    },
+    "unknown": {
+      "title": "Could not complete this request",
+      "suggestion": "Please try again, or expand details to inspect the error message."
+    }
+  },
   "tpl": {
     "translate": {
       "title": "Translate",

@@ -1,8 +1,16 @@
-import { useCallback, useState, useLayoutEffect, useEffect, useRef } from 'react';
+import { useCallback, useState, useLayoutEffect, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { message as antdMessage } from 'antd';
-import { ChevronDown, Upload } from 'lucide-react';
-import { useChat, toConversation } from '../hooks';
+import { ChevronDown, Upload, Wifi, WifiOff, RefreshCw, Plus } from 'lucide-react';
+import {
+  useChat,
+  toConversation,
+  useNetworkStatus,
+  getMessageVersions,
+  getActiveVersionIndex,
+} from '../hooks';
+import { classifyError } from '../utils/errorDisplay';
+import { extractArtifactsFromText } from '../utils/artifacts';
 import {
   readImageFile,
   readAttachmentFile,
@@ -15,10 +23,17 @@ import ChatMessage from '../components/ChatMessage';
 import ChatHeader from '../components/ChatHeader';
 import ChatInput from '../components/ChatInput';
 import SystemPromptModal from '../components/SystemPromptModal';
+import SettingsModal from '../components/SettingsModal';
+import ArtifactPanel from '../components/ArtifactPanel';
 import { useTheme } from '../contexts/ThemeContext';
 import { createSession, getSessionById, setSessionSystemPrompt } from '../store/db';
-import { useLlmConfig, resolveCurrentModel, resolveProviderName } from '../store/llmConfig';
-import { DEMO_PROMPTS } from '../constants/demoReplies';
+import {
+  useLlmConfig,
+  resolveCurrentModel,
+  resolveProviderName,
+  saveConfig,
+} from '../store/llmConfig';
+import { DEMO_PROMPTS, DEMO_ERROR_PROMPT } from '../constants/demoReplies';
 import { getPromptTemplates } from '../constants/promptTemplates';
 import { useLanguage } from '../hooks';
 
@@ -34,8 +49,18 @@ const ChatInterface = () => {
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
   // 订阅配置中心：设置弹窗或模型切换器改动后，这里即时拿到新模型，无需刷新页面
-  useLlmConfig();
+  const llmConfig = useLlmConfig();
   const currentModel = resolveCurrentModel();
+  const thinkEnabled = Boolean(llmConfig.think);
+  const reasoningEffort = llmConfig.reasoningEffort || 'medium';
+
+  const handleToggleThink = useCallback(() => {
+    saveConfig({ think: !llmConfig.think });
+  }, [llmConfig.think]);
+
+  const handleChangeReasoningEffort = useCallback((nextEffort) => {
+    saveConfig({ reasoningEffort: nextEffort });
+  }, []);
 
   // 会话有更新（完成一次回复 / 取消时保存了部分内容）时，刷新 Sidebar 的会话列表
   const handleSessionTouched = useCallback(() => {
@@ -67,13 +92,45 @@ const ChatInterface = () => {
   }, [sessionId]);
 
   const [isSystemPromptOpen, setIsSystemPromptOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [sysPreviewOpen, setSysPreviewOpen] = useState(false);
+  const [composerFocusSignal, setComposerFocusSignal] = useState(0);
+  const [activeArtifactId, setActiveArtifactId] = useState(null);
+  const [manualArtifact, setManualArtifact] = useState(null);
+  const [isArtifactWide, setIsArtifactWide] = useState(false);
+  const dismissedArtifactsRef = useRef(new Set());
+  const autoOpenedArtifactsRef = useRef(new Set());
+
+  useEffect(() => {
+    setSysPreviewOpen(false);
+    setActiveArtifactId(null);
+    setManualArtifact(null);
+    setIsArtifactWide(false);
+    dismissedArtifactsRef.current.clear();
+    autoOpenedArtifactsRef.current.clear();
+    if (!sessionId) {
+      setComposerFocusSignal((n) => n + 1);
+    }
+  }, [sessionId]);
+
+  const { classes, isDark } = useTheme();
+  const { t } = useLanguage();
+
   const handleSystemPromptChange = useCallback(
     (next) => {
       setSystemPrompt(next);
-      if (sessionId) setSessionSystemPrompt(sessionId, next).catch(() => {});
+      if (!next.trim()) setSysPreviewOpen(false);
+      if (sessionId) {
+        setSessionSystemPrompt(sessionId, next).catch((error) => {
+          console.error('Error saving system prompt:', error);
+          antdMessage.warning(t('systemPromptSaveFailed'));
+        });
+      }
     },
-    [sessionId]
+    [sessionId, t]
   );
+
+  const { isOnline, justReconnected } = useNetworkStatus();
 
   const {
     messages,
@@ -86,9 +143,13 @@ const ChatInterface = () => {
     hasMore,
     isLoadingMore,
     loadMoreMessages,
+    loadError,
+    retryLoadMessages,
     initialLoaded,
     canContinue,
     regenerate,
+    switchVersion,
+    branchFromMessage,
     editAndResend,
     continueGeneration,
     deleteMessage,
@@ -96,8 +157,101 @@ const ChatInterface = () => {
     contextStats,
   } = useChat(currentModel, sessionId, handleSessionTouched, systemPrompt);
 
-  const { classes, isDark } = useTheme();
-  const { t } = useLanguage();
+  const handleBranchFromMessage = useCallback(
+    async (messageId) => {
+      const nextSession = await branchFromMessage(messageId);
+      if (nextSession?.id) {
+        antdMessage.success(t('branchCreated'));
+        navigate(`/c/${nextSession.id}`);
+      }
+    },
+    [branchFromMessage, navigate, t]
+  );
+
+  // 从当前会话的所有助手回复中实时汇总可预览文档/代码产生物（随流式输出与版本切换动态更新）
+  const conversationArtifacts = useMemo(() => {
+    const list = [];
+    for (let i = 0; i < messages.length; i++) {
+      const msg = messages[i];
+      if (!msg || msg.isUser || !msg.text) continue;
+      const isMsgStreaming = isStreaming && i === messages.length - 1;
+      const extracted = extractArtifactsFromText(msg.text, msg.id);
+      for (const art of extracted) {
+        if (art.collapsed || art.kind !== 'code' || art.id === activeArtifactId) {
+          list.push({
+            ...art,
+            isComplete: isMsgStreaming ? art.isComplete : true,
+          });
+        }
+      }
+    }
+    return list;
+  }, [messages, isStreaming, activeArtifactId]);
+
+  const activeArtifact = useMemo(() => {
+    if (!activeArtifactId) return null;
+    const fromConv = conversationArtifacts.find((a) => a.id === activeArtifactId);
+    if (fromConv) return fromConv;
+    if (manualArtifact?.id === activeArtifactId) {
+      const msgIdx = messages.findIndex((m) => m.id === manualArtifact.messageId);
+      if (msgIdx !== -1 && messages[msgIdx]?.text) {
+        const fresh = extractArtifactsFromText(messages[msgIdx].text, manualArtifact.messageId).find(
+          (a) => a.id === activeArtifactId
+        );
+        if (fresh) {
+          const isMsgStreaming = isStreaming && msgIdx === messages.length - 1;
+          return { ...fresh, isComplete: isMsgStreaming ? fresh.isComplete : true };
+        }
+      }
+      return manualArtifact;
+    }
+    return null;
+  }, [activeArtifactId, conversationArtifacts, manualArtifact, messages, isStreaming]);
+
+  const openArtifact = useCallback((artifact) => {
+    if (!artifact?.id) return;
+    dismissedArtifactsRef.current.delete(artifact.id);
+    setManualArtifact(artifact);
+    setActiveArtifactId(artifact.id);
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024 && window.innerWidth < 1440) {
+      setIsSidebarOpen(false);
+    }
+  }, []);
+
+  const closeArtifactPanel = useCallback(() => {
+    if (activeArtifactId) {
+      dismissedArtifactsRef.current.add(activeArtifactId);
+    }
+    setActiveArtifactId(null);
+    setManualArtifact(null);
+  }, [activeArtifactId]);
+
+  const toggleArtifactPanel = useCallback(() => {
+    if (activeArtifact) {
+      closeArtifactPanel();
+      return;
+    }
+    const latest = conversationArtifacts[conversationArtifacts.length - 1];
+    if (latest) openArtifact(latest);
+  }, [activeArtifact, conversationArtifacts, closeArtifactPanel, openArtifact]);
+
+  // 桌面端流式生成出新的文档/HTML/SVG/长代码卡片时仅首次自动展开，不打断用户关闭或切换
+  useEffect(() => {
+    if (!isStreaming) return;
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
+    const lastMsg = messages[messages.length - 1];
+    if (!lastMsg || lastMsg.isUser || !lastMsg.text) return;
+    const newest = extractArtifactsFromText(lastMsg.text, lastMsg.id).filter((a) => a.collapsed);
+    const target = newest[newest.length - 1];
+    if (!target) return;
+    if (dismissedArtifactsRef.current.has(target.id) || autoOpenedArtifactsRef.current.has(target.id)) {
+      return;
+    }
+    autoOpenedArtifactsRef.current.add(target.id);
+    setActiveArtifactId(target.id);
+    setManualArtifact(target);
+    if (window.innerWidth < 1440) setIsSidebarOpen(false);
+  }, [messages, isStreaming]);
 
   // 待发送附件：图片（vision 输入）与文件（文本提取注入上下文）
   const [pendingImages, setPendingImages] = useState([]);
@@ -200,7 +354,7 @@ const ChatInterface = () => {
         let activeSessionId = sessionId;
         let isNewSession = false;
         if (!activeSessionId) {
-          const session = await createSession('新对话', currentModel, systemPrompt);
+          const session = await createSession(t('newChatTitle'), currentModel, systemPrompt);
           activeSessionId = session.id;
           isNewSession = true;
           if (systemPrompt.trim()) {
@@ -230,8 +384,9 @@ const ChatInterface = () => {
           images: imagesToSend,
           attachments: filesToSend,
         });
-      } catch {
-        antdMessage.error(t('sendChatFailed'));
+      } catch (error) {
+        console.error('Error sending message:', error);
+        antdMessage.error(classifyError(error, t).title || t('sendChatFailed'));
       } finally {
         isSendingRef.current = false;
         setIsSubmitting(false);
@@ -275,6 +430,7 @@ const ChatInterface = () => {
       if (isStreaming || isSendingRef.current || (sessionId && !initialLoaded)) return;
       if (item?.prefill) {
         setInput(item.prompt);
+        setComposerFocusSignal((n) => n + 1);
         return;
       }
       sendMessage(item?.prompt ?? item);
@@ -282,10 +438,11 @@ const ChatInterface = () => {
     [isStreaming, sessionId, initialLoaded, sendMessage, setInput]
   );
 
-  // 首屏加载完成（initialLoaded）之前不当作"空对话"处理，
-  // 避免刷新会话页时欢迎页和居中输入框闪现后又跳回消息布局
+  // 首屏加载完成（initialLoaded）之前不当作"空对话"处理；
+  // 历史记录加载失败时优先展示错误卡片而不是空状态欢迎页
+  const showLoadError = Boolean(sessionId && loadError);
   const showEmptyState =
-    initialLoaded && !isLoadingMore && messages.length === 0 && !isStreaming;
+    !showLoadError && initialLoaded && !isLoadingMore && messages.length === 0 && !isStreaming;
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(null);
 
@@ -322,22 +479,52 @@ const ChatInterface = () => {
   }, []);
 
   useLayoutEffect(() => {
-    // 按当前宽度决定初始/resize 后的展开态：桌面端读取用户上次的收起偏好，
-    // 移动端一律收起为抽屉。之前这里无条件按宽度回填 true，导致用户在桌面端
-    // 手动收起侧边栏后，只要触发一次 resize（比如拖动窗口边缘）就会被强制重新展开
-    const applyForWidth = (width) => {
-      if (width >= 1024) {
+    // 仅在首次挂载或跨过 1024px 断点时切换侧边栏默认态：
+    // 移动端软键盘弹出触发的纯高度 resize（或同档位窗口微调）不会意外关闭抽屉或重新展开侧边栏
+    let lastIsDesktop = window.innerWidth >= 1024;
+    const applyForDesktopState = (isDesktop) => {
+      if (isDesktop) {
         const collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
         setIsSidebarOpen(!collapsed);
       } else {
         setIsSidebarOpen(false);
       }
     };
-    applyForWidth(window.innerWidth);
-    const handleResize = () => applyForWidth(window.innerWidth);
+    applyForDesktopState(lastIsDesktop);
+    const handleResize = () => {
+      const nextIsDesktop = window.innerWidth >= 1024;
+      if (nextIsDesktop !== lastIsDesktop) {
+        lastIsDesktop = nextIsDesktop;
+        applyForDesktopState(nextIsDesktop);
+      }
+    };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  // 全局快捷键：Cmd/Ctrl+Shift+S 切换侧边栏，Esc 在无弹窗/菜单时停止流式生成
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        isStreaming &&
+        !activeArtifact &&
+        !isSystemPromptOpen &&
+        !isSettingsOpen &&
+        !document.querySelector('.ant-modal-wrap:not([style*="display: none"])')
+      ) {
+        cancelChatCompletion();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [toggleSidebar, isStreaming, activeArtifact, isSystemPromptOpen, isSettingsOpen, cancelChatCompletion]);
 
   const scrollContainerRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -504,7 +691,9 @@ const ChatInterface = () => {
     }
   };
 
-  const suggestions = resolveProviderName() === 'demo' ? DEMO_PROMPTS : getPromptTemplates(t);
+  const providerMode = resolveProviderName();
+  const isDemo = providerMode === 'demo';
+  const suggestions = isDemo ? DEMO_PROMPTS : getPromptTemplates(t);
 
   if (isSidebarOpen === null) return null;
 
@@ -528,7 +717,36 @@ const ChatInterface = () => {
         {srAnnouncement}
       </div>
       <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
-        <ChatHeader toggleSidebar={toggleSidebar} />
+        <ChatHeader
+          toggleSidebar={toggleSidebar}
+          isSidebarOpen={isSidebarOpen}
+          onNewChat={() => navigate('/new')}
+          artifactCount={conversationArtifacts.length}
+          isArtifactPanelOpen={Boolean(activeArtifact)}
+          onToggleArtifactPanel={toggleArtifactPanel}
+        />
+        {(!isOnline || justReconnected) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`flex items-center justify-center gap-2 border-b px-4 py-2 text-xs font-medium transition-colors duration-150 ${
+              !isOnline
+                ? isDark
+                  ? 'border-[#4a3935] bg-[#2f2624] text-[#f6dfd8]'
+                  : 'border-[#e8d5cf] bg-[#faf3f1] text-[#6d3224]'
+                : isDark
+                ? 'border-emerald-900/50 bg-emerald-950/50 text-emerald-300'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+            }`}
+          >
+            {!isOnline ? (
+              <WifiOff size={14} strokeWidth={1.6} className="shrink-0" />
+            ) : (
+              <Wifi size={14} strokeWidth={1.6} className="shrink-0" />
+            )}
+            <span>{!isOnline ? t('networkOfflineBanner') : t('networkRestoredBanner')}</span>
+          </div>
+        )}
         <div
           className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
           onDragEnter={handleDragEnter}
@@ -537,10 +755,50 @@ const ChatInterface = () => {
           onDrop={handleDrop}
         >
           <div className="relative flex-1 min-h-0 flex flex-col">
-            <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto px-4 md:px-8">
-              <div className="max-w-[720px] mx-auto min-h-full pt-6 pb-6 flex flex-col">
+            <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 md:px-8">
+              <div className="max-w-[720px] mx-auto min-h-full pt-6 pb-8 flex flex-col">
                 {/* 加载更多的哨兵元素：只在首屏加载完成后渲染 */}
-                {initialLoaded && hasMore && <div ref={sentinelRef} className="h-px" />}
+                {initialLoaded && hasMore && !showLoadError && <div ref={sentinelRef} className="h-px" />}
+                {showLoadError && (() => {
+                  const historyErr = classifyError(loadError, t);
+                  return (
+                    <div className="flex flex-1 items-center justify-center py-12">
+                      <div
+                        role="alert"
+                        className={`w-full max-w-[440px] rounded-2xl border px-5 py-5 space-y-3 text-center ${
+                          isDark
+                            ? 'bg-[#2f2624] border-[#4a3935]'
+                            : 'bg-[#faf3f1] border-[#e8d5cf]'
+                        }`}
+                      >
+                        <div className={`text-sm font-semibold ${isDark ? 'text-[#f6dfd8]' : 'text-[#4f261c]'}`}>
+                          {t('loadHistoryFailed')}
+                        </div>
+                        <p className={`text-xs leading-5 ${classes.mutedText}`}>
+                          {historyErr.suggestion || historyErr.title}
+                        </p>
+                        <div className="flex items-center justify-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={retryLoadMessages}
+                            className={`inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${classes.accentBtn} ${classes.focusRing}`}
+                          >
+                            <RefreshCw size={13} strokeWidth={1.6} />
+                            <span>{t('retry')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigate('/new')}
+                            className={`inline-flex items-center gap-1.5 rounded-[10px] border px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            <Plus size={13} strokeWidth={1.6} />
+                            <span>{t('newChat')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
                 {showEmptyState && (
                   <div className="flex flex-1 flex-col items-center justify-center pt-4 pb-12">
                     <div className="w-full max-w-[680px] flex flex-col items-center text-center">
@@ -565,20 +823,94 @@ const ChatInterface = () => {
                         showSystemPrompt={true}
                         hasSystemPrompt={Boolean(systemPrompt)}
                         onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
+                        thinkEnabled={thinkEnabled}
+                        reasoningEffort={reasoningEffort}
+                        onToggleThink={handleToggleThink}
+                        onChangeReasoningEffort={handleChangeReasoningEffort}
+                        focusSignal={composerFocusSignal}
                       />
                       {suggestions.length > 0 && (
-                        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 mt-5">
+                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                           {suggestions.map((item) => (
                             <button
                               key={item.title}
                               type="button"
                               onClick={() => handlePromptClick(item)}
-                              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-150 ease-out ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
                             >
-                              <item.icon size={15} strokeWidth={1.6} className="shrink-0" />
+                              <item.icon size={13} strokeWidth={1.6} className="shrink-0" />
                               <span className="truncate">{item.title}</span>
                             </button>
                           ))}
+                        </div>
+                      )}
+                      {(Boolean(systemPrompt.trim()) || isDemo) && (
+                        <div className={`mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs ${classes.tertiaryText}`}>
+                          {Boolean(systemPrompt.trim()) && (
+                            <button
+                              type="button"
+                              onClick={() => setSysPreviewOpen((v) => !v)}
+                              aria-expanded={sysPreviewOpen}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors duration-150 ${classes.buttonHover} ${classes.focusRing}`}
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${isDark ? 'bg-[#8ab4f8]' : 'bg-[#2659b8]'}`}
+                                aria-hidden="true"
+                              />
+                              <span>{t('systemPromptActive')}</span>
+                              <ChevronDown
+                                size={12}
+                                strokeWidth={1.6}
+                                className={`transition-transform duration-150 ${sysPreviewOpen ? 'rotate-180' : ''}`}
+                              />
+                            </button>
+                          )}
+                          {Boolean(systemPrompt.trim()) && isDemo && (
+                            <span aria-hidden="true">·</span>
+                          )}
+                          {isDemo && (
+                            <div className="inline-flex items-center gap-2 py-1">
+                              <span>{t('demoModeBanner')}</span>
+                              <span aria-hidden="true">·</span>
+                              <button
+                                type="button"
+                                onClick={() => setIsSettingsOpen(true)}
+                                className={`underline underline-offset-4 transition-colors duration-150 ${
+                                  isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                                } ${classes.focusRing}`}
+                              >
+                                {t('configureModel')}
+                              </button>
+                              <span aria-hidden="true">·</span>
+                              <button
+                                type="button"
+                                onClick={() => handlePromptClick(DEMO_ERROR_PROMPT)}
+                                className={`underline underline-offset-4 transition-colors duration-150 ${
+                                  isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                                } ${classes.focusRing}`}
+                              >
+                                {t('demoErrorLink')}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {sysPreviewOpen && Boolean(systemPrompt.trim()) && (
+                        <div
+                          className={`mt-3 w-full max-w-[520px] rounded-xl border px-4 py-3 text-left text-xs leading-6 ${classes.panel} ${classes.hairline} ${classes.mutedText}`}
+                        >
+                          <div className="whitespace-pre-wrap break-words">{systemPrompt.trim()}</div>
+                          <div className="mt-2 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setIsSystemPromptOpen(true)}
+                              className={`underline underline-offset-4 transition-colors ${
+                                isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                              } ${classes.focusRing}`}
+                            >
+                              {t('edit')}
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -590,6 +922,9 @@ const ChatInterface = () => {
                     messageId={message.id}
                     message={message.text}
                     reasoning={message.reasoning}
+                    thinkingMs={message.thinkingMs}
+                    model={message.model}
+                    errorMessage={message.errorMessage}
                     isUser={message.isUser}
                     isError={message.isError}
                     isStreaming={isStreaming}
@@ -599,10 +934,18 @@ const ChatInterface = () => {
                     images={message.images}
                     attachments={message.attachments}
                     usage={message.usage}
+                    versionCount={message.isUser ? 1 : getMessageVersions(message).length}
+                    activeVersionIndex={message.isUser ? 0 : getActiveVersionIndex(message)}
+                    onSelectVersion={switchVersion}
+                    onBranch={handleBranchFromMessage}
                     onRegenerate={regenerate}
                     onContinue={continueGeneration}
                     onEdit={editAndResend}
                     onDelete={deleteMessage}
+                    onOpenSettings={() => setIsSettingsOpen(true)}
+                    onNewChat={() => navigate('/new')}
+                    activeArtifactId={activeArtifactId}
+                    onOpenArtifact={openArtifact}
                   />
                 ))}
                 <div ref={messagesEndRef} />
@@ -654,6 +997,11 @@ const ChatInterface = () => {
               showSystemPrompt={true}
               hasSystemPrompt={Boolean(systemPrompt)}
               onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
+              thinkEnabled={thinkEnabled}
+              reasoningEffort={reasoningEffort}
+              onToggleThink={handleToggleThink}
+              onChangeReasoningEffort={handleChangeReasoningEffort}
+              focusSignal={composerFocusSignal}
             />
           )}
           <SystemPromptModal
@@ -662,8 +1010,22 @@ const ChatInterface = () => {
             value={systemPrompt}
             onSave={handleSystemPromptChange}
           />
+          <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
         </div>
       </div>
+      {activeArtifact && (
+        <ArtifactPanel
+          artifact={activeArtifact}
+          artifacts={conversationArtifacts}
+          onSelectArtifact={(id) => {
+            const target = conversationArtifacts.find((a) => a.id === id);
+            if (target) openArtifact(target);
+          }}
+          onClose={closeArtifactPanel}
+          isWide={isArtifactWide}
+          onToggleWide={() => setIsArtifactWide((w) => !w)}
+        />
+      )}
     </div>
   );
 };

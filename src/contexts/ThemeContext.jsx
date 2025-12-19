@@ -100,7 +100,7 @@ export const ThemeProvider = ({ children }) => {
         text: isDark ? 'text-[#f4f3ef]' : 'text-[#181816]',
         bodyText: isDark ? 'text-[#e5e4df]' : 'text-[#2c2b28]',
         mutedText: isDark ? 'text-[#a3a19a]' : 'text-[#63615b]',
-        tertiaryText: isDark ? 'text-[#7d7b74]' : 'text-[#87857e]',
+        tertiaryText: isDark ? 'text-[#9c9a93]' : 'text-[#66635c]',
         buttonText: isDark ? 'text-[#a3a19a]' : 'text-[#63615b]',
         buttonHover: isDark
           ? 'hover:bg-[#252522] hover:text-[#f4f3ef]'

@@ -138,6 +138,24 @@
   "deleteSessionConfirmContent": "删除后该会话的所有消息将被永久清除，无法恢复。",
   "copyFailed": "复制失败，请手动复制",
   "editMessageFailed": "保存编辑失败，原对话已保留，请稍后重试。",
+  "retry": "重试",
+  "openModelSettings": "检查模型配置",
+  "viewErrorDetail": "查看原因",
+  "errorSummaryFallback": "暂时未能获取回复，请检查网络连接或模型配置。",
+  "errorTimeoutSummary": "模型响应超时，已自动停止。",
+  "demoModeBanner": "演示模式",
+  "configureModel": "配置真实模型",
+  "starterPrompts": "常用提示词",
+  "systemPromptActive": "系统提示词 · 已设定",
+  "edit": "编辑",
+  "mermaidError": "图表渲染失败：{{msg}}",
+  "errorBoundaryTitle": "页面出了点问题",
+  "reloadPage": "刷新页面",
+  "groupPinned": "置顶",
+  "groupToday": "今天",
+  "groupYesterday": "昨天",
+  "groupLast7Days": "近 7 天",
+  "groupEarlier": "更早",
   "demoParamsDisabled": "演示回复不使用这些参数，接入真实模型服务商后即可调整。",
   "set": {
     "demoProvider": "演示",
@@ -210,7 +228,42 @@
     "backendModelsSelect": "启用的模型（支持多选或输入后回车）",
     "keySavedOnServer": "已在服务器保存，留空则不修改",
     "backendModelPlaceholder": "填好地址后自动获取，或手动输入，例如: deepseek-chat",
-    "generalParams": "通用参数"
+    "generalParams": "通用参数",
+    "compatToggle": "高级兼容选项",
+    "compatHint": "默认自动识别主流接口差异，并在遇到 HTTP 400 参数冲突时自动回退重试；仅接入自建网关或新协议时需手动覆盖。",
+    "compatThinkingFormat": "思考参数格式",
+    "compatTokenLimit": "输出上限字段",
+    "compatStreamUsage": "流式用量统计",
+    "compatAuto": "自动识别",
+    "compatNone": "不发送",
+    "compatEnabled": "开启",
+    "compatDisabled": "关闭",
+    "compatFmtReasoningEffort": "reasoning_effort",
+    "compatFmtReasoningEffortNone": "reasoning_effort（含 none）",
+    "compatFmtThinkingBudget": "thinking + budget_tokens",
+    "compatFmtThinkingToggle": "thinking 开关",
+    "compatFmtEnableThinking": "enable_thinking",
+    "compatFmtOllamaThink": "think (Ollama)",
+    "compatAuthType": "鉴权方式",
+    "compatAuthAuto": "自动识别",
+    "compatAuthBearer": "Bearer (Authorization)",
+    "compatAuthXApiKey": "x-api-key",
+    "compatAuthApiKey": "api-key（Azure 等）",
+    "compatAuthGoogle": "x-goog-api-key（Gemini）",
+    "compatAuthCustom": "自定义请求头",
+    "compatAuthNone": "不发送鉴权头",
+    "compatAuthHeader": "鉴权头名称",
+    "compatAuthHeaderPlaceholder": "例如：X-Custom-Token",
+    "compatAuthHeaderInvalid": "请求头名称不合法或属于禁止覆盖的系统头",
+    "compatExtraHeaders": "额外请求头",
+    "compatExtraHeadersHint": "用于 HTTP-Referer、X-Title、OpenAI-Organization 等非敏感头；机密令牌请填入上方 API Key 并选用「自定义请求头」（会加密存储）。",
+    "compatAddHeader": "添加请求头",
+    "compatHeaderNamePlaceholder": "请求头名（如 X-Title）",
+    "compatHeaderValuePlaceholder": "请求头值",
+    "compatHeaderInvalid": "此请求头名称不合法或受保护，发送时将被忽略",
+    "compatHeaderValueInvalid": "值不能包含换行符或超过 512 字符",
+    "compatMaxHeaders": "最多支持 {{n}} 个额外请求头",
+    "directProdWarning": "当前为浏览器直连模式；生产部署接入官方 API Key 建议登录并使用服务器托管模式，避免跨域限制与密钥暴露风险。"
   },
   "systemPrompt": "系统提示词",
   "systemPromptPlaceholder": "为当前会话设置系统提示词，例如：你是一位资深翻译，回答保持简洁…",
@@ -224,6 +277,46 @@
   "codeWrap": "换行",
   "codeNoWrap": "不换行",
   "pageNotFoundHint": "链接可能已失效，或该会话已被删除。",
+  "currentModelAria": "当前模型 {{model}}，点击切换",
+  "capVision": "支持图片输入",
+  "capReasoning": "支持深度推理",
+  "toggleSidebar": "切换侧边栏",
+  "closeSidebar": "关闭侧边栏",
+  "switchToLight": "切换到浅色主题",
+  "switchToDark": "切换到深色主题",
+  "thinkToggle": "思考",
+  "thinkEnable": "开启思考过程",
+  "thinkDisable": "关闭思考过程",
+  "systemPromptShort": "系统提示词",
+  "prevVersion": "上一版本",
+  "nextVersion": "下一版本",
+  "retryWithModel": "切换模型重试",
+  "branchInNewChat": "从此处分支新对话",
+  "branchTitleSuffix": " (分支)",
+  "branchCreated": "已创建分支对话",
+  "editReplacesBelow": "保存后将替换下方消息",
+  "showMore": "展开",
+  "showLess": "收起",
+  "imageAltIndex": "图片 {{n}}",
+  "defaultUser": "用户",
+  "artifactPanelLabel": "预览",
+  "artifactTogglePanel": "打开/收起右侧预览面板",
+  "artifactPreview": "预览",
+  "artifactSource": "源码",
+  "artifactOpenDetail": "在右侧打开详情",
+  "artifactOpenInPanel": "在右侧小窗打开",
+  "artifactGenerating": "生成中…",
+  "artifactLines": "{{n}} 行",
+  "artifactClickPreview": "点击预览",
+  "artifactClickInspect": "点击查看",
+  "artifactPreviewWait": "生成完成后自动显示实时预览",
+  "artifactReloadPreview": "重新运行预览",
+  "artifactAllInChat": "本对话共 {{n}} 项内容",
+  "artifactExpandWidth": "加宽面板",
+  "artifactRestoreWidth": "恢复宽度",
+  "artifactClose": "关闭预览面板",
+  "switchModelRetry": "切换模型",
+  "demoErrorLink": "异常演示",
   "sysRole": {
     "review": {
       "title": "技术评审",
@@ -243,6 +336,78 @@
   "codeCollapse": "收起",
   "mermaidSource": "查看源码",
   "mermaidChart": "查看图表",
+  "networkOfflineBanner": "当前网络已断开，恢复连接后可继续对话",
+  "networkRestoredBanner": "网络已恢复连接",
+  "errorEmptyResponse": "模型本次未返回任何内容，可能是触发了安全限制或上游接口异常",
+  "partialContentKept": "已保留中断前生成的内容",
+  "copyErrorDetail": "复制错误信息",
+  "errorDetailCopied": "已复制错误信息",
+  "loadHistoryFailed": "无法加载该会话的历史记录",
+  "loadMoreFailed": "加载更早消息失败，请稍后重试",
+  "loadSessionsFailed": "无法加载会话列表",
+  "loadModelsFailed": "获取模型列表失败",
+  "actionFailed": "操作失败：{{msg}}",
+  "systemPromptSaveFailed": "系统提示词未能保存到存储，刷新后可能丢失",
+  "errorBoundaryHint": "页面遇到意外异常，您的对话记录与配置仍然安全。您可以尝试刷新或返回首页。",
+  "errorBoundaryDetailLabel": "查看技术详情",
+  "err": {
+    "offline": {
+      "title": "当前处于离线状态",
+      "suggestion": "请检查设备网络连接，恢复后点击重试即可继续对话。"
+    },
+    "network": {
+      "title": "无法连接到模型服务",
+      "suggestion": "请检查网络、代理设置、Base URL 是否正确，或确认接口是否允许浏览器跨域访问。"
+    },
+    "timeout": {
+      "title": "模型响应超时",
+      "suggestion": "上游服务长时间未返回数据，请稍后重试或切换响应更快的模型。"
+    },
+    "auth": {
+      "title": "密钥无效或没有访问权限",
+      "suggestion": "请前往「模型与 API 配置」检查 API Key 是否填写正确、未过期且拥有该模型权限。"
+    },
+    "quota": {
+      "title": "账户余额或配额不足",
+      "suggestion": "请前往对应服务商控制台检查账户余额或用量配额，或切换其他模型。"
+    },
+    "rateLimit": {
+      "title": "请求过于频繁或触发限流",
+      "suggestion": "上游接口暂时限制了调用频率，请等待几秒后重试。"
+    },
+    "modelNotFound": {
+      "title": "找不到对应的模型或接口地址",
+      "suggestion": "请核对模型名称拼写及 Base URL 路径是否正确。"
+    },
+    "contextLength": {
+      "title": "对话长度超出模型上下文限制",
+      "suggestion": "请新建对话继续，或在设置中调小上下文预算 / 精简附件内容。"
+    },
+    "payloadTooLarge": {
+      "title": "发送的内容或附件体积过大",
+      "suggestion": "请减少图片数量、拆分大文件或精简消息内容后重新发送。"
+    },
+    "contentFilter": {
+      "title": "回复因安全策略被拦截",
+      "suggestion": "您可以调整提问方式后重新发送。"
+    },
+    "emptyResponse": {
+      "title": "模型未返回任何内容",
+      "suggestion": "可能是上游接口异常或触发了内容限制，请重试或切换模型。"
+    },
+    "server": {
+      "title": "模型服务暂时不可用",
+      "suggestion": "上游或代理服务返回异常，请稍后重试。"
+    },
+    "storage": {
+      "title": "浏览器本地存储异常",
+      "suggestion": "请检查浏览器存储空间与权限（隐私模式可能受限），或清理旧会话释放空间。"
+    },
+    "unknown": {
+      "title": "暂时未能完成本次请求",
+      "suggestion": "请稍后重试，或展开详情查看具体原因。"
+    }
+  },
   "tpl": {
     "translate": {
       "title": "翻译助手",

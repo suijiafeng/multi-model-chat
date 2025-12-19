@@ -1,22 +1,43 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Popconfirm, Modal, message as antdMessage } from 'antd';
 import { useTheme } from '../contexts/ThemeContext';
+import { ArtifactContext } from '../contexts/ArtifactContext';
 import {
   Copy,
   Check,
   RefreshCw,
   Pencil,
   StepForward,
-  AlertTriangle,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  GitBranch,
   Trash2,
   FileText,
+  WifiOff,
+  Unplug,
+  Clock,
+  KeyRound,
+  Wallet,
+  Gauge,
+  SearchX,
+  Scissors,
+  ShieldAlert,
+  CircleSlash,
+  HardDrive,
+  AlertTriangle,
+  ServerCrash,
+  FileWarning,
+  Plus,
 } from 'lucide-react';
 import MarkdownRenderer from './MarkdownRenderer';
+import { ModelPickerPanel } from './ModelSelector';
 import { formatFileSize } from '../utils/attachments';
 import { shouldSubmitOnEnter } from '../utils/ime';
 import { copyText } from '../utils/clipboard';
+import { classifyError } from '../utils/errorDisplay';
 import { useLanguage } from '../hooks';
+import { useLlmConfig, resolveProviderName, resolveCurrentModel } from '../store/llmConfig';
 
 // 还没收到第一个字符前展示的 Shimmer 等待提示；超过该秒数后附带已等待秒数
 const SLOW_HINT_SECONDS = 8;
@@ -33,13 +54,86 @@ const LoadingIndicator = ({ elapsed, t }) => (
 const formatSeconds = (s, t) =>
   s >= 60 ? t('timeMinSec', { m: Math.floor(s / 60), s: s % 60 }) : t('timeSec', { s });
 
+const ERROR_ICON_BY_CATEGORY = {
+  offline: WifiOff,
+  network: Unplug,
+  timeout: Clock,
+  auth: KeyRound,
+  quota: Wallet,
+  rateLimit: Gauge,
+  modelNotFound: SearchX,
+  contextLength: Scissors,
+  payloadTooLarge: FileWarning,
+  contentFilter: ShieldAlert,
+  emptyResponse: CircleSlash,
+  server: ServerCrash,
+  storage: HardDrive,
+};
+
+const getErrorToneStyles = (tone, isDark) => {
+  if (tone === 'amber') {
+    return isDark
+      ? {
+          card: 'bg-[#2a251c] border-[#4f422b]',
+          icon: 'text-[#e2be76]',
+          title: 'text-[#f6e6c3]',
+          badge: 'bg-[#e2be76]/15 text-[#e9ca8d] border-[#e2be76]/25',
+          detail: 'bg-[#201c15] text-[#cfc2a7]',
+        }
+      : {
+          card: 'bg-[#fbf7ee] border-[#e7dac0]',
+          icon: 'text-[#956817]',
+          title: 'text-[#4d3712]',
+          badge: 'bg-[#956817]/10 text-[#7d5610] border-[#956817]/20',
+          detail: 'bg-[#f4ecdc] text-[#5f4a27]',
+        };
+  }
+  if (tone === 'slate') {
+    return isDark
+      ? {
+          card: 'bg-[#222427] border-[#393f47]',
+          icon: 'text-[#9fb3c8]',
+          title: 'text-[#e2e8f0]',
+          badge: 'bg-[#9fb3c8]/15 text-[#b6c6d6] border-[#9fb3c8]/25',
+          detail: 'bg-[#181a1d] text-[#adb8c4]',
+        }
+      : {
+          card: 'bg-[#f3f5f7] border-[#d6dce2]',
+          icon: 'text-[#465b70]',
+          title: 'text-[#1f2e3d]',
+          badge: 'bg-[#465b70]/10 text-[#384b5d] border-[#465b70]/20',
+          detail: 'bg-[#e9edf1] text-[#3d4d5c]',
+        };
+  }
+  return isDark
+    ? {
+        card: 'bg-[#2f2624] border-[#4a3935]',
+        icon: 'text-[#e0a292]',
+        title: 'text-[#f6dfd8]',
+        badge: 'bg-[#e0a292]/15 text-[#e9b6a8] border-[#e0a292]/25',
+        detail: 'bg-[#221c1a] text-[#c7b9b5]',
+      }
+    : {
+        card: 'bg-[#faf3f1] border-[#e8d5cf]',
+        icon: 'text-[#9a4d3c]',
+        title: 'text-[#4f261c]',
+        badge: 'bg-[#9a4d3c]/10 text-[#863f30] border-[#9a4d3c]/20',
+        detail: 'bg-[#f4ebe8] text-[#5e443d]',
+      };
+};
+
+const USER_COLLAPSE_CHARS = 700;
+const USER_COLLAPSE_LINES = 12;
+
 // 操作栏里的小图标按钮
-const ActionButton = ({ title, onClick, classes, children }) => (
+const ActionButton = ({ title, onClick, disabled = false, classes, children }) => (
   <button
     type="button"
     title={title}
+    aria-label={title}
+    disabled={disabled}
     onClick={onClick}
-    className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-1.5 text-xs transition-colors duration-150 ease-out ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
+    className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-1.5 text-xs transition-colors duration-150 ease-out disabled:opacity-35 disabled:cursor-not-allowed ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
   >
     {children}
   </button>
@@ -49,6 +143,9 @@ const ChatMessage = React.memo(
   ({
     message,
     reasoning,
+    thinkingMs,
+    model,
+    errorMessage,
     messageId,
     isTyping,
     isUser,
@@ -59,23 +156,39 @@ const ChatMessage = React.memo(
     images,
     attachments,
     usage,
+    versionCount = 1,
+    activeVersionIndex = 0,
+    onSelectVersion,
+    onBranch,
     onRegenerate,
     onContinue,
     onEdit,
     onDelete,
+    onOpenSettings,
+    onNewChat,
+    activeArtifactId = null,
+    onOpenArtifact = null,
   }) => {
     const { isDark, classes } = useTheme();
     const { t } = useLanguage();
+    const llmConfig = useLlmConfig();
     const [copied, setCopied] = useState(false);
+    const [errorDetailCopied, setErrorDetailCopied] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
     const [editText, setEditText] = useState(message);
     const [reasoningExpanded, setReasoningExpanded] = useState(false);
+    const [errorDetailOpen, setErrorDetailOpen] = useState(false);
     const [previewImage, setPreviewImage] = useState(null);
+    const [userExpanded, setUserExpanded] = useState(false);
+    const [switchModelOpen, setSwitchModelOpen] = useState(false);
+    const [errorSwitchOpen, setErrorSwitchOpen] = useState(false);
     // 手机没有 hover：点消息或长按才展开这一条的操作，避免每条都常驻三个图标
     const [actionsOpen, setActionsOpen] = useState(false);
     const editRef = useRef(null);
     const reasoningScrollRef = useRef(null);
     const rowRef = useRef(null);
+    const switchModelRef = useRef(null);
+    const errorSwitchRef = useRef(null);
 
     // 正文出现前的等待/思考计时：正文出现后保留本次思考最终耗时
     const waiting = isTyping && !message;
@@ -107,6 +220,10 @@ const ChatMessage = React.memo(
       }
     }, [isEditing]);
 
+    useEffect(() => {
+      setErrorDetailOpen(false);
+    }, [messageId, errorMessage]);
+
     // 正式内容首次出现时自动折叠一次思考过程；流式后续 chunk 不重复折叠，避免打断用户手动展开阅读
     const hasMessage = Boolean(message);
     const prevHasMessageRef = useRef(hasMessage);
@@ -137,11 +254,62 @@ const ChatMessage = React.memo(
       return () => document.removeEventListener('pointerdown', onPointer);
     }, [actionsOpen]);
 
+    useEffect(() => {
+      if (!switchModelOpen) return undefined;
+      const onPointer = (e) => {
+        if (!switchModelRef.current?.contains(e.target)) setSwitchModelOpen(false);
+      };
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setSwitchModelOpen(false);
+        }
+      };
+      document.addEventListener('mousedown', onPointer);
+      document.addEventListener('keydown', onKeyDown);
+      return () => {
+        document.removeEventListener('mousedown', onPointer);
+        document.removeEventListener('keydown', onKeyDown);
+      };
+    }, [switchModelOpen]);
+
+    useEffect(() => {
+      if (!errorSwitchOpen) return undefined;
+      const onPointer = (e) => {
+        if (!errorSwitchRef.current?.contains(e.target)) setErrorSwitchOpen(false);
+      };
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setErrorSwitchOpen(false);
+        }
+      };
+      document.addEventListener('mousedown', onPointer);
+      document.addEventListener('keydown', onKeyDown);
+      return () => {
+        document.removeEventListener('mousedown', onPointer);
+        document.removeEventListener('keydown', onKeyDown);
+      };
+    }, [errorSwitchOpen]);
+
     const handleCopy = async () => {
-      const ok = await copyText(message || reasoning || '');
+      const ok = await copyText(message || errorMessage || reasoning || '');
       if (ok) {
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
+      } else {
+        antdMessage.error(t('copyFailed'));
+      }
+    };
+
+    const handleCopyErrorDetail = async (detail) => {
+      const ok = await copyText(detail);
+      if (ok) {
+        setErrorDetailCopied(true);
+        antdMessage.success(t('errorDetailCopied'));
+        setTimeout(() => setErrorDetailCopied(false), 2000);
       } else {
         antdMessage.error(t('copyFailed'));
       }
@@ -160,7 +328,17 @@ const ChatMessage = React.memo(
       }
     };
 
-    const containerClasses = `group message-row flex mb-6 min-w-0 ${isUser ? 'justify-end' : 'justify-start'}`;
+    const artifactCtxValue = useMemo(
+      () => ({
+        activeArtifactId,
+        openArtifact: onOpenArtifact,
+        messageId,
+        isTypingMessage: isTyping,
+      }),
+      [activeArtifactId, onOpenArtifact, messageId, isTyping]
+    );
+
+    const containerClasses = `group message-row flex mb-4 min-w-0 ${isUser ? 'justify-end' : 'justify-start'}`;
     const contentContainerClasses = `relative flex min-w-0 flex-col ${
       isUser
         ? 'max-w-[85%] items-end sm:max-w-[72%]'
@@ -172,12 +350,6 @@ const ChatMessage = React.memo(
         isUser
           ? `px-4 py-2.5 rounded-[20px] ${
               isDark ? 'bg-[#2a2a27] text-[#f4f3ef]' : 'bg-[#efeee9] text-[#181816]'
-            }`
-          : isError
-          ? `px-4 py-2.5 rounded-2xl border ${
-              isDark
-                ? 'border-red-500/30 bg-red-500/10 text-red-200'
-                : 'border-red-200 bg-red-50 text-red-700'
             }`
           : `w-full bg-transparent px-0 py-1 ${classes.bodyText}`
       }
@@ -209,24 +381,31 @@ const ChatMessage = React.memo(
                   }
                   if (e.key === 'Escape') setIsEditing(false);
                 }}
-                className={`w-full bg-transparent text-[15px] leading-7 outline-none resize-none ${classes.text} ${classes.focusRing}`}
+                className={`w-full bg-transparent text-[16px] sm:text-[15px] leading-7 outline-none resize-none ${classes.text} ${classes.focusRing}`}
               />
-              <div className="flex justify-end gap-2 mt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditing(false)}
-                  className={`min-h-9 rounded-[10px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.mutedText} ${classes.buttonHover}`}
-                >
-                  {t('cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={submitEdit}
-                  disabled={!editText.trim()}
-                  className={`min-h-9 rounded-[10px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 ${classes.accentBtn}`}
-                >
-                  {t('saveResend')}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+                {!isLast ? (
+                  <span className={`text-xs ${classes.tertiaryText}`}>{t('editReplacesBelow')}</span>
+                ) : (
+                  <span />
+                )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(false)}
+                    className={`min-h-9 rounded-[10px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.mutedText} ${classes.buttonHover}`}
+                  >
+                    {t('cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={submitEdit}
+                    disabled={!editText.trim()}
+                    className={`min-h-9 rounded-[10px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 ${classes.accentBtn}`}
+                  >
+                    {t('saveResend')}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -235,11 +414,37 @@ const ChatMessage = React.memo(
     }
 
     const isThinkingActive = isTyping && !message;
+    const persistedThinkSeconds =
+      typeof thinkingMs === 'number' && thinkingMs > 0 ? Math.round(thinkingMs / 1000) : 0;
+    const finalThinkSeconds = thinkSeconds > 0 ? thinkSeconds : persistedThinkSeconds;
     const reasoningLabel = isThinkingActive
       ? t('thinking', { time: formatSeconds(elapsed, t) })
-      : thinkSeconds > 0
-        ? t('thoughtFor', { time: formatSeconds(thinkSeconds, t) })
+      : finalThinkSeconds > 0
+        ? t('thoughtFor', { time: formatSeconds(finalThinkSeconds, t) })
         : t('thinkingProcess');
+
+    const isLongUserMessage =
+      isUser &&
+      Boolean(message) &&
+      (message.length > USER_COLLAPSE_CHARS || message.split('\n').length > USER_COLLAPSE_LINES);
+    const tokPerSec =
+      usage && typeof usage.durationMs === 'number' && usage.durationMs >= 200 && usage.completionTokens > 0
+        ? Math.round(usage.completionTokens / (usage.durationMs / 1000))
+        : null;
+    const providerName = resolveProviderName();
+    const activeModelFallback = model || resolveCurrentModel();
+    const showActionBar =
+      !isTyping &&
+      !(isStreaming && isLast) &&
+      (message || reasoning || errorMessage || images?.length > 0 || attachments?.length > 0);
+    const keepActionsVisible = isLast || actionsOpen || switchModelOpen || versionCount > 1;
+
+    const hasSeparateError = isError && Boolean(errorMessage);
+    const bodyMarkdown = hasSeparateError ? message : isError ? '' : message;
+    const rawError = isError ? errorMessage || message : '';
+    const errorInfo = rawError ? classifyError(rawError, t) : null;
+    const ErrorIcon = errorInfo ? ERROR_ICON_BY_CATEGORY[errorInfo.category] || AlertTriangle : null;
+    const errorTone = errorInfo ? getErrorToneStyles(errorInfo.tone, isDark) : null;
 
     return (
       <div
@@ -271,7 +476,7 @@ const ChatMessage = React.memo(
                 >
                   <img
                     src={img.dataUrl}
-                    alt={img.name || `图片 ${i + 1}`}
+                    alt={img.name || t('imageAltIndex', { n: i + 1 })}
                     loading="lazy"
                     decoding="async"
                     className={`max-h-48 max-w-[240px] rounded-xl object-cover border ${classes.border}`}
@@ -298,21 +503,36 @@ const ChatMessage = React.memo(
           )}
           <div className={messageClasses}>
             {isUser ? (
-              <span className="message-text whitespace-pre-wrap break-words">{message}</span>
-            ) : message || reasoning ? (
-              <>
-                {isError && (
-                  <div className="flex items-center gap-2 mb-1.5 text-xs font-medium tracking-normal">
-                    <AlertTriangle size={14} strokeWidth={1.6} />
-                    <span>{t('errorOccurred')}</span>
-                  </div>
+              <div className="flex flex-col items-start">
+                <span
+                  className={`message-text whitespace-pre-wrap break-words ${
+                    isLongUserMessage && !userExpanded ? 'line-clamp-[10]' : ''
+                  }`}
+                >
+                  {message}
+                </span>
+                {isLongUserMessage && (
+                  <button
+                    type="button"
+                    onClick={() => setUserExpanded((v) => !v)}
+                    className={`mt-1.5 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-4 transition-colors ${classes.mutedText} ${
+                      isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                    } ${classes.focusRing}`}
+                  >
+                    <span>{userExpanded ? t('showLess') : t('showMore')}</span>
+                  </button>
                 )}
+              </div>
+            ) : message || reasoning || errorMessage ? (
+              <>
                 {reasoning && (
                   <div className="mb-3 space-y-2 text-xs leading-5 tabular-nums">
                     <button
                       type="button"
                       onClick={() => setReasoningExpanded((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 text-sm font-medium select-none transition-colors ${classes.mutedText} hover:${classes.text}`}
+                      className={`inline-flex items-center gap-1.5 text-sm font-medium select-none transition-colors ${classes.mutedText} ${
+                        isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                      }`}
                     >
                       <span className={isThinkingActive ? 'thinking-shimmer' : ''}>
                         {reasoningLabel}
@@ -337,25 +557,238 @@ const ChatMessage = React.memo(
                     )}
                   </div>
                 )}
-                {message && <MarkdownRenderer content={message} isTyping={isTyping} />}
+                {bodyMarkdown && (
+                  <ArtifactContext.Provider value={artifactCtxValue}>
+                    <MarkdownRenderer content={bodyMarkdown} isTyping={isTyping} />
+                  </ArtifactContext.Provider>
+                )}
+                {errorInfo && errorTone && (
+                  <div
+                    role="alert"
+                    className={`${bodyMarkdown ? 'mt-3' : ''} rounded-xl border px-4 py-3 space-y-2.5 ${errorTone.card}`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      {ErrorIcon && (
+                        <ErrorIcon
+                          size={16}
+                          strokeWidth={1.7}
+                          className={`mt-0.5 shrink-0 ${errorTone.icon}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`text-sm font-medium leading-6 ${errorTone.title}`}>
+                            {errorInfo.title}
+                          </span>
+                          {errorInfo.codeBadge && (
+                            <span
+                              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums ${errorTone.badge}`}
+                            >
+                              {errorInfo.codeBadge}
+                            </span>
+                          )}
+                        </div>
+                        {errorInfo.suggestion && (
+                          <div className={`text-xs leading-5 ${classes.mutedText}`}>
+                            {errorInfo.suggestion}
+                          </div>
+                        )}
+                        {bodyMarkdown && (
+                          <div className={`text-xs leading-5 ${classes.tertiaryText}`}>
+                            {t('partialContentKept')}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {!isTyping && (
+                      <div className="flex flex-wrap items-center gap-2 pl-6 text-xs">
+                        {errorInfo.primaryAction === 'retry' && isLast && onRegenerate && (
+                          <button
+                            type="button"
+                            onClick={() => onRegenerate()}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors duration-150 ${classes.accentBtn} ${classes.focusRing}`}
+                          >
+                            <RefreshCw size={13} strokeWidth={1.6} />
+                            <span>{t('retry')}</span>
+                          </button>
+                        )}
+                        {errorInfo.primaryAction === 'settings' && onOpenSettings && (
+                          <button
+                            type="button"
+                            onClick={onOpenSettings}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors duration-150 ${classes.accentBtn} ${classes.focusRing}`}
+                          >
+                            <KeyRound size={13} strokeWidth={1.6} />
+                            <span>{t('openModelSettings')}</span>
+                          </button>
+                        )}
+                        {errorInfo.primaryAction === 'new_chat' && onNewChat && (
+                          <button
+                            type="button"
+                            onClick={onNewChat}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors duration-150 ${classes.accentBtn} ${classes.focusRing}`}
+                          >
+                            <Plus size={13} strokeWidth={1.6} />
+                            <span>{t('newChat')}</span>
+                          </button>
+                        )}
+
+                        {errorInfo.showSwitchModel && isLast && onRegenerate && (
+                          <div className="relative" ref={errorSwitchRef}>
+                            <button
+                              type="button"
+                              aria-expanded={errorSwitchOpen}
+                              onClick={() => setErrorSwitchOpen((v) => !v)}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
+                            >
+                              <span>{t('switchModelRetry')}</span>
+                              <ChevronDown
+                                size={12}
+                                strokeWidth={1.7}
+                                className={`transition-transform duration-150 ${errorSwitchOpen ? 'rotate-180' : ''}`}
+                              />
+                            </button>
+                            {errorSwitchOpen && (
+                              <div
+                                className={`absolute bottom-full left-0 mb-2 z-30 w-[268px] max-w-[calc(100vw-48px)] flex flex-col overflow-hidden rounded-2xl ${classes.menu} ${classes.text}`}
+                              >
+                                <div className={`px-3 pt-2.5 pb-1 text-xs font-medium ${classes.tertiaryText}`}>
+                                  {t('retryWithModel')}
+                                </div>
+                                <ModelPickerPanel
+                                  compact
+                                  providerName={providerName}
+                                  config={llmConfig}
+                                  currentModel={activeModelFallback}
+                                  onSelect={(nextModel) => {
+                                    setErrorSwitchOpen(false);
+                                    onRegenerate({ model: nextModel });
+                                  }}
+                                  onProfileSelect={(profileId, nextModel) => {
+                                    setErrorSwitchOpen(false);
+                                    onRegenerate({ model: nextModel, profileId });
+                                  }}
+                                  onClose={() => setErrorSwitchOpen(false)}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {isLast && canContinue && bodyMarkdown && onContinue && (
+                          <button
+                            type="button"
+                            onClick={onContinue}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            <StepForward size={13} strokeWidth={1.6} />
+                            <span>{t('continueGen')}</span>
+                          </button>
+                        )}
+
+                        {errorInfo.primaryAction !== 'retry' && isLast && onRegenerate && (
+                          <button
+                            type="button"
+                            onClick={() => onRegenerate()}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition-colors duration-150 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            <RefreshCw size={13} strokeWidth={1.6} />
+                            <span>{t('retry')}</span>
+                          </button>
+                        )}
+
+                        {errorInfo.showSettings && errorInfo.primaryAction !== 'settings' && onOpenSettings && (
+                          <button
+                            type="button"
+                            onClick={onOpenSettings}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition-colors duration-150 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            <span>{t('openModelSettings')}</span>
+                          </button>
+                        )}
+
+                        {errorInfo.detail && (
+                          <button
+                            type="button"
+                            onClick={() => setErrorDetailOpen((v) => !v)}
+                            aria-expanded={errorDetailOpen}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 transition-colors duration-150 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            <span>{t('viewErrorDetail')}</span>
+                            <ChevronDown
+                              size={13}
+                              strokeWidth={1.6}
+                              className={`transition-transform duration-150 ease-out ${errorDetailOpen ? 'rotate-180' : 'rotate-0'}`}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {errorInfo.detail && errorDetailOpen && (
+                      <div
+                        className={`ml-6 rounded-lg px-3 py-2.5 text-xs font-mono leading-5 space-y-2 ${errorTone.detail}`}
+                      >
+                        <div className="whitespace-pre-wrap break-all">{errorInfo.detail}</div>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyErrorDetail(errorInfo.detail)}
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-sans text-xs transition-colors ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            {errorDetailCopied ? <Check size={12} strokeWidth={1.6} /> : <Copy size={12} strokeWidth={1.6} />}
+                            <span>{t('copyErrorDetail')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               isTyping && <LoadingIndicator elapsed={elapsed} t={t} />
             )}
           </div>
-          {/* 操作栏：最后一条常驻。更早的消息桌面 hover 显示，手机点按/长按显示 */}
-          {!isTyping && !(isStreaming && isLast) && (message || reasoning || images?.length > 0 || attachments?.length > 0) && (
+          {/* 操作栏：常规文档流排版避免与下一条重叠；最后一条/多版本/弹窗打开时常驻，其余悬停或点按显示 */}
+          {showActionBar && (
             <div
-              className={`flex items-center gap-0.5 transition-opacity duration-150 ease-out ${
-                isLast
-                  ? `mt-1.5 opacity-100 ${isUser ? '' : '-ml-1.5'}`
-                  : `absolute z-10 top-[calc(100%-0.25rem)] ${isUser ? 'right-0' : 'left-0 -ml-1.5'} ${
-                      actionsOpen
-                        ? 'pointer-events-auto opacity-100'
-                        : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
-                    }`
+              className={`mt-1 min-h-8 flex flex-wrap items-center gap-0.5 transition-opacity duration-150 ease-out ${
+                isUser ? 'justify-end' : '-ml-1.5 justify-start'
+              } ${
+                keepActionsVisible
+                  ? 'opacity-100 pointer-events-auto'
+                  : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto [@media(hover:none)]:opacity-0 [@media(hover:none)]:pointer-events-none'
               }`}
             >
+              {!isUser && versionCount > 1 && onSelectVersion && (
+                <div className={`mr-1 inline-flex items-center gap-0.5 text-xs font-mono tabular-nums select-none ${classes.mutedText}`}>
+                  <button
+                    type="button"
+                    aria-label={t('prevVersion')}
+                    title={t('prevVersion')}
+                    disabled={isStreaming || activeVersionIndex <= 0}
+                    onClick={() => onSelectVersion(messageId, activeVersionIndex - 1)}
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${classes.buttonHover} ${classes.focusRing}`}
+                  >
+                    <ChevronLeft size={14} strokeWidth={1.7} />
+                  </button>
+                  <span className="px-0.5 min-w-[30px] text-center">
+                    {activeVersionIndex + 1}/{versionCount}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={t('nextVersion')}
+                    title={t('nextVersion')}
+                    disabled={isStreaming || activeVersionIndex >= versionCount - 1}
+                    onClick={() => onSelectVersion(messageId, activeVersionIndex + 1)}
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${classes.buttonHover} ${classes.focusRing}`}
+                  >
+                    <ChevronRight size={14} strokeWidth={1.7} />
+                  </button>
+                </div>
+              )}
               <ActionButton title={t('copy')} onClick={handleCopy} classes={classes}>
                 {copied ? <Check size={15} strokeWidth={1.6} /> : <Copy size={15} strokeWidth={1.6} />}
               </ActionButton>
@@ -364,15 +797,68 @@ const ChatMessage = React.memo(
                   <Pencil size={15} strokeWidth={1.6} />
                 </ActionButton>
               )}
-              {!isUser && isLast && onRegenerate && (
-                <ActionButton title={t('regenerate')} onClick={onRegenerate} classes={classes}>
-                  <RefreshCw size={15} strokeWidth={1.6} />
-                </ActionButton>
+              {!isUser && !isError && isLast && onRegenerate && (
+                <div className="relative inline-flex items-center" ref={switchModelRef}>
+                  <ActionButton
+                    title={t('regenerate')}
+                    onClick={() => onRegenerate()}
+                    classes={classes}
+                  >
+                    <RefreshCw size={15} strokeWidth={1.6} />
+                  </ActionButton>
+                  <button
+                    type="button"
+                    title={t('retryWithModel')}
+                    aria-label={t('retryWithModel')}
+                    aria-expanded={switchModelOpen}
+                    onClick={() => setSwitchModelOpen((v) => !v)}
+                    className={`-ml-1 inline-flex h-8 w-5 items-center justify-center rounded-md transition-colors duration-150 ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
+                  >
+                    <ChevronDown
+                      size={12}
+                      strokeWidth={1.7}
+                      className={`transition-transform duration-150 ${switchModelOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                  {switchModelOpen && (
+                    <div
+                      className={`absolute bottom-full left-0 mb-2 z-30 w-[268px] max-w-[calc(100vw-32px)] flex flex-col overflow-hidden rounded-2xl ${classes.menu} ${classes.text}`}
+                    >
+                      <div className={`px-3 pt-2.5 pb-1 text-xs font-medium ${classes.tertiaryText}`}>
+                        {t('retryWithModel')}
+                      </div>
+                      <ModelPickerPanel
+                        compact
+                        providerName={providerName}
+                        config={llmConfig}
+                        currentModel={activeModelFallback}
+                        onSelect={(nextModel) => {
+                          setSwitchModelOpen(false);
+                          onRegenerate({ model: nextModel });
+                        }}
+                        onProfileSelect={(profileId, nextModel) => {
+                          setSwitchModelOpen(false);
+                          onRegenerate({ model: nextModel, profileId });
+                        }}
+                        onClose={() => setSwitchModelOpen(false)}
+                      />
+                    </div>
+                  )}
+                </div>
               )}
-              {!isUser && isLast && canContinue && onContinue && (
+              {!isUser && !isError && isLast && canContinue && onContinue && (
                 <ActionButton title={t('continueGen')} onClick={onContinue} classes={classes}>
                   <StepForward size={15} strokeWidth={1.6} />
                   <span className="ml-1">{t('continueGen')}</span>
+                </ActionButton>
+              )}
+              {!isUser && !isError && !isStreaming && onBranch && (
+                <ActionButton
+                  title={t('branchInNewChat')}
+                  onClick={() => onBranch(messageId)}
+                  classes={classes}
+                >
+                  <GitBranch size={15} strokeWidth={1.6} />
                 </ActionButton>
               )}
               {onDelete && !isStreaming && (
@@ -385,6 +871,7 @@ const ChatMessage = React.memo(
                   <button
                     type="button"
                     title={t('deleteMsg')}
+                    aria-label={t('deleteMsg')}
                     className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-150 ease-out ${classes.focusRing} ${
                       isDark
                         ? 'text-[#a3a19a] hover:text-red-400 hover:bg-[#252522]'
@@ -395,22 +882,37 @@ const ChatMessage = React.memo(
                   </button>
                 </Popconfirm>
               )}
-              {!isUser && !isError && usage && (
+              {!isUser && !isError && (usage || model) && (
                 <span
-                  title={t('usageTokensDetail', {
-                    prompt: usage.promptTokens || 0,
-                    completion: usage.completionTokens || 0,
-                    total: usage.totalTokens || 0,
-                  })}
-                  className={`ml-auto pl-3 text-xs font-mono tabular-nums select-none whitespace-nowrap ${classes.tertiaryText}`}
+                  title={
+                    usage
+                      ? [
+                          model,
+                          `${usage.estimated ? t('usageEstimatedPrefix') : ''}${t('usageTokensDetail', {
+                            prompt: usage.promptTokens || 0,
+                            completion: usage.completionTokens || 0,
+                            total: usage.totalTokens || 0,
+                          })}`,
+                          typeof usage.durationMs === 'number'
+                            ? `${(usage.durationMs / 1000).toFixed(1)}s`
+                            : '',
+                          tokPerSec ? `${tokPerSec} tok/s` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : model
+                  }
+                  className={`pl-1.5 pr-1 sm:ml-auto sm:pl-3 sm:pr-0 flex items-center gap-1.5 min-w-0 max-w-full text-xs font-mono tabular-nums select-none whitespace-nowrap ${classes.tertiaryText}`}
                 >
-                  {usage.estimated ? t('usageEstimatedPrefix') : ''}
-                  {usage.promptTokens || usage.completionTokens
-                    ? `${usage.promptTokens || 0} / ${usage.completionTokens || 0} tok`
-                    : `${usage.totalTokens || 0} tok`}
-                  {typeof usage.durationMs === 'number'
-                    ? ` · ${(usage.durationMs / 1000).toFixed(1)}s`
-                    : ''}
+                  {model && (
+                    <span className="truncate max-w-[160px] sm:max-w-[220px]">
+                      {model}
+                    </span>
+                  )}
+                  {model && typeof usage?.durationMs === 'number' && <span aria-hidden="true">·</span>}
+                  {typeof usage?.durationMs === 'number' && (
+                    <span>{(usage.durationMs / 1000).toFixed(1)}s</span>
+                  )}
                 </span>
               )}
             </div>

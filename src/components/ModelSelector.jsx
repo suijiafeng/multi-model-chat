@@ -1,8 +1,10 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { ChevronDown, Check, Search, Settings } from 'lucide-react';
+import { ChevronDown, Check, Settings, Eye, Lightbulb } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import SettingsModal from './SettingsModal';
 import { useLanguage } from '../hooks';
+import { useAvailableModels } from '../hooks/useAvailableModels';
+import { isLikelyVisionModel, isLikelyReasoningModel } from '../utils/modelCapabilities';
 import {
   useLlmConfig,
   setCurrentModel,
@@ -10,119 +12,59 @@ import {
   saveConfig,
   resolveProviderName,
   resolveCurrentModel,
-  DEMO_MODELS,
 } from '../store/llmConfig';
-import { getBackendLlmProfiles } from '../apis/llm';
 
-const ModelSelector = React.memo(() => {
-  const { isDark, classes } = useTheme();
-  const [isOpen, setIsOpen] = useState(false);
-  // 模型与 API 配置弹窗：入口在下拉面板顶部，与模型搜索同一行
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const containerRef = useRef(null);
-
-  // 订阅配置中心：设置弹窗保存后，这里的 provider / 模型列表 / 当前模型即时更新
-  const config = useLlmConfig();
-  const providerName = resolveProviderName();
-  const currentModel = resolveCurrentModel();
-
-  const toggleOpen = useCallback(() => setIsOpen((prev) => !prev), []);
-
-  const handleOpenSettings = useCallback(() => {
-    setIsOpen(false);
-    setIsSettingsOpen(true);
-  }, []);
-
-  const handleModelSelect = useCallback((model) => {
-    setCurrentModel(model);
-    setIsOpen(false);
-  }, []);
-
-  // 跨服务商选择：切换激活 profile + 模型
-  const handleProfileModelSelect = useCallback((profileId, model) => {
-    if (providerName === 'backend') {
-      saveConfig({ backendActiveProfileId: profileId, model, currentModel: model });
-    } else {
-      setCurrentSelection(profileId, model);
-    }
-    setIsOpen(false);
-  }, [providerName]);
-
-  // 点击组件外部时收起下拉
-  useEffect(() => {
-    if (!isOpen) return;
-    const onClickOutside = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, [isOpen]);
+const ModelItem = ({ model, isActive, isHighlighted, onClick, onMouseEnter, classes, t }) => {
+  const vision = isLikelyVisionModel(model);
+  const reasoning = isLikelyReasoningModel(model);
 
   return (
-    <div className="relative min-w-0" ref={containerRef}>
-      <button
-        type="button"
-        onClick={toggleOpen}
-        aria-label={`当前模型 ${currentModel}，点击切换`}
-        aria-expanded={isOpen}
-        title={currentModel}
-        className={`flex h-9 max-w-[190px] items-center gap-1.5 rounded-[10px] px-2.5 text-sm font-medium leading-5 sm:max-w-[260px] ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
-      >
-        <span className="truncate text-sm">{currentModel}</span>
-        <ChevronDown
-          size={15}
-          strokeWidth={1.6}
-          className={`transform transition-transform duration-150 ease-out shrink-0 ${classes.mutedText} ${isOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
-
-      {isOpen && (
-        <div
-          className={`absolute left-0 mt-1.5 w-[272px] max-w-[calc(100vw-24px)] max-h-[440px] flex flex-col z-50 overflow-hidden rounded-2xl ${classes.menu} ${classes.text}`}
-        >
-          <ModelList
-            providerName={providerName}
-            config={config}
-            currentModel={currentModel}
-            onSelect={handleModelSelect}
-            onProfileSelect={handleProfileModelSelect}
-            isDark={isDark}
-            classes={classes}
-            onOpenSettings={handleOpenSettings}
-          />
-        </div>
-      )}
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
-    </div>
+    <button
+      type="button"
+      role="option"
+      aria-selected={isActive}
+      onClick={onClick}
+      onMouseEnter={onMouseEnter}
+      className={`flex min-h-[34px] w-full items-center justify-between gap-2 text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[10px] transition-colors duration-150 ease-out ${
+        isActive
+          ? `${classes.accentSoft} font-medium`
+          : isHighlighted
+          ? classes.buttonHover.replace(/hover:/g, '')
+          : `${classes.text} ${classes.buttonHover}`
+      }`}
+    >
+      <span className="truncate font-mono text-[13px] tabular-nums min-w-0 flex-1">{model}</span>
+      <span className="flex items-center gap-1 shrink-0">
+        {vision && (
+          <span title={t('capVision')} className={classes.tertiaryText}>
+            <Eye size={12} strokeWidth={1.6} aria-hidden="true" />
+          </span>
+        )}
+        {reasoning && (
+          <span title={t('capReasoning')} className={classes.tertiaryText}>
+            <Lightbulb size={12} strokeWidth={1.6} aria-hidden="true" />
+          </span>
+        )}
+        {isActive && <Check size={14} strokeWidth={1.8} className="shrink-0 ml-0.5" />}
+      </span>
+    </button>
   );
-});
+};
 
-const ModelItem = ({ model, isActive, onClick, classes }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className={`flex min-h-[34px] w-full items-center justify-between text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[10px] transition-colors duration-150 ease-out ${
-      isActive
-        ? `${classes.accentSoft} font-medium`
-        : `${classes.text} ${classes.buttonHover}`
-    }`}
-  >
-    <span className="truncate font-mono text-[13px] tabular-nums">{model}</span>
-    {isActive && <Check size={15} strokeWidth={1.6} className="shrink-0 ml-2" />}
-  </button>
-);
-
-const GroupLabel = ({ name, first, classes }) => (
+const GroupLabel = ({ name, count, first, classes }) => (
   <div
-    className={`px-2 pb-1.5 flex items-center gap-2 ${
+    className={`px-2 pb-1.5 flex items-center justify-between gap-2 ${
       first ? 'pt-0.5' : `pt-2.5 mt-2 border-t ${classes.hairline}`
     }`}
   >
     <span className={`text-xs font-medium tracking-normal select-none truncate ${classes.tertiaryText}`}>
       {name}
     </span>
+    {count > 0 && (
+      <span className={`text-xs font-mono tabular-nums select-none ${classes.tertiaryText}`}>
+        {count}
+      </span>
+    )}
   </div>
 );
 
@@ -141,162 +83,288 @@ const EmptyHint = ({ classes, children, onClear, clearLabel }) => (
   </div>
 );
 
-const ModelList = ({ providerName, config, currentModel, onSelect, onProfileSelect, classes, onOpenSettings }) => {
+export const ModelPickerPanel = ({
+  providerName,
+  config,
+  currentModel,
+  onSelect,
+  onProfileSelect,
+  onOpenSettings,
+  onClose,
+  compact = false,
+}) => {
+  const { classes } = useTheme();
   const { t } = useLanguage();
-  const [remoteModels, setRemoteModels] = useState(null);
-  const [backendProfiles, setBackendProfiles] = useState(null);
-  const [query, setQuery] = useState('');
+  const [highlightIdx, setHighlightIdx] = useState(-1);
+  const listboxRef = useRef(null);
 
-  // ollama / backend（服务器托管）模式的模型列表来自后端，需异步拉取
+  const {
+    customGroups,
+    flatModels,
+    activeProfileId,
+    loadError,
+    reload,
+  } = useAvailableModels({ providerName, config, enabled: true });
+
+  // 展平当前可见候选项，供键盘 ↑ / ↓ / Enter 导航使用
+  const navigableItems = useMemo(() => {
+    if (customGroups !== null) {
+      return customGroups.flatMap((profile) =>
+        profile.displayModels.map((model) => ({ profileId: profile.id, model }))
+      );
+    }
+    return (flatModels || []).map((model) => ({ profileId: null, model }));
+  }, [customGroups, flatModels]);
+
   useEffect(() => {
-    if (providerName !== 'ollama' && providerName !== 'backend') return;
-    let cancelled = false;
-    if (providerName === 'backend') {
-      getBackendLlmProfiles()
-        .then((res) => {
-          if (cancelled) return;
-          const list = Array.isArray(res?.data?.profiles) ? res.data.profiles : [];
-          if (list.length > 0) {
-            setBackendProfiles(list);
-          }
-        })
-        .catch(() => {});
-    }
-    import('../apis/models').then(({ getModels }) =>
-      getModels()
-        .then((res) => {
-          const ids = (res?.data?.data || []).map((m) => m.id).filter(Boolean);
-          if (!cancelled && ids.length) setRemoteModels(ids);
-        })
-        .catch(() => {})
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [providerName, config.backendActiveProfileId, config.currentModel]);
+    if (!compact) listboxRef.current?.focus();
+  }, [compact]);
 
-  const customGroups = useMemo(() => {
-    if (providerName === 'custom') {
-      return config.profiles
-        .map((p) => ({ ...p, displayModels: p.enabledModels || [] }))
-        .filter((p) => p.displayModels.length > 0);
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose?.();
+      return;
     }
-    if (providerName === 'backend' && backendProfiles?.length) {
-      return backendProfiles
-        .map((p) => ({
-          ...p,
-          displayModels: p.enabledModels?.length ? p.enabledModels : p.model ? [p.model] : [],
-        }))
-        .filter((p) => p.displayModels.length > 0);
+    if (!navigableItems.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightIdx((prev) => (prev + 1) % navigableItems.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightIdx((prev) => (prev <= 0 ? navigableItems.length - 1 : prev - 1));
+    } else if (e.key === 'Enter' && highlightIdx >= 0) {
+      e.preventDefault();
+      const chosen = navigableItems[highlightIdx];
+      if (!chosen) return;
+      if (chosen.profileId) onProfileSelect(chosen.profileId, chosen.model);
+      else onSelect(chosen.model);
     }
-    return null;
-  }, [providerName, config.profiles, backendProfiles]);
+  };
 
-  const flatModels = useMemo(() => {
-    if (customGroups) return null;
-    if (providerName === 'custom') return null;
-    if (providerName === 'demo') return DEMO_MODELS;
-    if (providerName === 'backend') {
-      return remoteModels || (config.model ? [config.model] : []);
-    }
-    return remoteModels || config.models;
-  }, [customGroups, providerName, remoteModels, config.model, config.models]);
-
-  const q = query.trim().toLowerCase();
-  const filteredGroups = customGroups
-    ?.map((g) => ({
-      ...g,
-      displayModels: q
-        ? g.displayModels.filter(
-            (m) => m.toLowerCase().includes(q) || g.name.toLowerCase().includes(q)
-          )
-        : g.displayModels,
-    }))
-    .filter((g) => g.displayModels.length > 0);
-  const filteredFlat = q
-    ? flatModels?.filter((m) => m.toLowerCase().includes(q))
-    : flatModels;
-
+  let cursor = 0;
   const body = (() => {
     if (customGroups !== null) {
       if (customGroups.length === 0) {
-        return <EmptyHint classes={classes}>{t('noModelsCustom')}</EmptyHint>;
-      }
-      if (!filteredGroups || filteredGroups.length === 0) {
         return (
-          <EmptyHint classes={classes} onClear={() => setQuery('')} clearLabel={t('clearSearch')}>
-            {t('noMatchModels')}
+          <EmptyHint
+            classes={classes}
+            onClear={onOpenSettings}
+            clearLabel={onOpenSettings ? t('configureModel') : undefined}
+          >
+            {t('noModelsCustom')}
           </EmptyHint>
         );
       }
-      const activeId =
-        providerName === 'backend'
-          ? config.backendActiveProfileId || customGroups[0]?.id
-          : config.activeProfileId;
-      return filteredGroups.map((profile, idx) => (
+      return customGroups.map((profile, idx) => (
         <div key={profile.id}>
-          <GroupLabel name={profile.name} first={idx === 0} classes={classes} />
-          {profile.displayModels.map((model) => (
-            <ModelItem
-              key={`${profile.id}:${model}`}
-              model={model}
-              isActive={profile.id === activeId && currentModel === model}
-              onClick={() => onProfileSelect(profile.id, model)}
-              classes={classes}
-            />
-          ))}
+          <GroupLabel
+            name={profile.name}
+            count={profile.displayModels.length}
+            first={idx === 0}
+            classes={classes}
+          />
+          {profile.displayModels.map((model) => {
+            const itemIdx = cursor++;
+            return (
+              <ModelItem
+                key={`${profile.id}:${model}`}
+                model={model}
+                isActive={profile.id === activeProfileId && currentModel === model}
+                isHighlighted={itemIdx === highlightIdx}
+                onMouseEnter={() => setHighlightIdx(itemIdx)}
+                onClick={() => onProfileSelect(profile.id, model)}
+                classes={classes}
+                t={t}
+              />
+            );
+          })}
         </div>
       ));
     }
 
     if (!flatModels || flatModels.length === 0) {
-      return <EmptyHint classes={classes}>{t('noModelsFlat')}</EmptyHint>;
-    }
-    if (!filteredFlat || filteredFlat.length === 0) {
+      if (loadError) {
+        return (
+          <EmptyHint classes={classes} onClear={reload} clearLabel={t('retry')}>
+            {t('loadModelsFailed')}
+          </EmptyHint>
+        );
+      }
       return (
-        <EmptyHint classes={classes} onClear={() => setQuery('')} clearLabel={t('clearSearch')}>
-          {t('noMatchModels')}
+        <EmptyHint
+          classes={classes}
+          onClear={onOpenSettings}
+          clearLabel={onOpenSettings ? t('configureModel') : undefined}
+        >
+          {t('noModelsFlat')}
         </EmptyHint>
       );
     }
-    return filteredFlat.map((model) => (
-      <ModelItem
-        key={model}
-        model={model}
-        isActive={currentModel === model}
-        onClick={() => onSelect(model)}
-        classes={classes}
-      />
-    ));
+    return flatModels.map((model) => {
+      const itemIdx = cursor++;
+      return (
+        <ModelItem
+          key={model}
+          model={model}
+          isActive={currentModel === model}
+          isHighlighted={itemIdx === highlightIdx}
+          onMouseEnter={() => setHighlightIdx(itemIdx)}
+          onClick={() => onSelect(model)}
+          classes={classes}
+          t={t}
+        />
+      );
+    });
   })();
 
   return (
-    <>
-      <div className={`sticky top-0 z-10 px-2.5 py-2 border-b flex items-center gap-1.5 ${classes.elevated} ${classes.hairline}`}>
-        <div className={`flex flex-1 min-w-0 items-center gap-2 rounded-[10px] px-2.5 py-1.5 ${classes.subtle}`}>
-          <Search size={14} strokeWidth={1.6} className={`shrink-0 ${classes.tertiaryText}`} />
-          <input
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('searchModels')}
-            className={`w-full bg-transparent text-xs outline-none ${classes.text} placeholder:text-[#87857e] dark:placeholder:text-[#7d7b74]`}
-          />
-        </div>
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          title={t('settings')}
-          aria-label={t('settings')}
-          className={`shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors duration-150 ${classes.buttonText} ${classes.buttonHover}`}
-        >
-          <Settings size={15} strokeWidth={1.6} />
-        </button>
+    <div onKeyDown={handleKeyDown} className="flex flex-col max-h-full min-h-0">
+      <div
+        ref={listboxRef}
+        tabIndex={-1}
+        role="listbox"
+        className={`px-2 py-2 overflow-y-auto outline-none ${compact ? 'max-h-[260px]' : ''}`}
+      >
+        {body}
       </div>
-      <div className="px-2 py-2 overflow-y-auto">{body}</div>
-    </>
+      {onOpenSettings && (
+        <div className={`border-t p-1.5 shrink-0 ${classes.hairline}`}>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className={`flex min-h-9 w-full items-center gap-2 rounded-[10px] px-2.5 text-xs font-medium transition-colors duration-150 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+          >
+            <Settings size={14} strokeWidth={1.6} />
+            <span className="truncate">{t('settings')}</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 };
+
+const ModelSelector = React.memo(() => {
+  const { classes } = useTheme();
+  const { t } = useLanguage();
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  const config = useLlmConfig();
+  const providerName = resolveProviderName();
+  const currentModel = resolveCurrentModel();
+  const { activeProfileName, providerCount } = useAvailableModels({
+    providerName,
+    config,
+    enabled: providerName === 'backend',
+  });
+
+  const resolvedProviderBadge = useMemo(() => {
+    if (providerName === 'demo') return t('set.demoProvider');
+    if (providerName === 'custom' && (config.profiles || []).filter((p) => p.enabledModels?.length).length > 1) {
+      return config.profiles.find((p) => p.id === config.activeProfileId)?.name || '';
+    }
+    if (providerName === 'backend' && providerCount > 1) {
+      return activeProfileName;
+    }
+    return '';
+  }, [providerName, config.profiles, config.activeProfileId, providerCount, activeProfileName, t]);
+
+  const toggleOpen = useCallback(() => setIsOpen((prev) => !prev), []);
+
+  const handleOpenSettings = useCallback(() => {
+    setIsOpen(false);
+    setIsSettingsOpen(true);
+  }, []);
+
+  const handleModelSelect = useCallback((model) => {
+    setCurrentModel(model);
+    setIsOpen(false);
+  }, []);
+
+  const handleProfileModelSelect = useCallback(
+    (profileId, model) => {
+      if (providerName === 'backend') {
+        saveConfig({ backendActiveProfileId: profileId, model, currentModel: model });
+      } else {
+        setCurrentSelection(profileId, model);
+      }
+      setIsOpen(false);
+    },
+    [providerName]
+  );
+
+  // 点击组件外部或按 Escape 收起下拉
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onClickOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen]);
+
+  return (
+    <div className="relative min-w-0" ref={containerRef}>
+      <button
+        type="button"
+        onClick={toggleOpen}
+        aria-label={t('currentModelAria', { model: currentModel })}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        title={resolvedProviderBadge ? `${resolvedProviderBadge} / ${currentModel}` : currentModel}
+        className={`flex h-9 max-w-[210px] items-center gap-1.5 rounded-[10px] px-2.5 text-sm font-medium leading-5 sm:max-w-[300px] ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
+      >
+        {resolvedProviderBadge && (
+          <span className={`hidden sm:inline truncate max-w-[84px] text-xs font-normal ${classes.tertiaryText}`}>
+            {resolvedProviderBadge}
+          </span>
+        )}
+        {resolvedProviderBadge && (
+          <span className={`hidden sm:inline text-xs ${classes.tertiaryText}`} aria-hidden="true">/</span>
+        )}
+        <span className="truncate text-sm">{currentModel}</span>
+        <ChevronDown
+          size={15}
+          strokeWidth={1.6}
+          className={`transform transition-transform duration-150 ease-out shrink-0 ${classes.mutedText} ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {isOpen && (
+        <div
+          className={`absolute left-0 mt-1.5 w-[288px] max-w-[calc(100vw-24px)] max-h-[440px] flex flex-col z-50 overflow-hidden rounded-2xl ${classes.menu} ${classes.text}`}
+        >
+          <ModelPickerPanel
+            providerName={providerName}
+            config={config}
+            currentModel={currentModel}
+            onSelect={handleModelSelect}
+            onProfileSelect={handleProfileModelSelect}
+            onOpenSettings={handleOpenSettings}
+            onClose={() => setIsOpen(false)}
+          />
+        </div>
+      )}
+      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+    </div>
+  );
+});
 
 ModelSelector.displayName = 'ModelSelector';
 

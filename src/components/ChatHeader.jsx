@@ -1,28 +1,67 @@
-import { PanelLeft } from 'lucide-react';
+import { PanelLeft, PenSquare, PanelRight } from 'lucide-react';
 import ModelSelector from '../components/ModelSelector';
 import NavHeader from './NavHeader';
 import { useTheme } from '../contexts/ThemeContext';
+import { useLanguage } from '../hooks';
 
-// 通透顶栏：与主画布同色融合，左侧放置侧边栏开关与模型选择器，右侧放置语言与主题切换
-const ChatHeader = ({ toggleSidebar }) => {
+// 通透顶栏：与主画布同色融合，左侧放置侧边栏开关（折叠时附带新建对话按钮）与模型选择器，右侧放置产生物入口、语言与主题切换
+const ChatHeader = ({
+  toggleSidebar,
+  isSidebarOpen = true,
+  onNewChat,
+  artifactCount = 0,
+  isArtifactPanelOpen = false,
+  onToggleArtifactPanel,
+}) => {
   const { classes } = useTheme();
+  const { t } = useLanguage();
 
   return (
     <div
-      className={`h-14 px-3 md:px-4 flex items-center justify-between shrink-0 ${classes.bg} ${classes.themeTransition}`}
+      className={`h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 ${classes.bg} ${classes.themeTransition}`}
     >
       <div className="flex items-center gap-1 min-w-0">
         <button
           type="button"
           onClick={toggleSidebar}
-          aria-label="切换侧边栏"
+          aria-label={t('toggleSidebar')}
+          title={t('toggleSidebar')}
           className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} transition-colors duration-150 ease-out`}
         >
           <PanelLeft size={17} strokeWidth={1.6} />
         </button>
+        {!isSidebarOpen && onNewChat && (
+          <button
+            type="button"
+            onClick={onNewChat}
+            aria-label={t('newChat')}
+            title={t('newChat')}
+            className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} transition-colors duration-150 ease-out`}
+          >
+            <PenSquare size={16} strokeWidth={1.6} />
+          </button>
+        )}
         <ModelSelector />
       </div>
-      <NavHeader />
+      <div className="flex items-center gap-1 shrink-0">
+        {artifactCount > 0 && onToggleArtifactPanel && (
+          <button
+            type="button"
+            onClick={onToggleArtifactPanel}
+            aria-pressed={isArtifactPanelOpen}
+            aria-label={t('artifactTogglePanel')}
+            title={t('artifactTogglePanel')}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${
+              isArtifactPanelOpen ? classes.accentSoft : `${classes.buttonText} ${classes.buttonHover}`
+            }`}
+          >
+            <PanelRight size={16} strokeWidth={1.6} />
+            <span className="hidden sm:inline">{t('artifactPanelLabel')}</span>
+            <span className="font-mono tabular-nums text-xs">{artifactCount}</span>
+          </button>
+        )}
+        <NavHeader />
+      </div>
     </div>
   );
 };
