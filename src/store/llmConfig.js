@@ -17,6 +17,7 @@ import { USE_LOCAL_DATA, DEFAULT_LLM_PROVIDER, DEFAULT_LLM_MODEL } from '../cons
 import { PROVIDER_PRESETS } from '../constants/providerPresets';
 import { encryptString, decryptString, isEncrypted } from '../utils/keyVault';
 import { maskApiKey } from '../utils/modelList';
+import { normalizeCompat } from '../apis/providers/protocol';
 
 const KEYS = {
   provider: 'llm_provider',
@@ -282,6 +283,7 @@ export const getConfig = () => {
     return {
       ...p,
       apiFormat: p.apiFormat || '',
+      compat: normalizeCompat(p.compat),
       apiKey: resolvedKey,
       apiKeyMask: maskApiKey(resolvedKey),
       hasApiKey: Boolean(p.apiKey),
@@ -388,6 +390,7 @@ export const saveProfiles = async (profiles, activeId) => {
         id: p.id,
         name: p.name,
         apiFormat: p.apiFormat || '',
+        compat: normalizeCompat(p.compat),
         apiUrl: (p.apiUrl || '').trim(),
         apiKey: plain ? await encryptString(plain) : '',
         models,
@@ -457,6 +460,8 @@ export const isServerAccountSession = () => {
  *   仅当该账号下显式保存过 'custom' 且已有可用直连配置时才保留 'custom' 兼容。
  * - 未登录服务器（免登录体验 / 纯静态部署）：按 服务器托管（如已存） > 可用直连服务商 > 兜底 demo 解析。
  */
+const isDevRuntime = () => Boolean(import.meta.env?.DEV);
+
 export const resolveProviderName = () => {
   const stored = accountScopedStorage.get(KEYS.provider);
   const usable = getConfig().profiles.some(
@@ -464,7 +469,8 @@ export const resolveProviderName = () => {
   );
 
   if (isServerAccountSession()) {
-    if (stored === 'custom' && usable) return 'custom';
+    // 保留开发环境显式浏览器直连调试；生产全栈登录态一律走服务端托管，避免官方 Key 暴露于浏览器端
+    if (isDevRuntime() && stored === 'custom' && usable) return 'custom';
     return 'backend';
   }
 

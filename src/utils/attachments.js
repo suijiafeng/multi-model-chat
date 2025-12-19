@@ -8,6 +8,20 @@
 
 /** 单张图片的最大边长，超过则用 canvas 等比压缩，控制 base64 体积与 token 消耗 */
 const IMAGE_MAX_EDGE = 2000;
+/** 单张图片 dataURL（含 base64）的安全体积上限，避免触发 Anthropic 5MB 等官方限制 */
+export const IMAGE_MAX_DATA_URL_BYTES = 4.5 * 1024 * 1024;
+const IMAGE_COMPRESSION_STEPS = [
+  { maxEdge: 2000, quality: 0.85 },
+  { maxEdge: 1600, quality: 0.72 },
+  { maxEdge: 1280, quality: 0.6 },
+  { maxEdge: 1024, quality: 0.45 },
+];
+/** 估算 dataURL 字符串的 base64 字节大小 */
+export const estimateDataUrlBytes = (dataUrl) => {
+  if (typeof dataUrl !== 'string' || !dataUrl) return 0;
+  const comma = dataUrl.indexOf(',');
+  return comma === -1 ? dataUrl.length : dataUrl.length - comma - 1;
+};
 /** 单个文件提取文本的字符上限，超出截断（避免撑爆上下文） */
 export const FILE_TEXT_LIMIT = 60000;
 /** 支持的图片类型 */
@@ -38,8 +52,13 @@ const readFileAsText = (file) =>
  */
 export const readImageFile = async (file) => {
   const rawUrl = await readFileAsDataUrl(file);
-  // GIF 压缩会丢动画，原样保留
-  if (file.type === 'image/gif') return { dataUrl: rawUrl, name: file.name };
+  // GIF 压缩会丢动画，未超上限时原样保留；超限则明确报错避免请求 400/413
+  if (file.type === 'image/gif') {
+    if (estimateDataUrlBytes(rawUrl) > IMAGE_MAX_DATA_URL_BYTES) {
+      throw new Error('GIF 图片体积超过 4.5MB 限制，请压缩后重试');
+    }
+    return { dataUrl: rawUrl, name: file.name };
+  }
 
   const img = await new Promise((resolve, reject) => {
     const el = new Image();
@@ -49,15 +68,24 @@ export const readImageFile = async (file) => {
   });
 
   const maxEdge = Math.max(img.width, img.height);
-  if (maxEdge <= IMAGE_MAX_EDGE) return { dataUrl: rawUrl, name: file.name };
+  if (maxEdge <= IMAGE_MAX_EDGE && estimateDataUrlBytes(rawUrl) <= IMAGE_MAX_DATA_URL_BYTES) {
+    return { dataUrl: rawUrl, name: file.name };
+  }
 
-  const scale = IMAGE_MAX_EDGE / maxEdge;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(img.width * scale);
-  canvas.height = Math.round(img.height * scale);
-  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-  // 统一转 jpeg 以获得更小体积（png 截图压缩率差）
-  return { dataUrl: canvas.toDataURL('image/jpeg', 0.85), name: file.name };
+  let latestUrl = rawUrl;
+  for (const step of IMAGE_COMPRESSION_STEPS) {
+    const scale = Math.min(1, step.maxEdge / maxEdge);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    // 统一转 jpeg 以获得更小体积（png 截图压缩率差）
+    latestUrl = canvas.toDataURL('image/jpeg', step.quality);
+    if (estimateDataUrlBytes(latestUrl) <= IMAGE_MAX_DATA_URL_BYTES) {
+      return { dataUrl: latestUrl, name: file.name };
+    }
+  }
+  throw new Error('图片压缩后仍超过 4.5MB 限制，请裁剪或更换更小图片');
 };
 
 /** 懒加载 pdfjs 并提取 PDF 全文文本 */

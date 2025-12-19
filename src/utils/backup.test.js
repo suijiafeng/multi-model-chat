@@ -4,6 +4,7 @@ vi.mock('../store/db', () => ({
   getAllSessions: vi.fn(),
   loadAllMessagesForSession: vi.fn(),
   importBackupSessions: vi.fn(),
+  loadLegacyLocalSessionsForExport: vi.fn(),
 }));
 
 import { validateBackupPayload } from './backup';
@@ -21,7 +22,17 @@ describe('validateBackupPayload', () => {
           systemPrompt: 'keep brief',
           messages: [
             { id: 'm1', isUser: true, text: 'hello' },
-            { id: 'm2', isUser: false, text: 'hi', usage: { promptTokens: 5, completionTokens: 2 } },
+            {
+              id: 'm2',
+              isUser: false,
+              text: 'hi',
+              model: 'claude-sonnet-4',
+              thinkingMs: 2400,
+              errorMessage: '',
+              versions: [{ text: 'old' }, { text: 'hi', model: 'claude-sonnet-4' }],
+              activeVersionIndex: 1,
+              usage: { promptTokens: 5, completionTokens: 2 },
+            },
           ],
         },
       ],
@@ -37,6 +48,10 @@ describe('validateBackupPayload', () => {
     });
     expect(out[0].messages).toHaveLength(2);
     expect(out[0].messages[1].usage).toEqual({ promptTokens: 5, completionTokens: 2 });
+    expect(out[0].messages[1].model).toBe('claude-sonnet-4');
+    expect(out[0].messages[1].thinkingMs).toBe(2400);
+    expect(out[0].messages[1].versions).toHaveLength(2);
+    expect(out[0].messages[1].activeVersionIndex).toBe(1);
   });
 
   it('rejects malformed backup payloads without sessions array', () => {

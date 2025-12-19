@@ -101,7 +101,7 @@ export const initDB = async () => {
 // ──────────────────────────────────────────────
 
 // 消息里需要加密的内容字段；其余字段是元数据，原样保留
-const MESSAGE_SECRET_FIELDS = ['text', 'reasoning', 'images', 'attachments'];
+const MESSAGE_SECRET_FIELDS = ['text', 'reasoning', 'images', 'attachments', 'versions'];
 
 const encryptMessageRecord = async (message, sessionId) => {
   const { id, isUser, timestamp, ...rest } = message;
@@ -436,7 +436,10 @@ export const saveMessageToDB = async (message, sessionId) => {
     return;
   }
   const db = await initDB();
-  await db.put(MESSAGES_STORE, await encryptMessageRecord({ ...message, timestamp: null }, sessionId));
+  await db.put(
+    MESSAGES_STORE,
+    await encryptMessageRecord({ ...message, timestamp: message.timestamp || null }, sessionId)
+  );
 };
 
 export const loadMessagesBySessionPaged = async (sessionId, limit = 30, offset = 0) => {
@@ -606,4 +609,31 @@ export const editMessageAndTruncateInDB = async (sessionId, message, idsAfter = 
   ]);
   await tx.done;
   return { ...message, timestamp: encryptedRecord.timestamp };
+};
+
+/** 从指定会话复制前序消息到一个全新的分支会话（兼容本地 IDB 与云端 SQLite） */
+export const duplicateSessionBranch = async ({
+  sourceSessionId,
+  messages = [],
+  title = '新对话',
+  model = '',
+  systemPrompt = '',
+} = {}) => {
+  const session = await createSession(title, model, systemPrompt);
+  const targetMessages = Array.isArray(messages) ? messages : [];
+  const baseMs = Date.now();
+  for (let i = 0; i < targetMessages.length; i++) {
+    const msg = targetMessages[i];
+    if (!msg) continue;
+    await saveMessageToDB(
+      {
+        ...msg,
+        id: uuidv4(),
+        timestamp: new Date(baseMs + i).toISOString(),
+      },
+      session.id
+    );
+  }
+  await touchSession(session.id).catch(() => {});
+  return { session, sourceSessionId };
 };

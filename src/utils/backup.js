@@ -29,11 +29,18 @@ export const validateBackupPayload = (raw) => {
               isUser: Boolean(m.isUser),
               text: typeof m.text === 'string' ? m.text : '',
               ...(typeof m.reasoning === 'string' && m.reasoning ? { reasoning: m.reasoning } : {}),
+              ...(typeof m.thinkingMs === 'number' && m.thinkingMs > 0 ? { thinkingMs: m.thinkingMs } : {}),
+              ...(typeof m.model === 'string' && m.model ? { model: m.model } : {}),
+              ...(typeof m.errorMessage === 'string' && m.errorMessage ? { errorMessage: m.errorMessage } : {}),
               ...(m.isError ? { isError: true } : {}),
               ...(m.interrupted ? { interrupted: true } : {}),
               ...(Array.isArray(m.images) && m.images.length ? { images: m.images } : {}),
               ...(Array.isArray(m.attachments) && m.attachments.length ? { attachments: m.attachments } : {}),
               ...(m.usage && typeof m.usage === 'object' ? { usage: m.usage } : {}),
+              ...(Array.isArray(m.versions) && m.versions.length ? { versions: m.versions } : {}),
+              ...(typeof m.activeVersionIndex === 'number' && m.activeVersionIndex >= 0
+                ? { activeVersionIndex: m.activeVersionIndex }
+                : {}),
               ...(typeof m.timestamp === 'string' ? { timestamp: m.timestamp } : {}),
             }))
         : [];

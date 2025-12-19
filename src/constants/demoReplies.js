@@ -9,11 +9,202 @@
  * 回复内容使用 Markdown 编写，可以顺带展示消息渲染能力（表格、代码块、列表等）。
  */
 
-import { BookOpen, PenLine, Code2, FileText } from 'lucide-react';
+import { Code2, FileText, Globe, BookOpen } from 'lucide-react';
 import { contentToText } from '../utils/attachments';
 
 // === 主题回复：关键词命中即返回对应内容 ===
 const TOPIC_REPLIES = [
+  {
+    // 交互式 HTML 预览示例（自动折叠为卡片，并在右侧安全沙箱小窗实时运行）
+    keywords: ['交互网页', '网页预览', 'html', '番茄钟', '小组件', '小工具', '预览页面', '原型'],
+    replies: [
+      `已生成一个可交互的**专注番茄钟小组件**，完整代码已收起到下方卡片并将在右侧预览小窗中运行，对话框只保留简短说明：
+
+\`\`\`html title="专注番茄钟小组件"
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>专注番茄钟</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f5f4f0;
+      color: #181816;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      padding: 20px;
+    }
+    .panel {
+      width: 100%;
+      max-width: 340px;
+      background: #fcfcfb;
+      border: 1px solid rgba(24,24,22,0.10);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 8px 24px -10px rgba(24,24,22,0.12);
+    }
+    .modes { display: flex; gap: 6px; background: #efeee9; padding: 4px; border-radius: 12px; }
+    .mode {
+      flex: 1; border: 0; background: transparent; padding: 7px 0; border-radius: 9px;
+      font-size: 13px; color: #63615b; cursor: pointer; font-weight: 500;
+    }
+    .mode.active { background: #fff; color: #181816; box-shadow: 0 1px 3px rgba(24,24,22,0.08); }
+    .timer {
+      font-size: 56px; font-weight: 600; text-align: center; margin: 28px 0 20px;
+      font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+    }
+    .progress { height: 4px; background: #efeee9; border-radius: 99px; overflow: hidden; margin-bottom: 22px; }
+    .bar { height: 100%; width: 0%; background: #2659b8; transition: width 0.3s ease; }
+    .actions { display: flex; gap: 8px; }
+    .btn {
+      flex: 1; height: 40px; border-radius: 10px; border: 1px solid rgba(24,24,22,0.12);
+      background: #fcfcfb; color: #181816; font-size: 14px; font-weight: 500; cursor: pointer;
+    }
+    .btn.primary { background: #1c1b19; color: #fcfcfb; border-color: #1c1b19; }
+    .todo { margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(24,24,22,0.08); }
+    .todo-form { display: flex; gap: 6px; margin-bottom: 10px; }
+    .todo-form input {
+      flex: 1; height: 34px; border: 1px solid rgba(24,24,22,0.12); border-radius: 8px;
+      padding: 0 10px; font-size: 13px; background: #fff; color: #181816; outline: none;
+    }
+    .todo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .todo-item {
+      display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 8px;
+      border-radius: 8px; background: #f5f4f0; cursor: pointer;
+    }
+    .todo-item.done { color: #87857e; text-decoration: line-through; }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <div class="modes">
+      <button class="mode active" data-min="25">专注 25m</button>
+      <button class="mode" data-min="5">短休 5m</button>
+      <button class="mode" data-min="15">长休 15m</button>
+    </div>
+    <div class="timer" id="display">25:00</div>
+    <div class="progress"><div class="bar" id="bar"></div></div>
+    <div class="actions">
+      <button class="btn primary" id="toggle">开始</button>
+      <button class="btn" id="reset">重置</button>
+    </div>
+    <div class="todo">
+      <form class="todo-form" id="form">
+        <input id="input" placeholder="添加一个专注任务…" />
+        <button class="btn" style="flex:0 0 56px;height:34px" type="submit">添加</button>
+      </form>
+      <ul class="todo-list" id="list"></ul>
+    </div>
+  </div>
+  <script>
+    let total = 25 * 60, left = total, timer = null;
+    const display = document.getElementById('display');
+    const bar = document.getElementById('bar');
+    const toggle = document.getElementById('toggle');
+    function render() {
+      const m = String(Math.floor(left / 60)).padStart(2, '0');
+      const s = String(left % 60).padStart(2, '0');
+      display.textContent = m + ':' + s;
+      bar.style.width = (((total - left) / total) * 100) + '%';
+    }
+    function stop() { clearInterval(timer); timer = null; toggle.textContent = '开始'; }
+    toggle.onclick = () => {
+      if (timer) return stop();
+      toggle.textContent = '暂停';
+      timer = setInterval(() => {
+        if (left <= 0) return stop();
+        left--; render();
+      }, 1000);
+    };
+    document.getElementById('reset').onclick = () => { stop(); left = total; render(); };
+    document.querySelectorAll('.mode').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('.mode').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        stop(); total = Number(btn.dataset.min) * 60; left = total; render();
+      };
+    });
+    const list = document.getElementById('list');
+    document.getElementById('form').onsubmit = (e) => {
+      e.preventDefault();
+      const input = document.getElementById('input');
+      const val = input.value.trim();
+      if (!val) return;
+      const li = document.createElement('li');
+      li.className = 'todo-item';
+      li.textContent = val;
+      li.onclick = () => li.classList.toggle('done');
+      list.prepend(li);
+      input.value = '';
+    };
+    render();
+  </script>
+</body>
+</html>
+\`\`\`
+
+可以在右侧小窗直接切换**预览 / 源码**，也可以点击右上角复制或下载为 HTML 文件。`,
+    ],
+  },
+  {
+    // 结构化技术文档示例（4 反引号嵌套代码与流程图，右侧文档详情阅读）
+    keywords: ['技术文档', '生成文档', '方案文档', '文档详情', '架构方案', '接入方案'],
+    replies: [
+      `已整理一份**多模型 AI 助手接入方案文档**，正文已收起到下方文档卡片，在右侧可按完整版式阅读或切换源码：
+
+\`\`\`\`markdown title="多模型 AI 助手接入方案"
+# 多模型 AI 助手接入方案
+
+## 1. 目标
+
+在统一的 ChatGPT 风格前端界面下，灵活接入多家主流大模型服务商，并保障密钥安全与对话可追溯。
+
+## 2. 请求流转架构
+
+\`\`\`mermaid
+flowchart LR
+  UI[React 对话前端] --> Router[ModelSelector / Profile]
+  Router -->|直连模式| Direct[OpenAI / Anthropic / Ollama]
+  Router -->|托管模式| Proxy[自托管代理 Server]
+  Proxy --> Providers[各家大模型 API]
+  UI --> Panel[右侧文档与代码预览小窗]
+\`\`\`
+
+## 3. 服务商接入对照
+
+| 协议类型 | 典型接入方 | 密钥位置 | 适用场景 |
+| --- | --- | --- | --- |
+| OpenAI 兼容 | OpenAI、DeepSeek、OpenRouter、通义 | 服务端加密 / 本地加密 | 日常对话与聚合路由 |
+| Anthropic 原生 | Claude 系列 | 服务端加密 / 本地加密 | 编程与长文写作 |
+| Ollama 本地 | Qwen、Llama 等本地模型 | 无需密钥 | 内网隐私离线使用 |
+
+## 4. 按请求路由示例
+
+\`\`\`ts
+await generateChatCompletion({
+  model: 'claude-sonnet-4',
+  profileId: 'anthropic-prod',
+  think: true,
+  messages,
+}, onChunk, abortController.signal);
+\`\`\`
+
+## 5. 上线检查清单
+
+- 配置独立的生产环境加密密钥与会话密钥
+- 为不同模型设置合理的上下文预算（8K–128K）
+- 使用 \`< 1/N >\` 回复版本对比关键提示词的输出质量
+\`\`\`\`
+
+点击卡片可随时重新展开右侧文档详情，也可一键下载为 Markdown 文件。`,
+    ],
+  },
   {
     // 使用教程
     keywords: ['教程', '怎么用', '如何使用', '使用方法', '上手', '指南', '帮助', 'help', '怎么开始'],
@@ -376,8 +567,10 @@ export const buildDemoReply = (messages = []) => {
  * 空会话欢迎页的默认提示词卡片（点击直接发送，均能命中主题回复）
  */
 export const DEMO_PROMPTS = [
-  { icon: BookOpen, title: '使用教程', prompt: '这个项目怎么使用？给我一份使用教程' },
-  { icon: PenLine, title: '提示词技巧', prompt: '分享一些好用的提示词技巧' },
+  { icon: Globe, title: '网页预览', prompt: '生成一个可交互的番茄钟小组件，用来演示右侧 HTML 预览小窗' },
+  { icon: FileText, title: '技术文档', prompt: '帮我生成一份多模型 AI 助手接入方案的技术文档' },
   { icon: Code2, title: '代码示例', prompt: '写一个 React 计数器组件' },
-  { icon: FileText, title: 'Markdown 演示', prompt: '用表格和代码块演示一下 Markdown 渲染' },
+  { icon: BookOpen, title: 'Markdown', prompt: '用表格和代码块演示一下 Markdown 渲染' },
 ];
+
+export const DEMO_ERROR_PROMPT = '模拟异常提示，演示额度不足、断网、限流等状态卡片';

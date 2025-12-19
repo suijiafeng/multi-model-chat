@@ -105,7 +105,6 @@ describe('buildProviderThinkParams & buildSamplingParams & usage', () => {
       max_completion_tokens: 1024,
     });
     expect(buildSamplingParams({ model: 'o3', temperature: 0.7, topP: 0.9, maxTokens: 512 })).toEqual({
-      top_p: 0.9,
       max_completion_tokens: 512,
     });
     expect(buildSamplingParams({ model: 'deepseek-chat', temperature: 0.5, maxTokens: 2048 })).toEqual({

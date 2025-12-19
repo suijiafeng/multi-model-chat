@@ -83,6 +83,41 @@ describe('resolveProviderName：演示模式只是兜底，不是一种可选模
     expect(resolveProviderName()).toBe('backend');
   });
 
+  it('已登录服务器账号且显式配置 custom：开发环境保留直连，生产部署强制走 backend', async () => {
+    localStorage.setItem('auth_session', JSON.stringify({ id: 'srv-u2', email: 'u2@host.local' }));
+    localStorage.setItem('llm_provider:srv-u2', 'custom');
+    localStorage.setItem(
+      'llm_profiles:srv-u2',
+      JSON.stringify([
+        {
+          id: 'openai-compatible',
+          name: 'OpenAI 兼容',
+          apiUrl: 'https://api.openai.com/v1',
+          apiKey: '',
+          models: ['gpt-5'],
+          enabledModels: ['gpt-5'],
+          model: 'gpt-5',
+        },
+      ])
+    );
+
+    vi.stubEnv('DEV', true);
+    try {
+      const { resolveProviderName: resolveDev } = await loadModule();
+      expect(resolveDev()).toBe('custom');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    vi.stubEnv('DEV', false);
+    try {
+      const { resolveProviderName: resolveProd } = await loadModule();
+      expect(resolveProd()).toBe('backend');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('免登录体验模式下不默认走 backend：未配置服务商回落 demo，有直连配置走 custom', async () => {
     localStorage.setItem('demo_mode', 'true');
     const { resolveProviderName, reloadForCurrentUser } = await loadModule();

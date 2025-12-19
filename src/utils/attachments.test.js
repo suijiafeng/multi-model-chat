@@ -3,6 +3,7 @@ import {
   buildUserContent,
   composeTextWithAttachments,
   contentToText,
+  estimateDataUrlBytes,
   formatFileSize,
 } from './attachments';
 
@@ -63,5 +64,13 @@ describe('formatFileSize', () => {
     expect(formatFileSize(500)).toBe('500 B');
     expect(formatFileSize(2048)).toBe('2.0 KB');
     expect(formatFileSize(3 * 1024 * 1024)).toBe('3.0 MB');
+  });
+});
+
+describe('estimateDataUrlBytes', () => {
+  it('准确估算 dataURL 载荷长度', () => {
+    expect(estimateDataUrlBytes('')).toBe(0);
+    expect(estimateDataUrlBytes('data:image/png;base64,AAAA')).toBe(4);
+    expect(estimateDataUrlBytes('ABCD')).toBe(4);
   });
 });
