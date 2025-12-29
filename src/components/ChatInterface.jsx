@@ -33,7 +33,7 @@ import {
   resolveProviderName,
   saveConfig,
 } from '../store/llmConfig';
-import { DEMO_PROMPTS, DEMO_ERROR_PROMPT } from '../constants/demoReplies';
+import { DEMO_PROMPTS } from '../constants/demoReplies';
 import { getPromptTemplates } from '../constants/promptTemplates';
 import { useLanguage } from '../hooks';
 
@@ -880,16 +880,6 @@ const ChatInterface = () => {
                                 } ${classes.focusRing}`}
                               >
                                 {t('configureModel')}
-                              </button>
-                              <span aria-hidden="true">·</span>
-                              <button
-                                type="button"
-                                onClick={() => handlePromptClick(DEMO_ERROR_PROMPT)}
-                                className={`underline underline-offset-4 transition-colors duration-150 ${
-                                  isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
-                                } ${classes.focusRing}`}
-                              >
-                                {t('demoErrorLink')}
                               </button>
                             </div>
                           )}

@@ -45,11 +45,6 @@ const resolveAuthState = () => {
   }
   // 本地 session 校验
   const session = getSession();
-  // 已废弃的旧版内置本地演示账号：退出登录态回到入口页，IndexedDB 存量会话保留供导出/迁移
-  if (session?.id === 'demo-user-fixed-id') {
-    localStorage.removeItem('auth_session');
-    return false;
-  }
   if (session?.id) {
     userStore.setUser(session);
     return true;

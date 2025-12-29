@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { Modal, Input, Radio, Button, Select, message, Popconfirm, Checkbox } from 'antd';
-import { CheckCircle2, XCircle, Loader2, Trash2, X } from 'lucide-react';
+import { Modal, Input, Radio, Button, Select, message, Popconfirm } from 'antd';
+import { CheckCircle2, Trash2 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import {
@@ -101,8 +101,6 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const lastFetchSigRef = useRef(new Map());
   const [baseline, setBaseline] = useState(null);
 
-  const [verifyEachEnabled, setVerifyEachEnabled] = useState(false);
-  const [batchResults, setBatchResults] = useState({});
   const verifyAbortRef = useRef(null);
 
   const [backendProfiles, setBackendProfiles] = useState([]);
@@ -366,68 +364,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
     );
   };
 
-  const runVerifyEachModel = async () => {
-    const modelsToVerify = selected.enabledModels?.length
-      ? selected.enabledModels
-      : selected.model
-        ? [selected.model]
-        : [];
-    if (!modelsToVerify.length) {
-      message.warning(t('set.fillModelName'));
-      return;
-    }
-
-    verifyAbortRef.current?.abort();
-    const controller = new AbortController();
-    verifyAbortRef.current = controller;
-
-    setTestState('testing');
-    setTestMessage('');
-    setBatchResults(Object.fromEntries(modelsToVerify.map((m) => [m, { status: 'pending' }])));
-    const apiKey = effectiveKey(selected);
-    let failCount = 0;
-
-    for (let i = 0; i < modelsToVerify.length; i++) {
-      if (controller.signal.aborted) return;
-      const model = modelsToVerify[i];
-      setBatchResults((prev) => ({ ...prev, [model]: { status: 'testing' } }));
-      try {
-        const ms = await probeModelCompletion(
-          selected.apiUrl,
-          apiKey,
-          model,
-          controller.signal,
-          selected.apiFormat,
-          selected.compat
-        );
-        setBatchResults((prev) => ({ ...prev, [model]: { status: 'ok', ms } }));
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        failCount++;
-        setBatchResults((prev) => ({ ...prev, [model]: { status: 'fail', error: error.message } }));
-      }
-      if (i < modelsToVerify.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 400));
-        if (controller.signal.aborted) return;
-      }
-    }
-
-    if (failCount === 0) {
-      setTestState('ok');
-      setTestMessage(t('set.verifySummaryOk', { n: modelsToVerify.length }));
-    } else {
-      setTestState('fail');
-      setTestMessage(t('set.verifySummaryFail', { fail: failCount, n: modelsToVerify.length }));
-    }
-  };
-
   const handleTest = async () => {
     if (!selected) return;
-    if (verifyEachEnabled) {
-      await runVerifyEachModel();
-      return;
-    }
-    setBatchResults({});
     setTestState('testing');
     setTestMessage('');
 
@@ -518,25 +456,9 @@ const SettingsModal = ({ isOpen, onClose }) => {
 
   useEffect(() => {
     verifyAbortRef.current?.abort();
-    setBatchResults({});
-    setVerifyEachEnabled(false);
     setTestState('idle');
     setTestMessage('');
   }, [selectedId, backendActiveId, isOpen]);
-
-  const removeFailedModel = (model) => {
-    setBatchResults((prev) => {
-      const next = { ...prev };
-      delete next[model];
-      return next;
-    });
-    if (!selected) return;
-    const remainingModels = (selected.enabledModels || []).filter((m) => m !== model);
-    updateSelected({
-      enabledModels: remainingModels,
-      model: selected.model === model ? remainingModels[0] || '' : selected.model,
-    });
-  };
 
   const loadModelsOnDemand = async () => {
     if (provider !== 'custom' || !selected) return;
@@ -1133,19 +1055,6 @@ const SettingsModal = ({ isOpen, onClose }) => {
                   <div
                     className={`flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-3 border-t ${classes.hairline}`}
                   >
-                    {(selected.enabledModels?.length || 0) > 1 && (
-                      <Checkbox
-                        checked={verifyEachEnabled}
-                        disabled={testState === 'testing'}
-                        onChange={(e) => {
-                          setVerifyEachEnabled(e.target.checked);
-                          if (!e.target.checked) setBatchResults({});
-                        }}
-                        className={classes.mutedText}
-                      >
-                        <span className="text-xs">{t('set.verifyAll')}</span>
-                      </Checkbox>
-                    )}
                     <TestConnection
                       onTest={handleTest}
                       state={testState}
@@ -1155,45 +1064,6 @@ const SettingsModal = ({ isOpen, onClose }) => {
                       errorCls={errorTextCls}
                     />
                   </div>
-                  {Object.keys(batchResults).length > 0 && (
-                    <ul
-                      className={`space-y-1.5 rounded-xl p-2.5 overflow-y-auto max-h-36 ${classes.subtle}`}
-                    >
-                      {Object.entries(batchResults).map(([model, result]) => (
-                        <li key={model} className="flex items-center gap-2 text-xs">
-                          {result.status === 'testing' ? (
-                            <Loader2 size={13} strokeWidth={1.6} className="animate-spin shrink-0 opacity-60" />
-                          ) : result.status === 'ok' ? (
-                            <CheckCircle2 size={13} strokeWidth={1.6} className="shrink-0 text-emerald-600" />
-                          ) : result.status === 'fail' ? (
-                            <XCircle size={13} strokeWidth={1.6} className="shrink-0 text-red-500" />
-                          ) : (
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-current opacity-30 shrink-0" />
-                          )}
-                          <span className="truncate font-mono">{model}</span>
-                          {result.status === 'ok' && (
-                            <span className={`${successTextCls} tabular-nums font-mono ml-auto`}>
-                              {result.ms} ms
-                            </span>
-                          )}
-                          {result.status === 'fail' && (
-                            <>
-                              <span className={`${errorTextCls} truncate`}>{result.error}</span>
-                              <button
-                                type="button"
-                                onClick={() => removeFailedModel(model)}
-                                title={t('delete')}
-                                aria-label={`${t('delete')} ${model}`}
-                                className={`ml-auto shrink-0 rounded p-1 transition-colors ${classes.buttonText} ${classes.buttonHover}`}
-                              >
-                                <X size={13} strokeWidth={1.6} />
-                              </button>
-                            </>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
                 </div>
               )}
 

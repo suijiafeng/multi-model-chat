@@ -4,7 +4,6 @@ import {
   getAllSessions,
   loadAllMessagesForSession,
   importBackupSessions,
-  loadLegacyLocalSessionsForExport,
 } from '../store/db';
 
 export const BACKUP_VERSION = 1;
@@ -99,7 +98,7 @@ export const exportAllSessionsAsJson = async () => {
       exportedAt: new Date().toISOString(),
       sessions: exported,
     },
-    'ai-chat-backup'
+    'loftroom-backup'
   );
   return exported.length;
 };
@@ -118,21 +117,4 @@ export const importSessionsFromJson = async (file) => {
     throw new Error('备份文件中没有可导入的会话');
   }
   return importBackupSessions(sessions);
-};
-
-/** 导出本机旧本地账号保留的全部会话为 JSON 备份文件，返回导出的会话数 */
-export const exportLegacyLocalSessionsAsJson = async () => {
-  const exported = await loadLegacyLocalSessionsForExport();
-  if (!exported.length) return 0;
-
-  triggerJsonDownload(
-    {
-      version: BACKUP_VERSION,
-      exportedAt: new Date().toISOString(),
-      source: 'legacy-local-accounts',
-      sessions: exported,
-    },
-    'ai-chat-legacy-backup'
-  );
-  return exported.length;
 };

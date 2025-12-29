@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sortSessions, filterSessionsByUser, filterLegacyLocalSessions, GUEST_USER_ID } from './db';
+import { sortSessions, filterSessionsByUser } from './db';
 
 // sortSessions 是纯函数，不触碰 IndexedDB，可直接在 node 环境测试
 describe('sortSessions', () => {
@@ -40,18 +40,5 @@ describe('filterSessionsByUser', () => {
     const input = [{ id: 'legacy' }, { id: 'b', userId: 'u2' }];
     expect(filterSessionsByUser(input, 'u1').map((s) => s.id)).toEqual(['legacy']);
     expect(filterSessionsByUser(input, 'u2').map((s) => s.id)).toEqual(['legacy', 'b']);
-  });
-});
-
-describe('filterLegacyLocalSessions', () => {
-  it('仅筛选旧本地账号未迁移会话，忽略游客会话、已迁移会话与无 userId 会话', () => {
-    const input = [
-      { id: 'old-local', userId: 'local-u1' },
-      { id: 'old-demo', userId: 'demo-user-fixed-id' },
-      { id: 'guest', userId: GUEST_USER_ID },
-      { id: 'already-migrated', userId: 'local-u2', migratedAt: '2025-12-18T00:00:00.000Z' },
-      { id: 'no-owner' },
-    ];
-    expect(filterLegacyLocalSessions(input).map((s) => s.id)).toEqual(['old-local', 'old-demo']);
   });
 });

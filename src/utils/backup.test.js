@@ -4,7 +4,6 @@ vi.mock('../store/db', () => ({
   getAllSessions: vi.fn(),
   loadAllMessagesForSession: vi.fn(),
   importBackupSessions: vi.fn(),
-  loadLegacyLocalSessionsForExport: vi.fn(),
 }));
 
 import { validateBackupPayload } from './backup';

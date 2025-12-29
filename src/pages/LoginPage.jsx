@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { message, Spin } from 'antd';
-import { ArrowLeft, Download, Eye, EyeOff, Info, Server, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Info, Server, Sparkles } from 'lucide-react';
 import NavHeader from '../components/NavHeader';
 import AppLogo from '../components/AppLogo';
 import { useLanguage, useAuth } from '../hooks';
@@ -10,8 +10,6 @@ import { userSignIn, userSignUp } from '../apis/auths';
 import { userStore } from '../store';
 import { consumeExpiredFlag } from '../utils/session';
 import { reloadForCurrentUser } from '../store/llmConfig';
-import { getLegacyLocalSessions } from '../store/db';
-import { exportLegacyLocalSessionsAsJson } from '../utils/backup';
 import { USE_LOCAL_DATA, GUEST_ACCOUNT } from '../constants';
 
 const MIN_PASSWORD_LENGTH = 6;
@@ -68,8 +66,6 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
-  const [legacyCount, setLegacyCount] = useState(0);
-  const [exportingLegacy, setExportingLegacy] = useState(false);
   const { isLoggedIn } = useAuth();
 
   const redirectTo = location.state?.from?.pathname || '/';
@@ -112,19 +108,6 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
     });
     reloadForCurrentUser();
     navigate('/new', { replace: true });
-  };
-
-  const handleExportLegacy = async () => {
-    if (exportingLegacy) return;
-    setExportingLegacy(true);
-    try {
-      const count = await exportLegacyLocalSessionsAsJson();
-      if (!count) message.info(t('legacyExportEmpty'));
-    } catch (err) {
-      message.error(t('exportFailed', { msg: err.message }));
-    } finally {
-      setExportingLegacy(false);
-    }
   };
 
   const handleSubmit = async (e) => {
@@ -177,12 +160,6 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
     }
   }, [t]);
 
-  useEffect(() => {
-    getLegacyLocalSessions()
-      .then(({ count }) => setLegacyCount(count))
-      .catch(() => {});
-  }, []);
-
   return (
     <div className={`${classes.bg} ${classes.text} ${classes.themeTransition} min-h-screen w-full flex flex-col`}>
       {/* 与主对话页同源的通透顶栏 */}
@@ -230,22 +207,6 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
                   <p className={`pt-1 text-xs leading-5 ${classes.tertiaryText}`}>{t('staticServerUnavailable')}</p>
                 )}
               </div>
-
-              {legacyCount > 0 && (
-                <div className={`rounded-xl border p-3.5 space-y-2.5 ${classes.hairline} ${classes.panel}`}>
-                  <div className="text-xs font-medium">{t('legacyDataFound', { count: legacyCount })}</div>
-                  <p className={`text-xs leading-5 ${classes.mutedText}`}>{t('legacyDataLandingHint')}</p>
-                  <button
-                    type="button"
-                    onClick={handleExportLegacy}
-                    disabled={exportingLegacy}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover} disabled:opacity-50`}
-                  >
-                    <Download size={13} strokeWidth={1.6} />
-                    <span>{t('exportLegacyJson')}</span>
-                  </button>
-                </div>
-              )}
             </div>
           ) : (
             <Spin spinning={loading} delay={300}>

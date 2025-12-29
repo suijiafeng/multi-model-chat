@@ -1,15 +1,11 @@
 import { useEffect, useState, useRef } from 'react';
 import { Modal, Button, message as antdMessage } from 'antd';
-import { Download, Upload, FileJson, Settings, Trash2, ChevronRight, ArrowRightLeft } from 'lucide-react';
+import { Download, Upload, FileJson, Settings, Trash2, ChevronRight } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { useUserProfile, userStore } from '../store';
 import { updateProfileName } from '../apis/auths';
-import {
-  clearAllSessions,
-  getLegacyLocalSessions,
-  migrateLegacyLocalSessionsToCurrent,
-} from '../store/db';
+import { clearAllSessions } from '../store/db';
 import { shouldSubmitOnEnter } from '../utils/ime';
 
 // 个人设置弹窗：昵称修改 + 数据管理（导出全部 / JSON 备份恢复 / 行内二次确认清空全部）。
@@ -21,17 +17,12 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
-  const [legacyCount, setLegacyCount] = useState(0);
-  const [migratingLegacy, setMigratingLegacy] = useState(false);
   const importInputRef = useRef(null);
 
   useEffect(() => {
     if (isOpen) {
       setNameDraft(userStore.userProfile?.name || '');
       setConfirmingClear(false);
-      getLegacyLocalSessions()
-        .then(({ count }) => setLegacyCount(count))
-        .catch(() => setLegacyCount(0));
     }
   }, [isOpen]);
 
@@ -104,36 +95,6 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
     onChatsCleared?.();
   };
 
-  const handleMigrateLegacy = async () => {
-    if (migratingLegacy) return;
-    setMigratingLegacy(true);
-    try {
-      const res = await migrateLegacyLocalSessionsToCurrent();
-      setLegacyCount(0);
-      antdMessage.success(
-        t('migrateLegacySuccess', {
-          sessions: res?.migratedSessions ?? 0,
-          messages: res?.migratedMessages ?? 0,
-        })
-      );
-      onChatsUpdated?.();
-    } catch (error) {
-      antdMessage.error(error.message || t('somethingWentWrong'));
-    } finally {
-      setMigratingLegacy(false);
-    }
-  };
-
-  const handleExportLegacy = async () => {
-    try {
-      const { exportLegacyLocalSessionsAsJson } = await import('../utils/backup');
-      const count = await exportLegacyLocalSessionsAsJson();
-      if (!count) antdMessage.info(t('legacyExportEmpty'));
-    } catch (error) {
-      antdMessage.error(t('exportFailed', { msg: error.message }));
-    }
-  };
-
   const dataActionRowClass = `flex w-full items-center gap-2.5 px-1.5 py-3 text-sm transition-colors duration-150 ease-out rounded-lg ${classes.text} ${classes.buttonHover}`;
   const initials = (profile?.name || profile?.email || 'U').slice(0, 2).toUpperCase();
 
@@ -189,32 +150,6 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
         </div>
 
         {/* 发丝线分组动作行 */}
-        {legacyCount > 0 && (
-          <div className={`rounded-xl border p-3.5 space-y-2.5 ${classes.hairline} ${classes.panel}`}>
-            <div className="text-xs font-medium">{t('legacyDataFound', { count: legacyCount })}</div>
-            <p className={`text-xs leading-5 ${classes.mutedText}`}>{t('legacyDataLandingHint')}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={migratingLegacy}
-                onClick={handleMigrateLegacy}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ${classes.accentBtn} disabled:opacity-50`}
-              >
-                <ArrowRightLeft size={13} strokeWidth={1.6} />
-                <span>{t('migrateLegacyNow')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportLegacy}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover}`}
-              >
-                <Download size={13} strokeWidth={1.6} />
-                <span>{t('exportLegacyJson')}</span>
-              </button>
-            </div>
-          </div>
-        )}
-
         <div className={`border-y divide-y ${classes.hairline} ${classes.divide}`}>
           <button
             type="button"
