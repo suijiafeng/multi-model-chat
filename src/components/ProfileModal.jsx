@@ -3,7 +3,7 @@ import { Modal, Button, message as antdMessage } from 'antd';
 import { Download, Upload, FileJson, Settings, Trash2, ChevronRight, ArrowRightLeft } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
-import { userStore } from '../store';
+import { useUserProfile, userStore } from '../store';
 import { updateProfileName } from '../apis/auths';
 import {
   clearAllSessions,
@@ -16,7 +16,7 @@ import { shouldSubmitOnEnter } from '../utils/ime';
 const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenModelSettings }) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
-  const profile = userStore.userProfile;
+  const profile = useUserProfile();
   const [nameDraft, setNameDraft] = useState(profile?.name || '');
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);

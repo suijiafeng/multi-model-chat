@@ -1,5 +1,4 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { observer } from 'mobx-react-lite';
 import { message as antdMessage, Modal } from 'antd';
 import {
   X,
@@ -23,7 +22,7 @@ import AppLogo from './AppLogo';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
-import { userStore } from '../store';
+import { useUserProfile, userStore } from '../store';
 import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, searchSessions } from '../store/db';
 import { userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
@@ -71,7 +70,7 @@ const renderHighlightedText = (text, query, isDark) => {
   );
 };
 
-const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
+const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
   // 个人设置弹窗（昵称/数据管理）
@@ -79,7 +78,7 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const navigate = useNavigate();
   const { chatId } = useParams();
-  const { userProfile } = userStore;
+  const userProfile = useUserProfile();
   // null = 尚未从 IndexedDB 加载完成。加载完成前不渲染"暂无聊天记录"，
   // 避免刷新时占位文字先闪现、列表随后才顶上来的抖动
   const [sessions, setSessions] = useState(null);
@@ -666,7 +665,7 @@ const Sidebar = observer(({ isOpen, onClose, onOpen, refreshKey }) => {
       />
     </div>
   );
-});
+};
 
 Sidebar.displayName = 'Sidebar';
 

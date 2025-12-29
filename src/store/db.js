@@ -37,7 +37,6 @@ const DB_NAME = 'chatDB';
 const DB_VERSION = 4;
 const SESSIONS_STORE = 'chatSessions';
 const MESSAGES_STORE = 'chatMessages';
-const USERS_STORE = 'users';
 
 // ──────────────────────────────────────────────
 // 数据库初始化
@@ -65,14 +64,6 @@ export const initDB = async () => {
         msgStore.createIndex('timestamp', 'timestamp');
       } else {
         msgStore = transaction.objectStore(MESSAGES_STORE);
-      }
-
-      // v2 → v3: 新增 users 表
-      if (oldVersion < 3) {
-        if (!db.objectStoreNames.contains(USERS_STORE)) {
-          const userStore = db.createObjectStore(USERS_STORE, { keyPath: 'id' });
-          userStore.createIndex('email', 'email', { unique: true });
-        }
       }
 
       // v3 → v4: 新增 sessionId_timestamp 联合索引

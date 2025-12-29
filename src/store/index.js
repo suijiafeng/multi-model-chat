@@ -1,19 +1,31 @@
-import { makeAutoObservable } from 'mobx';
+import { useSyncExternalStore } from 'react';
 
-class UserStore {
-  userProfile = null;
+let userProfile = null;
+const listeners = new Set();
 
-  constructor() {
-    makeAutoObservable(this);
-  }
+const notify = () => {
+  listeners.forEach((fn) => fn());
+};
 
+const subscribe = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+const getSnapshot = () => userProfile;
+
+export const userStore = {
+  get userProfile() {
+    return userProfile;
+  },
   setUser(userData) {
-    this.userProfile = userData;
-  }
-
+    userProfile = userData;
+    notify();
+  },
   clearUser() {
-    this.userProfile = null;
-  }
-}
+    userProfile = null;
+    notify();
+  },
+};
 
-export const userStore = new UserStore();
+export const useUserProfile = () => useSyncExternalStore(subscribe, getSnapshot);
