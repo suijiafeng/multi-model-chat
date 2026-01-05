@@ -12,7 +12,7 @@ const NotFound = () => {
 
   return (
     <div className={`flex flex-col app-full-height ${classes.bg} ${classes.text} ${classes.themeTransition}`}>
-      <div className="h-14 px-4 md:px-6 flex items-center justify-between flex-shrink-0">
+      <div className="h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 md:px-6 flex items-center justify-between flex-shrink-0">
         <AppLogo name={APP_NAME} />
         <NavHeader />
       </div>
@@ -24,7 +24,7 @@ const NotFound = () => {
           <div className="pt-2">
             <Link
               to="/"
-              className={`inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-sm font-medium transition-all duration-150 ease-out active:scale-[0.99] ${classes.focusRing} ${classes.accentBtn}`}
+              className={`inline-flex h-10 items-center gap-2 rounded-[8px] px-4 text-sm font-medium transition-all duration-150 ease-out active:scale-[0.99] ${classes.focusRing} ${classes.accentBtn}`}
             >
               <ArrowLeft size={15} strokeWidth={1.6} />
               <span>{t('backToHome')}</span>

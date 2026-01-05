@@ -4,10 +4,10 @@
 (function () {
   try {
     var isDark = JSON.parse(localStorage.getItem('isDarkTheme') || 'false');
-    var page = isDark ? '#1e1e1c' : '#fcfcfb';
+    var page = isDark ? '#191816' : '#f7f5f0';
     document.documentElement.style.background = page;
     document.documentElement.style.setProperty('--page-bg', page);
-    document.documentElement.style.setProperty('--ink', isDark ? '#f4f3ef' : '#181816');
+    document.documentElement.style.setProperty('--ink', isDark ? '#f3efe7' : '#1f1d1a');
     if (isDark) document.documentElement.classList.add('dark-theme');
     document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     var meta = document.querySelector('meta[name="theme-color"]');

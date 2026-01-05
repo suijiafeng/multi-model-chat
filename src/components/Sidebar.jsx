@@ -59,7 +59,7 @@ const renderHighlightedText = (text, query, isDark) => {
       <mark
         key={idx}
         className={`rounded-[3px] px-0.5 ${
-          isDark ? 'bg-[#8ab4f8]/25 text-[#f4f3ef]' : 'bg-[#2659b8]/15 text-[#181816]'
+          isDark ? 'bg-[#82ba97]/28 text-[#f3efe7]' : 'bg-[#2b5c42]/16 text-[#1f1d1a]'
         }`}
       >
         {part}
@@ -308,8 +308,31 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
     });
   }, [navigate, t]);
 
+  // 移动端抽屉打开时按 Escape 收起（无子菜单/弹窗打开）
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onEsc = (e) => {
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        window.innerWidth < 1024 &&
+        !openMenuSessionId &&
+        !isUserMenuOpen &&
+        !isSettingsOpen &&
+        !isProfileOpen &&
+        !document.querySelector('.ant-modal-wrap:not([style*="display: none"])')
+      ) {
+        onClose?.();
+      }
+    };
+    document.addEventListener('keydown', onEsc);
+    return () => document.removeEventListener('keydown', onEsc);
+  }, [isOpen, openMenuSessionId, isUserMenuOpen, isSettingsOpen, isProfileOpen, onClose]);
+
   return (
-    <div
+    <aside
+      role={isOpen ? 'complementary' : undefined}
+      aria-label={t('recentChats')}
       className={`fixed lg:relative top-0 left-0 flex flex-col h-full border-r ${classes.panel
         } ${classes.text} ${classes.hairline} ${classes.themeTransition} transition-[width,background-color,border-color,color] duration-150 ease-out ${isOpen ? 'w-[260px]' : 'w-0'
         } overflow-hidden z-50`}
@@ -331,7 +354,7 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
           <button
             type="button"
             onClick={handleNewChat}
-            className={`flex min-h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-sm font-medium ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
+            className={`flex min-h-10 sm:min-h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-sm font-medium ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
           >
             <PenSquare size={15} strokeWidth={1.6} className="shrink-0" />
             <span>{t('newChat')}</span>
@@ -357,10 +380,10 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
               onChange={(e) => setSearchKeyword(e.target.value)}
               type="text"
               placeholder={`${t('searchChats')} (${SEARCH_SHORTCUT_HINT})`}
-              className={`h-9 w-full rounded-[10px] pl-8 ${
+              className={`h-10 sm:h-9 w-full rounded-[8px] pl-8 ${
                 searchKeyword ? 'pr-8' : 'pr-2.5'
               } text-[16px] sm:text-sm outline-none border border-transparent ${classes.focusRing} ${classes.subtle} ${classes.text} ${
-                isDark ? 'placeholder:text-[#7d7b74]' : 'placeholder:text-[#87857e]'
+                isDark ? 'placeholder:text-[#857f74]' : 'placeholder:text-[#787166]'
               } ${classes.themeTransition}`}
             />
             {searchKeyword && (
@@ -435,10 +458,10 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                         <div
                           key={session.id}
                           ref={openMenuSessionId === session.id ? sessionMenuRef : null}
-                          className={`group relative flex items-center justify-between w-full rounded-[10px] text-sm ${classes.themeTransition} ${chatId === session.id
+                          className={`group relative flex items-center justify-between w-full rounded-[8px] text-sm ${classes.themeTransition} ${chatId === session.id
                             ? isDark
-                              ? 'bg-[#2e2e2b] text-[#f4f3ef]'
-                              : 'bg-[#e5e3dc] text-[#181816]'
+                              ? 'bg-[#2a2723] text-[#f3efe7]'
+                              : 'bg-[#dfd8cb] text-[#1f1d1a]'
                             : `${classes.text} ${classes.buttonHover}`
                             }`}
                         >
@@ -461,7 +484,7 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                               type="button"
                               title={session.title || t('newChatTitle')}
                               onClick={() => handleSelectSession(session.id)}
-                              className={`flex min-h-9 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left ${classes.focusRing}`}
+                              className={`flex min-h-10 sm:min-h-9 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left ${classes.focusRing}`}
                             >
                               {session.pinned && (
                                 <Pin size={12} strokeWidth={1.7} className={`shrink-0 ${classes.tertiaryText}`} />
@@ -499,14 +522,14 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                           </button>
                           {openMenuSessionId === session.id && (
                             <div
-                              className={`absolute right-1 z-30 w-40 rounded-2xl p-1.5 ${
+                              className={`absolute right-1 z-30 w-40 rounded-[14px] p-1.5 ${
                                 popUpward ? 'bottom-full mb-1' : 'top-full mt-1'
                               } ${classes.menu}`}
                             >
                               <button
                                 type="button"
                                 onClick={() => startRename(session)}
-                                className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+                                className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
                               >
                                 <Pencil size={15} strokeWidth={1.6} />
                                 <span>{t('rename')}</span>
@@ -514,7 +537,7 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                               <button
                                 type="button"
                                 onClick={() => handleTogglePinned(session)}
-                                className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+                                className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
                               >
                                 {session.pinned ? <PinOff size={15} strokeWidth={1.6} /> : <Pin size={15} strokeWidth={1.6} />}
                                 <span>{session.pinned ? t('unpin') : t('pin')}</span>
@@ -522,7 +545,7 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                               <button
                                 type="button"
                                 onClick={() => handleDownloadSession(session.id)}
-                                className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+                                className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
                               >
                                 <Download size={15} strokeWidth={1.6} />
                                 <span>{t('download')}</span>
@@ -530,10 +553,10 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                               <button
                                 type="button"
                                 onClick={() => handleDeleteSession(session.id)}
-                                className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
+                                className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
                                   isDark
-                                    ? 'text-red-400 hover:bg-red-500/10'
-                                    : 'text-red-600 hover:bg-red-50'
+                                    ? 'text-[#e58f82] hover:bg-[#e58f82]/10'
+                                    : 'text-[#9e3528] hover:bg-[#9e3528]/8'
                                 }`}
                               >
                                 <Trash2 size={15} strokeWidth={1.6} />
@@ -580,14 +603,14 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
             <div ref={userMenuRef} className="relative">
               {isUserMenuOpen && (
                 <div className="absolute inset-x-0 bottom-full mb-2 z-20">
-                  <div className={`rounded-2xl p-1.5 ${classes.menu}`}>
+                  <div className={`rounded-[14px] p-1.5 ${classes.menu}`}>
                     <button
                       type="button"
                       onClick={() => {
                         setIsUserMenuOpen(false);
                         setIsProfileOpen(true);
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+                      className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
                     >
                       <UserRound size={15} strokeWidth={1.6} />
                       <span>{t('profile')}</span>
@@ -595,10 +618,10 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                     <button
                       type="button"
                       onClick={handleSignOut}
-                      className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
+                      className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
                         isDark
-                          ? 'text-red-400 hover:bg-red-500/10'
-                          : 'text-red-600 hover:bg-red-50'
+                          ? 'text-[#e58f82] hover:bg-[#e58f82]/10'
+                          : 'text-[#9e3528] hover:bg-[#9e3528]/8'
                       }`}
                     >
                       <LogOut size={15} strokeWidth={1.6} />
@@ -617,6 +640,7 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                     <img
                       src={userProfile.profile_image_url}
                       alt=""
+                      referrerPolicy="no-referrer"
                       onError={(event) => {
                         event.currentTarget.style.display = 'none';
                         const fallback = event.currentTarget.nextElementSibling;
@@ -626,7 +650,7 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                     />
                   ) : null}
                   <div
-                    className={`h-8 w-8 items-center justify-center rounded-full flex-shrink-0 bg-[#b45309] text-xs font-semibold text-white ${
+                    className={`h-8 w-8 items-center justify-center rounded-full flex-shrink-0 bg-[#a34f1d] text-xs font-semibold text-[#f7f5f0] ${
                       userProfile?.profile_image_url ? 'hidden' : 'flex'
                     }`}
                   >
@@ -663,7 +687,7 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
           navigate('/new');
         }}
       />
-    </div>
+    </aside>
   );
 };
 

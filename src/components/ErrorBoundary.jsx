@@ -67,8 +67,8 @@ export class ErrorBoundary extends React.Component {
             justifyContent: 'center',
             minHeight: '100vh',
             padding: 24,
-            background: 'var(--page-bg, #fcfcfb)',
-            color: 'var(--ink, #181816)',
+            background: 'var(--page-bg, #f7f5f0)',
+            color: 'var(--ink, #1f1d1a)',
           }}
         >
           <div style={{ width: '100%', maxWidth: 420 }}>
@@ -99,8 +99,8 @@ export class ErrorBoundary extends React.Component {
                   borderRadius: 10,
                   border: 'none',
                   cursor: 'pointer',
-                  background: 'var(--ink, #181816)',
-                  color: 'var(--page-bg, #fcfcfb)',
+                  background: 'var(--ink, #1f1d1a)',
+                  color: 'var(--page-bg, #f7f5f0)',
                   fontSize: 14,
                   fontWeight: 500,
                 }}

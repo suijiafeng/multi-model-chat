@@ -32,11 +32,11 @@ const SettingsNav = ({
             key={item.id}
             type="button"
             onClick={() => onSelectChip(item)}
-            className={`shrink-0 sm:w-full flex items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-xs sm:text-sm font-medium text-left transition-colors duration-150 ease-out ${classes.focusRing} ${
+            className={`shrink-0 sm:w-full flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-xs sm:text-sm font-medium text-left transition-colors duration-150 ease-out ${classes.focusRing} ${
               isActive
                 ? isDark
-                  ? 'bg-[#2e2e2b] text-[#f4f3ef]'
-                  : 'bg-[#e5e3dc] text-[#181816]'
+                  ? 'bg-[#2a2723] text-[#f3efe7]'
+                  : 'bg-[#dfd8cb] text-[#1f1d1a]'
                 : `${classes.mutedText} ${classes.buttonHover}`
             }`}
           >
@@ -69,7 +69,7 @@ const SettingsNav = ({
         type="button"
         disabled={isHostedMode && backendLoading}
         onClick={onAddProvider}
-        className={`shrink-0 sm:w-full flex items-center justify-start gap-1.5 rounded-[10px] px-2.5 py-2 text-xs sm:text-sm text-left transition-colors duration-150 ease-out ${classes.mutedText} ${classes.buttonHover} disabled:opacity-50`}
+        className={`shrink-0 sm:w-full flex items-center justify-start gap-1.5 rounded-[8px] px-2.5 py-2 text-xs sm:text-sm text-left transition-colors duration-150 ease-out ${classes.mutedText} ${classes.buttonHover} disabled:opacity-50`}
       >
         <Plus size={14} strokeWidth={1.6} />
         <span>{isHostedMode ? t('set.addProvider') : t('set.custom')}</span>
@@ -83,11 +83,11 @@ const SettingsNav = ({
       <button
         type="button"
         onClick={onSelectGeneration}
-        className={`shrink-0 sm:w-full flex items-center justify-start gap-2 rounded-[10px] px-2.5 py-2 text-xs sm:text-sm font-medium text-left transition-colors duration-150 ease-out ${classes.focusRing} ${
+        className={`shrink-0 sm:w-full flex items-center justify-start gap-2 rounded-[8px] px-2.5 py-2 text-xs sm:text-sm font-medium text-left transition-colors duration-150 ease-out ${classes.focusRing} ${
           activePane === 'generation'
             ? isDark
-              ? 'bg-[#2e2e2b] text-[#f4f3ef]'
-              : 'bg-[#e5e3dc] text-[#181816]'
+              ? 'bg-[#2a2723] text-[#f3efe7]'
+              : 'bg-[#dfd8cb] text-[#1f1d1a]'
             : `${classes.mutedText} ${classes.buttonHover}`
         }`}
       >

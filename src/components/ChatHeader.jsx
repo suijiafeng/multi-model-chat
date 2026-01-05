@@ -51,7 +51,7 @@ const ChatHeader = ({
             aria-pressed={isArtifactPanelOpen}
             aria-label={t('artifactTogglePanel')}
             title={t('artifactTogglePanel')}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${
+            className={`inline-flex h-9 max-sm:h-10 items-center gap-1.5 rounded-[8px] px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${
               isArtifactPanelOpen ? classes.accentSoft : `${classes.buttonText} ${classes.buttonHover}`
             }`}
           >

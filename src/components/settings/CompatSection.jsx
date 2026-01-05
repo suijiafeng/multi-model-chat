@@ -98,9 +98,7 @@ const CompatSection = ({
         <span>{t('set.compatToggle')}</span>
         {overrideCount > 0 && (
           <span
-            className={`font-mono text-[11px] tabular-nums ${
-              isDark ? 'text-[#8ab4f8]' : 'text-[#2659b8]'
-            }`}
+            className={`font-mono text-[11px] tabular-nums ${classes.accentText}`}
           >
             {overrideCount}
           </span>

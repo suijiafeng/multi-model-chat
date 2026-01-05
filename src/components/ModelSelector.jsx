@@ -25,7 +25,7 @@ const ModelItem = ({ model, isActive, isHighlighted, onClick, onMouseEnter, clas
       aria-selected={isActive}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
-      className={`flex min-h-[34px] w-full items-center justify-between gap-2 text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[10px] transition-colors duration-150 ease-out ${
+      className={`flex min-h-[38px] sm:min-h-[34px] w-full items-center justify-between gap-2 text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[8px] transition-colors duration-150 ease-out ${
         isActive
           ? `${classes.accentSoft} font-medium`
           : isHighlighted
@@ -234,7 +234,7 @@ export const ModelPickerPanel = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className={`flex min-h-9 w-full items-center gap-2 rounded-[10px] px-2.5 text-xs font-medium transition-colors duration-150 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+            className={`flex min-h-9 w-full items-center gap-2 rounded-[8px] px-2.5 text-xs font-medium transition-colors duration-150 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
           >
             <Settings size={14} strokeWidth={1.6} />
             <span className="truncate">{t('settings')}</span>
@@ -328,7 +328,7 @@ const ModelSelector = React.memo(() => {
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         title={resolvedProviderBadge ? `${resolvedProviderBadge} / ${currentModel}` : currentModel}
-        className={`flex h-9 max-w-[210px] items-center gap-1.5 rounded-[10px] px-2.5 text-sm font-medium leading-5 sm:max-w-[300px] ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
+        className={`flex h-9 max-sm:h-10 max-w-[180px] items-center gap-1.5 rounded-[8px] px-2.5 text-sm font-medium leading-5 sm:max-w-[300px] ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
       >
         {resolvedProviderBadge && (
           <span className={`hidden sm:inline truncate max-w-[84px] text-xs font-normal ${classes.tertiaryText}`}>
@@ -348,7 +348,7 @@ const ModelSelector = React.memo(() => {
 
       {isOpen && (
         <div
-          className={`absolute left-0 mt-1.5 w-[288px] max-w-[calc(100vw-24px)] max-h-[440px] flex flex-col z-50 overflow-hidden rounded-2xl ${classes.menu} ${classes.text}`}
+          className={`fixed inset-x-3 top-[calc(3.5rem+env(safe-area-inset-top)+4px)] sm:inset-x-auto sm:absolute sm:left-0 sm:top-full sm:mt-1.5 sm:w-[300px] max-h-[min(65dvh,420px)] sm:max-h-[440px] flex flex-col z-50 overflow-hidden rounded-[14px] ${classes.menu} ${classes.text}`}
         >
           <ModelPickerPanel
             providerName={providerName}

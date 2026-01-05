@@ -29,32 +29,31 @@ a {
 }
 
 html {
-  /* 兜底默认值，正常情况下 theme-init.js 会在这之前就设置好实际颜色 */
-  background: #fcfcfb;
+  background: #f7f5f0;
 }
 
 ::selection {
-  background: rgba(38, 89, 184, 0.16);
+  background: rgba(43, 92, 66, 0.18);
 }
 
 html.dark-theme ::selection {
-  background: rgba(138, 180, 248, 0.24);
+  background: rgba(130, 186, 151, 0.25);
 }
 
 .font-editorial-serif {
-  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "Iowan Old Style", Georgia, serif;
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .thinking-shimmer {
   background: linear-gradient(
     90deg,
-    var(--shimmer-base, #63615b) 0%,
-    var(--shimmer-base, #63615b) 38%,
-    var(--shimmer-hi, #181816) 50%,
-    var(--shimmer-base, #63615b) 62%,
-    var(--shimmer-base, #63615b) 100%
+    var(--shimmer-base, #59544c) 0%,
+    var(--shimmer-base, #59544c) 38%,
+    var(--shimmer-hi, #1f1d1a) 50%,
+    var(--shimmer-base, #59544c) 62%,
+    var(--shimmer-base, #59544c) 100%
   );
   background-size: 220% 100%;
   -webkit-background-clip: text;
@@ -71,26 +70,25 @@ html.dark-theme ::selection {
 body {
   margin: 0;
   font-family:
-    "SF Pro Display",
+    "Noto Sans SC",
     "PingFang SC",
     "Hiragino Sans GB",
     "Microsoft YaHei",
-    "Noto Sans SC",
-    "Helvetica Neue",
+    "Source Han Sans SC",
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* 背景色由 ThemeContext 通过 JS 动态设置，避免主题切换时残留错误颜色 */
+  caret-color: var(--accent, #2b5c42);
   transition:
-    background-color 150ms ease-out,
-    color 150ms ease-out;
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .settings-modal .ant-modal-content {
   overflow: hidden;
   padding: 0;
-  border-radius: 24px;
-  box-shadow: 0 14px 34px -8px rgba(24, 24, 22, 0.14);
+  border-radius: 16px;
+  box-shadow: 0 16px 36px -10px rgba(31, 29, 26, 0.16);
 }
 
 .settings-modal .ant-modal-header {
@@ -112,7 +110,7 @@ body {
 .settings-modal .ant-modal-footer {
   margin-top: 0;
   padding: 14px 24px 18px;
-  border-top: 1px solid rgba(24, 24, 22, 0.08);
+  border-top: 1px solid rgba(31, 29, 26, 0.08);
 }
 
 .settings-modal .ant-modal-close {
@@ -121,14 +119,13 @@ body {
   border-radius: 8px;
 }
 
-/* 所有可输入控件统一：36px 高、10px 圆角、同一套内边距，
-   避免 Input / Password / Select / InputNumber 各按各的默认值渲染而高低错落 */
+/* 所有可输入控件统一：36px 高、8px 圆角、同一套内边距 */
 .settings-modal .ant-input,
 .settings-modal .ant-input-affix-wrapper,
 .settings-modal .ant-input-password,
 .settings-modal .ant-select-selector {
   min-height: 36px;
-  border-radius: 10px !important;
+  border-radius: 8px !important;
   box-shadow: none !important;
 }
 
@@ -187,32 +184,32 @@ body {
 .settings-modal-light .ant-modal-header,
 .settings-modal-light .ant-modal-body,
 .settings-modal-light .ant-modal-footer {
-  background: #ffffff;
-  color: #181816;
+  background: #fdfcf8;
+  color: #1f1d1a;
 }
 
 .settings-modal-light .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled),
 .settings-modal-light .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled):hover {
-  color: #2659b8;
-  background: #ebf1fa;
-  border-color: #2659b8;
+  color: #2b5c42;
+  background: #e5efe8;
+  border-color: #2b5c42;
 }
 
 .settings-modal-dark .ant-modal-content,
 .settings-modal-dark .ant-modal-footer {
-  background: #2a2a27;
-  border-color: rgba(244, 243, 239, 0.08);
+  background: #252320;
+  border-color: rgba(243, 239, 231, 0.08);
 }
 
 .settings-modal-dark .ant-modal-header,
 .settings-modal-dark .ant-modal-body,
 .settings-modal-dark .ant-modal-footer {
-  background: #2a2a27;
-  color: #f4f3ef;
+  background: #252320;
+  color: #f3efe7;
 }
 
 .settings-modal-dark .ant-modal-content {
-  box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 18px 42px -10px rgba(0, 0, 0, 0.58);
 }
 
 .settings-modal-dark .ant-modal-close,
@@ -221,7 +218,7 @@ body {
 .settings-modal-dark .ant-input-password-icon,
 .settings-modal-dark .ant-select-arrow,
 .settings-modal-dark .ant-input-number-handler-wrap {
-  color: #a3a19a;
+  color: #aba59a;
 }
 
 .settings-modal-dark .ant-input,
@@ -230,9 +227,9 @@ body {
 .settings-modal-dark .ant-select-selector,
 .settings-modal-dark .ant-select-selection-overflow,
 .settings-modal-dark .ant-select-selection-search-input {
-  color: #f4f3ef !important;
-  background: #1e1e1c !important;
-  border-color: rgba(244, 243, 239, 0.11) !important;
+  color: #f3efe7 !important;
+  background: #191816 !important;
+  border-color: rgba(243, 239, 231, 0.14) !important;
 }
 
 .settings-modal-dark .ant-input:hover,
@@ -243,104 +240,104 @@ body {
 .settings-modal-dark .ant-input-number-focused,
 .settings-modal-dark .ant-select:not(.ant-select-disabled):hover .ant-select-selector,
 .settings-modal-dark .ant-select-focused .ant-select-selector {
-  background: #1e1e1c !important;
-  border-color: rgba(244, 243, 239, 0.22) !important;
+  background: #191816 !important;
+  border-color: rgba(130, 186, 151, 0.55) !important;
   box-shadow: none !important;
 }
 
 .settings-modal-dark .ant-input-affix-wrapper input.ant-input,
 .settings-modal-dark .ant-input-number-input,
 .settings-modal-dark .ant-select-selection-search-input {
-  color: #f4f3ef !important;
+  color: #f3efe7 !important;
   background: transparent !important;
-  caret-color: #f4f3ef;
+  caret-color: #82ba97;
 }
 
 .settings-modal-dark .ant-input-number-input::placeholder,
 .settings-modal-dark .ant-input-affix-wrapper input.ant-input::placeholder {
-  color: #7d7b74 !important;
+  color: #857f74 !important;
 }
 
 .settings-modal-dark .ant-input::placeholder,
 .settings-modal-dark .ant-select-selection-placeholder {
-  color: #7d7b74 !important;
+  color: #857f74 !important;
 }
 
 .settings-modal-dark .ant-radio-button-wrapper {
-  color: #e5e4df;
-  background: #1e1e1c;
-  border-color: rgba(244, 243, 239, 0.11);
+  color: #e3dfd6;
+  background: #191816;
+  border-color: rgba(243, 239, 231, 0.14);
 }
 
 .settings-modal-dark .ant-radio-button-wrapper:hover {
-  color: #f4f3ef;
-  border-color: rgba(244, 243, 239, 0.22);
+  color: #f3efe7;
+  border-color: rgba(243, 239, 231, 0.24);
 }
 
 .settings-modal-dark .ant-select-selection-item {
-  color: #f4f3ef;
-  background: rgba(244, 243, 239, 0.08);
-  border-color: rgba(244, 243, 239, 0.11);
+  color: #f3efe7;
+  background: rgba(243, 239, 231, 0.08);
+  border-color: rgba(243, 239, 231, 0.14);
 }
 
 .settings-modal-dark .ant-select-multiple .ant-select-selection-item {
-  color: #f4f3ef;
-  background: rgba(244, 243, 239, 0.08);
-  border-color: rgba(244, 243, 239, 0.12);
+  color: #f3efe7;
+  background: rgba(243, 239, 231, 0.08);
+  border-color: rgba(243, 239, 231, 0.14);
 }
 
 .settings-modal-dark .ant-select-selection-item-remove,
 .settings-modal-dark .ant-select-clear {
-  color: #a3a19a !important;
+  color: #aba59a !important;
 }
 
 .settings-modal-dark .ant-select-selection-item-remove:hover,
 .settings-modal-dark .ant-select-clear:hover {
-  color: #f4f3ef !important;
+  color: #f3efe7 !important;
 }
 
 .settings-modal-dark .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled),
 .settings-modal-dark .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled):hover {
-  color: #8ab4f8;
-  background: rgba(138, 180, 248, 0.14);
-  border-color: #8ab4f8;
+  color: #82ba97;
+  background: rgba(130, 186, 151, 0.15);
+  border-color: #82ba97;
 }
 
 .settings-modal-dark .ant-btn-default {
-  color: #e5e4df;
-  background: #1e1e1c;
-  border-color: rgba(244, 243, 239, 0.11);
+  color: #e3dfd6;
+  background: #191816;
+  border-color: rgba(243, 239, 231, 0.14);
   box-shadow: none;
 }
 
 .settings-modal-dark .ant-btn-default:hover,
 .settings-modal-dark .ant-btn-default:focus,
 .settings-modal-dark .ant-btn-default:active {
-  color: #f4f3ef !important;
-  background: #252522 !important;
-  border-color: rgba(244, 243, 239, 0.22) !important;
+  color: #f3efe7 !important;
+  background: #22201d !important;
+  border-color: rgba(243, 239, 231, 0.24) !important;
 }
 
 .settings-modal-dark .ant-btn-default:disabled,
 .settings-modal-dark .ant-btn-default[disabled] {
-  color: #7d7b74;
-  background: #1e1e1c;
-  border-color: rgba(244, 243, 239, 0.08);
+  color: #857f74;
+  background: #191816;
+  border-color: rgba(243, 239, 231, 0.08);
 }
 
 .settings-modal-dark .ant-btn-primary {
-  color: #181816;
-  background: #ecebe6;
-  border-color: #ecebe6;
+  color: #191816;
+  background: #ece7dc;
+  border-color: #ece7dc;
   box-shadow: none;
 }
 
 .settings-modal-dark .ant-btn-primary:hover,
 .settings-modal-dark .ant-btn-primary:focus,
 .settings-modal-dark .ant-btn-primary:active {
-  color: #181816 !important;
-  background: #f4f3ef !important;
-  border-color: #f4f3ef !important;
+  color: #191816 !important;
+  background: #f5f1e8 !important;
+  border-color: #f5f1e8 !important;
   box-shadow: none !important;
 }
 
@@ -348,9 +345,9 @@ body {
 .settings-modal-dark .ant-btn-primary[disabled],
 .settings-modal-dark .ant-btn-primary:disabled:hover,
 .settings-modal-dark .ant-btn-primary[disabled]:hover {
-  color: rgba(244, 243, 239, 0.35) !important;
-  background: #252522 !important;
-  border-color: rgba(244, 243, 239, 0.08) !important;
+  color: rgba(243, 239, 231, 0.35) !important;
+  background: #22201d !important;
+  border-color: rgba(243, 239, 231, 0.08) !important;
   box-shadow: none !important;
   cursor: not-allowed;
 }
@@ -362,31 +359,31 @@ body {
 .settings-modal-dark .ant-input-number-disabled,
 .settings-modal-dark .ant-input-number-disabled .ant-input-number-input,
 .settings-modal-dark .ant-select-disabled .ant-select-selector {
-  color: rgba(244, 243, 239, 0.35) !important;
-  -webkit-text-fill-color: rgba(244, 243, 239, 0.35);
-  background: #161614 !important;
-  border-color: rgba(244, 243, 239, 0.06) !important;
+  color: rgba(243, 239, 231, 0.35) !important;
+  -webkit-text-fill-color: rgba(243, 239, 231, 0.35);
+  background: #131210 !important;
+  border-color: rgba(243, 239, 231, 0.06) !important;
   cursor: not-allowed;
 }
 
 .settings-modal-dark .ant-switch {
-  background: rgba(244, 243, 239, 0.18);
+  background: rgba(243, 239, 231, 0.18);
 }
 
 .settings-modal-dark .ant-switch:hover:not(.ant-switch-disabled) {
-  background: rgba(244, 243, 239, 0.24);
+  background: rgba(243, 239, 231, 0.26);
 }
 
 .settings-modal-dark .ant-switch.ant-switch-checked {
-  background: #ecebe6;
+  background: #82ba97;
 }
 
 .settings-modal-dark .ant-switch.ant-switch-checked .ant-switch-handle::before {
-  background: #181816;
+  background: #191816;
 }
 
 .settings-modal-dropdown-dark {
-  background: #2a2a27;
+  background: #252320;
 }
 
 .settings-modal-dropdown-dark .ant-select-item-option-content {
@@ -394,12 +391,12 @@ body {
 }
 
 .settings-modal-dropdown-dark .ant-select-item {
-  color: #e5e4df;
+  color: #e3dfd6;
 }
 
 .settings-modal-dropdown-dark .ant-select-item-option-active,
 .settings-modal-dropdown-dark .ant-select-item-option-selected {
-  background: rgba(244, 243, 239, 0.08) !important;
+  background: rgba(130, 186, 151, 0.14) !important;
 }
 
 .settings-modal-dark .ant-input-number-handler-wrap {
@@ -421,7 +418,7 @@ body {
   }
 
   .settings-modal .ant-modal-content {
-    border-radius: 20px;
+    border-radius: 14px;
   }
 
   .settings-modal .ant-modal-header {
@@ -562,26 +559,200 @@ html:not(.dark-theme) .markdown-body code.hljs { color: #24292e; }
 }
 
 .markdown-body th:first-child {
-  background: var(--table-header-bg, #efeee9);
+  background: var(--table-header-bg, #e9e3d8);
 }
 
 .markdown-body td:first-child {
-  background: var(--page-bg, #fcfcfb);
+  background: var(--page-bg, #f7f5f0);
 }
 
 .markdown-body tbody tr:hover td:first-child {
-  background: var(--table-row-hover, #f5f4ef);
+  background: var(--table-row-hover, #f1ece2);
 }
 
 .markdown-body table {
   font-variant-numeric: tabular-nums;
 }
 
+/* Ant Design 静态门户组件（message toast、Modal.confirm、Popconfirm/Popover）脱离 ConfigProvider 主题上下文，
+   这里统一按 Warm Linen Paper / Warm Charcoal 配色覆盖，消除深色模式下的刺眼纯白弹窗。 */
+html:not(.dark-theme) .ant-message .ant-message-notice-content {
+  background: #fdfcf8;
+  color: #1f1d1a;
+  border: 1px solid rgba(31, 29, 26, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 10px 24px -8px rgba(31, 29, 26, 0.16);
+}
+
+html.dark-theme .ant-message .ant-message-notice-content {
+  background: #252320;
+  color: #f3efe7;
+  border: 1px solid rgba(243, 239, 231, 0.14);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.55);
+}
+
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-content {
+  background: #fdfcf8;
+  color: #1f1d1a;
+  border: 1px solid rgba(31, 29, 26, 0.12);
+  border-radius: 16px;
+  box-shadow: 0 16px 36px -10px rgba(31, 29, 26, 0.16);
+}
+
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-title,
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-content {
+  color: #1f1d1a;
+}
+
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default,
+html:not(.dark-theme) .ant-popconfirm .ant-btn-default {
+  background: #f7f5f0;
+  color: #2e2b27;
+  border-color: rgba(31, 29, 26, 0.14);
+  box-shadow: none;
+}
+
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:hover,
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:focus,
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:active,
+html:not(.dark-theme) .ant-popconfirm .ant-btn-default:hover,
+html:not(.dark-theme) .ant-popconfirm .ant-btn-default:focus,
+html:not(.dark-theme) .ant-popconfirm .ant-btn-default:active {
+  background: #efeae1 !important;
+  color: #1f1d1a !important;
+  border-color: rgba(31, 29, 26, 0.24) !important;
+}
+
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary:not(.ant-btn-dangerous),
+html:not(.dark-theme) .ant-popconfirm .ant-btn-primary:not(.ant-btn-dangerous) {
+  background: #1f1d1a;
+  color: #f7f5f0;
+  border-color: #1f1d1a;
+  box-shadow: none;
+}
+
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary:not(.ant-btn-dangerous):hover,
+html:not(.dark-theme) .ant-popconfirm .ant-btn-primary:not(.ant-btn-dangerous):hover {
+  background: #2e2b27 !important;
+  color: #f7f5f0 !important;
+  border-color: #2e2b27 !important;
+}
+
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary.ant-btn-dangerous,
+html:not(.dark-theme) .ant-popconfirm .ant-btn-primary.ant-btn-dangerous {
+  background: #9e3528;
+  color: #f7f5f0;
+  border-color: #9e3528;
+  box-shadow: none;
+}
+
+html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary.ant-btn-dangerous:hover,
+html:not(.dark-theme) .ant-popconfirm .ant-btn-primary.ant-btn-dangerous:hover {
+  background: #872c20 !important;
+  color: #f7f5f0 !important;
+  border-color: #872c20 !important;
+}
+
+html:not(.dark-theme) .ant-popover .ant-popover-inner,
+html:not(.dark-theme) .ant-popover .ant-popover-arrow::before {
+  background: #fdfcf8;
+  color: #1f1d1a;
+}
+
+html:not(.dark-theme) .ant-popover .ant-popover-inner {
+  border: 1px solid rgba(31, 29, 26, 0.12);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px -8px rgba(31, 29, 26, 0.16);
+}
+
+html:not(.dark-theme) .ant-popconfirm .ant-popconfirm-title,
+html:not(.dark-theme) .ant-popconfirm .ant-popconfirm-description {
+  color: #1f1d1a;
+}
+
+html.dark-theme .ant-modal-confirm .ant-modal-content {
+  background: #252320;
+  color: #f3efe7;
+  border: 1px solid rgba(243, 239, 231, 0.12);
+  border-radius: 16px;
+}
+
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-title,
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-content {
+  color: #f3efe7;
+}
+
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default,
+html.dark-theme .ant-popconfirm .ant-btn-default {
+  background: #191816;
+  color: #e3dfd6;
+  border-color: rgba(243, 239, 231, 0.14);
+  box-shadow: none;
+}
+
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:hover,
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:focus,
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:active,
+html.dark-theme .ant-popconfirm .ant-btn-default:hover,
+html.dark-theme .ant-popconfirm .ant-btn-default:focus,
+html.dark-theme .ant-popconfirm .ant-btn-default:active {
+  background: #22201d !important;
+  color: #f3efe7 !important;
+  border-color: rgba(243, 239, 231, 0.24) !important;
+}
+
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary:not(.ant-btn-dangerous),
+html.dark-theme .ant-popconfirm .ant-btn-primary:not(.ant-btn-dangerous) {
+  background: #ece7dc;
+  color: #191816;
+  border-color: #ece7dc;
+  box-shadow: none;
+}
+
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary:not(.ant-btn-dangerous):hover,
+html.dark-theme .ant-popconfirm .ant-btn-primary:not(.ant-btn-dangerous):hover {
+  background: #f5f1e8 !important;
+  color: #191816 !important;
+  border-color: #f5f1e8 !important;
+}
+
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary.ant-btn-dangerous,
+html.dark-theme .ant-popconfirm .ant-btn-primary.ant-btn-dangerous {
+  background: #c04a3b;
+  color: #f7f5f0;
+  border-color: #c04a3b;
+  box-shadow: none;
+}
+
+html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary.ant-btn-dangerous:hover,
+html.dark-theme .ant-popconfirm .ant-btn-primary.ant-btn-dangerous:hover {
+  background: #cf594a !important;
+  color: #f7f5f0 !important;
+  border-color: #cf594a !important;
+}
+
+html.dark-theme .ant-popover .ant-popover-inner,
+html.dark-theme .ant-popover .ant-popover-arrow::before {
+  background: #252320;
+  color: #f3efe7;
+}
+
+html.dark-theme .ant-popover .ant-popover-inner {
+  border: 1px solid rgba(243, 239, 231, 0.14);
+  border-radius: 12px;
+}
+
+html.dark-theme .ant-popconfirm .ant-popconfirm-title,
+html.dark-theme .ant-popconfirm .ant-popconfirm-description {
+  color: #f3efe7;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .thinking-shimmer {
     animation: none;
     background: none;
-    color: var(--shimmer-base, #63615b);
+    color: var(--shimmer-base, #59544c);
   }
   .typing-cursor {
     animation: none;
