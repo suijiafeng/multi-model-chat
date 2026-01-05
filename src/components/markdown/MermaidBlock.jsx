@@ -69,6 +69,7 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }) 
           startOnLoad: false,
           theme: isDark ? 'dark' : 'default',
           securityLevel: 'strict',
+          htmlLabels: false,
         });
         const { svg: rendered } = await mermaid.render(`mermaid-svg-${renderSeq++}`, code);
         if (!cancelled) setSvg(rendered);
@@ -87,21 +88,21 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }) 
     </pre>
   );
 
-  const chromeBtn = isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]';
+  const chromeBtn = isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]';
 
   return (
     <div
-      className={`my-4 min-w-0 max-w-full overflow-hidden rounded-xl border ${
+      className={`my-4 min-w-0 max-w-full overflow-hidden rounded-[10px] border ${
         isDark
-          ? 'bg-[#141412] text-[#e5e4df] border-[rgba(244,243,239,0.08)]'
-          : 'bg-[#f6f5f0] text-[#2c2b28] border-[rgba(24,24,22,0.08)]'
+          ? 'bg-[#22201d] text-[#e3dfd6] border-[rgba(243,239,231,0.10)]'
+          : 'bg-[#e9e3d8]/55 text-[#2e2b27] border-[rgba(31,29,26,0.10)]'
       }`}
     >
       <div
         className={`flex items-center justify-between border-b px-3.5 py-2 text-xs select-none ${
           isDark
-            ? 'bg-[#22221f] text-[#a3a19a] border-[rgba(244,243,239,0.06)]'
-            : 'bg-[#eae8e2] text-[#63615b] border-[rgba(24,24,22,0.06)]'
+            ? 'bg-[#1c1a18] text-[#aba59a] border-[rgba(243,239,231,0.07)]'
+            : 'bg-[#e9e3d8] text-[#59544c] border-[rgba(31,29,26,0.08)]'
         }`}
       >
         <span className="font-mono font-medium tracking-normal">mermaid</span>

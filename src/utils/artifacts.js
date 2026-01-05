@@ -195,25 +195,47 @@ export function extractArtifactsFromText(text = '', messageId = 'msg') {
   return results;
 }
 
-/** 构造安全的 HTML 预览 srcDoc（保留完整文档原样；片段自动补齐基础视口与重置） */
+const PREVIEW_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
+const SVG_PREVIEW_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
+
+/** 构造安全的 HTML 预览 srcDoc（强制注入隔离 CSP，阻止外连窃取数据、表单外发与评论绕过） */
 export function buildHtmlSrcDoc(rawHtml = '') {
   const html = String(rawHtml || '').trim();
-  if (/<!doctype\s+html/i.test(html) || /<html[\s>]/i.test(html)) {
-    return html;
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}" />`;
+  const hasViewportMeta = /<meta\b[^>]*name\s*=\s*["']?viewport["']?/i.test(html);
+  const viewportMeta = hasViewportMeta
+    ? ''
+    : '\n  <meta name="viewport" content="width=device-width, initial-scale=1.0" />';
+  const leadingDocMatch = html.match(/^((?:\s*<!--[\s\S]*?-->)*\s*)(<!doctype\s+html[^>]*>)?(\s*(?:<!--[\s\S]*?-->\s*)*)(<html\b[^>]*>)?(\s*(?:<!--[\s\S]*?-->\s*)*)(<head\b[^>]*>)?/i);
+
+  if (leadingDocMatch && (leadingDocMatch[2] || leadingDocMatch[4])) {
+    const [fullPrefix, c1 = '', doctype = '', c2 = '', htmlOpen = '', c3 = '', headOpen = ''] =
+      leadingDocMatch;
+    const rest = html.slice(fullPrefix.length);
+    if (headOpen) {
+      return `${c1}${doctype}${c2}${htmlOpen}${c3}${headOpen}\n  ${cspMeta}${viewportMeta}${rest}`;
+    }
+    if (htmlOpen) {
+      return `${c1}${doctype}${c2}${htmlOpen}\n<head>${cspMeta}${viewportMeta}</head>${c3}${rest}`;
+    }
+    return `${c1}${doctype}\n<head>${cspMeta}${viewportMeta}</head>${c2}${c3}${rest}`;
   }
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  ${cspMeta}
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 16px;
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
-      color: #181816;
-      background: #fcfcfb;
+      font-family: "Noto Sans SC", "PingFang SC", "Helvetica Neue", sans-serif;
+      color: #1f1d1a;
+      background: #f7f5f0;
     }
   </style>
 </head>
@@ -223,14 +245,15 @@ ${html}
 </html>`;
 }
 
-/** 构造安全的 SVG 预览 srcDoc（搭配 sandbox="" 禁用脚本执行） */
+/** 构造安全的 SVG 预览 srcDoc（搭配 sandbox="" 禁用脚本执行，并附加 CSP 拦截外链信标） */
 export function buildSvgSrcDoc(rawSvg = '', isDark = false) {
-  const bg = isDark ? '#141412' : '#f6f5f0';
-  const color = isDark ? '#e5e4df' : '#181816';
+  const bg = isDark ? '#22201d' : '#e9e3d8';
+  const color = isDark ? '#e3dfd6' : '#1f1d1a';
   return `<!doctype html>
 <html>
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="${SVG_PREVIEW_CSP}" />
   <style>
     html, body {
       margin: 0;

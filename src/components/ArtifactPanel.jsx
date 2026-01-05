@@ -89,7 +89,7 @@ const CodeSourceView = React.memo(({ code, lang, wrapped }) => {
   return (
     <div
       className={`min-h-full font-mono text-[13px] leading-6 ${
-        isDark ? 'bg-[#141412] text-[#e5e4df]' : 'bg-[#f6f5f0] text-[#2c2b28]'
+        isDark ? 'bg-[#22201d] text-[#e3dfd6]' : 'bg-[#efeae1] text-[#2e2b27]'
       }`}
     >
       <div className="flex min-w-0">
@@ -98,8 +98,8 @@ const CodeSourceView = React.memo(({ code, lang, wrapped }) => {
             aria-hidden="true"
             className={`shrink-0 select-none border-r px-3 py-4 text-right tabular-nums ${
               isDark
-                ? 'border-[rgba(244,243,239,0.06)] text-[#7d7b74]'
-                : 'border-[rgba(24,24,22,0.06)] text-[#87857e]'
+                ? 'border-[rgba(243,239,231,0.08)] text-[#857f74]'
+                : 'border-[rgba(31,29,26,0.08)] text-[#787166]'
             }`}
           >
             {lines.map((_, idx) => (
@@ -185,10 +185,10 @@ const ArtifactPanel = ({
         setSwitcherOpen(false);
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [switcherOpen]);
@@ -265,7 +265,7 @@ const ArtifactPanel = ({
           srcDoc={buildHtmlSrcDoc(artifact.code)}
           sandbox="allow-scripts allow-forms"
           referrerPolicy="no-referrer"
-          className="h-full w-full border-0 bg-[#fcfcfb]"
+          className="h-full w-full border-0 bg-[#f7f5f0]"
         />
       );
     }
@@ -322,7 +322,7 @@ const ArtifactPanel = ({
             type="button"
             disabled={!showSwitcher}
             onClick={() => showSwitcher && setSwitcherOpen((v) => !v)}
-            className={`flex items-center gap-2 min-w-0 rounded-[10px] px-2 py-1.5 text-left transition-colors ${
+            className={`flex items-center gap-2 min-w-0 rounded-[8px] px-2 py-1.5 text-left transition-colors ${
               showSwitcher ? `${classes.buttonHover} ${classes.focusRing} cursor-pointer` : 'cursor-default'
             }`}
           >
@@ -379,39 +379,41 @@ const ArtifactPanel = ({
           {previewable && (
             <div
               role="tablist"
-              className={`inline-flex items-center rounded-[10px] p-0.5 mr-1 ${classes.subtle}`}
+              className={`inline-flex items-center rounded-[8px] p-0.5 mr-1 ${classes.subtle}`}
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={effectiveTab === 'preview'}
+                aria-label={t('artifactPreview')}
                 onClick={() => setTab('preview')}
-                className={`inline-flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-xs font-medium transition-colors ${
+                className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2 sm:px-2.5 text-xs font-medium transition-colors ${
                   effectiveTab === 'preview'
                     ? isDark
-                      ? 'bg-[#2a2a27] text-[#f4f3ef]'
-                      : 'bg-white text-[#181816] shadow-[0_1px_2px_rgba(24,24,22,0.08)]'
+                      ? 'bg-[#252320] text-[#f3efe7]'
+                      : 'bg-[#fdfcf8] text-[#1f1d1a] shadow-[0_1px_2px_rgba(31,29,26,0.08)]'
                     : `${classes.mutedText} ${classes.buttonHover}`
                 }`}
               >
                 <Eye size={13} strokeWidth={1.6} />
-                <span>{t('artifactPreview')}</span>
+                <span className="hidden sm:inline">{t('artifactPreview')}</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={effectiveTab === 'source'}
+                aria-label={t('artifactSource')}
                 onClick={() => setTab('source')}
-                className={`inline-flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-xs font-medium transition-colors ${
+                className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2 sm:px-2.5 text-xs font-medium transition-colors ${
                   effectiveTab === 'source'
                     ? isDark
-                      ? 'bg-[#2a2a27] text-[#f4f3ef]'
-                      : 'bg-white text-[#181816] shadow-[0_1px_2px_rgba(24,24,22,0.08)]'
+                      ? 'bg-[#252320] text-[#f3efe7]'
+                      : 'bg-[#fdfcf8] text-[#1f1d1a] shadow-[0_1px_2px_rgba(31,29,26,0.08)]'
                     : `${classes.mutedText} ${classes.buttonHover}`
                 }`}
               >
                 <Code2 size={13} strokeWidth={1.6} />
-                <span>{t('artifactSource')}</span>
+                <span className="hidden sm:inline">{t('artifactSource')}</span>
               </button>
             </div>
           )}
@@ -434,7 +436,7 @@ const ArtifactPanel = ({
               onClick={() => setWrapped((v) => !v)}
               title={wrapped ? t('codeNoWrap') : t('codeWrap')}
               aria-label={wrapped ? t('codeNoWrap') : t('codeWrap')}
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+              className={`hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-[8px] transition-colors ${
                 wrapped ? classes.accentSoft : `${classes.buttonText} ${classes.buttonHover}`
               } ${classes.focusRing}`}
             >

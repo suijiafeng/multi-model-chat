@@ -159,24 +159,18 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
         }
       }}
       aria-label={`${t('artifactOpenDetail')}: ${title}`}
-      className={`group/art my-3 flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left cursor-pointer transition-colors duration-150 ease-out ${classes.focusRing} ${
+      className={`group/art my-3 flex items-center gap-3 rounded-[10px] border px-3.5 py-2.5 text-left cursor-pointer transition-colors duration-150 ease-out ${classes.focusRing} ${
         isActive
           ? isDark
-            ? 'border-[#8ab4f8]/55 bg-[#8ab4f8]/10'
-            : 'border-[#2659b8]/40 bg-[#ebf1fa]/70'
+            ? 'border-[#82ba97]/55 bg-[#82ba97]/12'
+            : 'border-[#2b5c42]/45 bg-[#e5efe8]/75'
           : isDark
-          ? 'border-[rgba(244,243,239,0.10)] bg-[#141412] hover:bg-[#1a1a17] hover:border-[rgba(244,243,239,0.18)]'
-          : 'border-[rgba(24,24,22,0.09)] bg-[#f6f5f0] hover:bg-[#efeee9] hover:border-[rgba(24,24,22,0.16)]'
+          ? 'border-[rgba(243,239,231,0.12)] bg-[#22201d] hover:bg-[#282622] hover:border-[rgba(243,239,231,0.20)]'
+          : 'border-[rgba(31,29,26,0.11)] bg-[#efeae1] hover:bg-[#e9e3d8] hover:border-[rgba(31,29,26,0.18)]'
       }`}
     >
       <span
-        className={`shrink-0 ${
-          isActive
-            ? isDark
-              ? 'text-[#8ab4f8]'
-              : 'text-[#2659b8]'
-            : classes.mutedText
-        }`}
+        className={`shrink-0 ${isActive ? classes.accentText : classes.mutedText}`}
         aria-hidden="true"
       >
         {isTypingTail ? (
@@ -225,8 +219,8 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
           {copied ? <Check size={14} strokeWidth={1.6} /> : <Copy size={14} strokeWidth={1.6} />}
         </button>
         <span
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${
-            isActive ? (isDark ? 'text-[#8ab4f8]' : 'text-[#2659b8]') : classes.mutedText
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-[8px] ${
+            isActive ? classes.accentText : classes.mutedText
           }`}
           aria-hidden="true"
         >
@@ -249,12 +243,12 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
   const [wrapped, setWrapped] = useState(false);
 
   const surface = isDark
-    ? 'bg-[#141412] text-[#e5e4df] border-[rgba(244,243,239,0.08)]'
-    : 'bg-[#f6f5f0] text-[#2c2b28] border-[rgba(24,24,22,0.08)]';
+    ? 'bg-[#22201d] text-[#e3dfd6] border-[rgba(243,239,231,0.10)]'
+    : 'bg-[#efeae1] text-[#2e2b27] border-[rgba(31,29,26,0.10)]';
   const chrome = isDark
-    ? 'bg-[#22221f] text-[#a3a19a] border-[rgba(244,243,239,0.06)]'
-    : 'bg-[#eae8e2] text-[#63615b] border-[rgba(24,24,22,0.06)]';
-  const chromeBtn = isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]';
+    ? 'bg-[#1c1a18] text-[#aba59a] border-[rgba(243,239,231,0.07)]'
+    : 'bg-[#e5dfd3] text-[#59544c] border-[rgba(31,29,26,0.08)]';
+  const chromeBtn = isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]';
 
   const lineCount = codeText.split('\n').length;
   const collapsible = lineCount > CODE_COLLAPSE_LINES;
@@ -349,7 +343,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
         {collapsed && (
           <div
             className={`pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t ${
-              isDark ? 'from-[#141412] to-transparent' : 'from-[#f6f5f0] to-transparent'
+              isDark ? 'from-[#22201d] to-transparent' : 'from-[#efeae1] to-transparent'
             }`}
           />
         )}
@@ -430,11 +424,11 @@ const buildPre = (isTyping) =>
     );
   };
 
-const line = 'border-[rgba(24,24,22,0.10)] dark:border-[rgba(244,243,239,0.11)]';
-const lineStrong = 'border-[rgba(24,24,22,0.28)] dark:border-[rgba(244,243,239,0.28)]';
-const wash = 'bg-[#efeee9] dark:bg-[#2a2a27]';
-const washSoft = 'bg-[#efeee9] dark:bg-[#252522]';
-const washHover = 'hover:bg-[#f5f4ef] dark:hover:bg-[#242421]';
+const line = 'border-[rgba(31,29,26,0.12)] dark:border-[rgba(243,239,231,0.12)]';
+const lineStrong = 'border-[rgba(31,29,26,0.28)] dark:border-[rgba(243,239,231,0.28)]';
+const wash = 'bg-[#e9e3d8] dark:bg-[#252320]';
+const washSoft = 'bg-[#e9e3d8] dark:bg-[#22201d]';
+const washHover = 'hover:bg-[#f1ece2] dark:hover:bg-[#211f1c]';
 
 const components = {
   // 行内代码（块级代码由上面的 `pre` 处理，保留 hljs 高亮类名）
@@ -453,12 +447,17 @@ const components = {
     );
   },
   a({ href, children }) {
+    const trimmed = typeof href === 'string' ? href.trim() : '';
+    const safeHref =
+      trimmed && /^(?:https?:\/\/|mailto:|#|\/)/i.test(trimmed) && !/^\/\//.test(trimmed)
+        ? trimmed
+        : '#';
     return (
       <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-[#2659b8] dark:text-[#8ab4f8] hover:underline underline-offset-2 break-words"
+        href={safeHref}
+        target={safeHref.startsWith('#') ? undefined : '_blank'}
+        rel={safeHref.startsWith('#') ? undefined : 'noopener noreferrer'}
+        className="text-[#2b5c42] dark:text-[#82ba97] hover:underline underline-offset-2 break-words"
       >
         {children}
       </a>
@@ -495,7 +494,7 @@ const components = {
     </h5>
   ),
   h6: ({ children, node }) => (
-    <h6 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-[#63615b] dark:text-[#a3a19a]">
+    <h6 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-[#59544c] dark:text-[#aba59a]">
       {children}
       {node?.properties?.['data-typing-tail'] === 'true' && <span className="typing-cursor" aria-hidden="true" />}
     </h6>
@@ -516,10 +515,10 @@ const components = {
     </blockquote>
   ),
   ul: ({ children }) => (
-    <ul className="my-2 list-disc space-y-1 pl-6 marker:text-[#87857e] dark:marker:text-[#7d7b74]">{children}</ul>
+    <ul className="my-2 list-disc space-y-1 pl-6 marker:text-[#6b655c] dark:marker:text-[#857f74]">{children}</ul>
   ),
   ol: ({ children }) => (
-    <ol className="my-2 list-decimal space-y-1 pl-6 marker:text-[#87857e] dark:marker:text-[#7d7b74]">{children}</ol>
+    <ol className="my-2 list-decimal space-y-1 pl-6 marker:text-[#6b655c] dark:marker:text-[#857f74]">{children}</ol>
   ),
   li: ({ children }) => <li className="pl-1 leading-7">{children}</li>,
   table: ({ children, node }) => (
@@ -557,7 +556,8 @@ const components = {
     <img
       src={src}
       alt={alt}
-      className={`my-2 max-w-full rounded-xl border ${line}`}
+      referrerPolicy="no-referrer"
+      className={`my-2 max-w-full rounded-[10px] border ${line}`}
       loading="lazy"
     />
   ),

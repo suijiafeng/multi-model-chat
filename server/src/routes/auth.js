@@ -52,17 +52,31 @@ const establishSession = (req, res, user) => {
   });
 };
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 router.post('/signup', signupLimiter, async (req, res) => {
   const { name, email, password, profile_image_url = '' } = req.body || {};
 
-  if (!name?.trim()) return res.status(400).json({ message: '用户名不能为空' });
-  if (!email?.trim()) return res.status(400).json({ message: '邮箱不能为空' });
-  if (!password || password.length < 6) return res.status(400).json({ message: '密码长度至少 6 位' });
+  if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ message: '用户名不能为空' });
+  if (name.trim().length > 100) return res.status(400).json({ message: '用户名长度不能超过 100 个字符' });
+  if (typeof email !== 'string' || !email.trim()) return res.status(400).json({ message: '邮箱不能为空' });
+  if (email.trim().length > 254 || !EMAIL_RE.test(email.trim())) {
+    return res.status(400).json({ message: '邮箱格式不正确' });
+  }
+  if (typeof password !== 'string' || password.length < 6) {
+    return res.status(400).json({ message: '密码长度至少 6 位' });
+  }
+  if (password.length > 128) return res.status(400).json({ message: '密码长度不能超过 128 位' });
 
   const normalizedEmail = email.toLowerCase().trim();
   if (findUserByEmail(normalizedEmail)) {
     return res.status(409).json({ message: '该邮箱已被注册' });
   }
+
+  const safeAvatar =
+    typeof profile_image_url === 'string' && /^https?:\/\//i.test(profile_image_url.trim())
+      ? profile_image_url.trim().slice(0, 512)
+      : '';
 
   const passwordHash = await bcrypt.hash(password, 10);
   const user = insertUser({
@@ -70,7 +84,7 @@ router.post('/signup', signupLimiter, async (req, res) => {
     name: name.trim(),
     email: normalizedEmail,
     password_hash: passwordHash,
-    profile_image_url,
+    profile_image_url: safeAvatar,
     created_at: new Date().toISOString(),
   });
 
@@ -79,8 +93,11 @@ router.post('/signup', signupLimiter, async (req, res) => {
 
 router.post('/signin', signinLimiter, async (req, res) => {
   const { email, password } = req.body || {};
-  if (!email?.trim()) return res.status(400).json({ message: '邮箱不能为空' });
-  if (!password) return res.status(400).json({ message: '密码不能为空' });
+  if (typeof email !== 'string' || !email.trim()) return res.status(400).json({ message: '邮箱不能为空' });
+  if (typeof password !== 'string' || !password) return res.status(400).json({ message: '密码不能为空' });
+  if (email.length > 254 || password.length > 128) {
+    return res.status(401).json({ message: '邮箱或密码不正确' });
+  }
 
   // 统一模糊报错，避免账号枚举：区分"账号不存在/密码错误"会让攻击者
   // 能批量验证哪些邮箱注册过。注意用户不存在时也要跑一次 bcrypt 比对，

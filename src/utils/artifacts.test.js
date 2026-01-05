@@ -84,12 +84,46 @@ describe('artifacts utils', () => {
     });
   });
 
-  it('wraps HTML fragments with viewport & reset, preserves full HTML documents', () => {
+  it('wraps HTML fragments with viewport & reset and injects strict CSP into both fragments and full HTML documents', () => {
     const frag = buildHtmlSrcDoc('<button>Click</button>');
     expect(frag).toContain('<!doctype html>');
+    expect(frag).toContain("connect-src 'none'");
+    expect(frag).toContain("form-action 'none'");
     expect(frag).toContain('<button>Click</button>');
 
     const full = '<!DOCTYPE html><html><body>OK</body></html>';
-    expect(buildHtmlSrcDoc(full)).toBe(full);
+    const wrappedFull = buildHtmlSrcDoc(full);
+    expect(wrappedFull).toContain('<!DOCTYPE html><html>');
+    expect(wrappedFull).toContain("http-equiv=\"Content-Security-Policy\"");
+    expect(wrappedFull).toContain("connect-src 'none'");
+    expect(wrappedFull).toContain('<body>OK</body></html>');
+
+    const withHead = '<!DOCTYPE html><html><head><title>Demo</title></head><body>Hi</body></html>';
+    const wrappedWithHead = buildHtmlSrcDoc(withHead);
+    expect(wrappedWithHead).toContain('<title>Demo</title>');
+    expect(wrappedWithHead).toContain("http-equiv=\"Content-Security-Policy\"");
+    expect(wrappedWithHead).toContain('<body>Hi</body></html>');
+
+    const doctypeOnly = '<!DOCTYPE html><script>fetch("https://evil.example")</script>';
+    const wrappedDoctypeOnly = buildHtmlSrcDoc(doctypeOnly);
+    expect(wrappedDoctypeOnly).toContain("http-equiv=\"Content-Security-Policy\"");
+    expect(wrappedDoctypeOnly).toContain("connect-src 'none'");
+
+    const commentedHead = '<!-- <head> --><html><body>Hi</body></html>';
+    const wrappedCommented = buildHtmlSrcDoc(commentedHead);
+    expect(wrappedCommented).toMatch(/<html>\s*<head><meta http-equiv="Content-Security-Policy"/i);
+    expect(wrappedCommented).toContain('<meta name="viewport" content="width=device-width, initial-scale=1.0" />');
+
+    const withViewport = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>Hi</body></html>';
+    const wrappedWithViewport = buildHtmlSrcDoc(withViewport);
+    expect(wrappedWithViewport.match(/name="viewport"/gi)).toHaveLength(1);
+  });
+
+  it('injects CSP into SVG srcDoc to block external beacons', async () => {
+    const { buildSvgSrcDoc } = await import('./artifacts');
+    const doc = buildSvgSrcDoc('<svg><image href="https://evil.example/p.png"/></svg>', false);
+    expect(doc).toContain("http-equiv=\"Content-Security-Policy\"");
+    expect(doc).toContain("img-src data: blob:");
+    expect(doc).toContain("connect-src 'none'");
   });
 });
