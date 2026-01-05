@@ -13,7 +13,7 @@ const isBrowser = typeof window !== 'undefined';
 // 假设开发环境使用特定的主机名或端口，你可以根据实际情况调整这个逻辑
 const isDev = isBrowser && (window.location.hostname === 'localhost' || window.location.port === '3000');
 
-export const APP_NAME = import.meta.env.VITE_APP_NAME || 'AI Chat';
+export const APP_NAME = import.meta.env.VITE_APP_NAME || 'Loftroom';
 
 export const WEBUI_BASE_URL = import.meta.env.VITE_WEBUI_BASE_URL !== undefined
   ? import.meta.env.VITE_WEBUI_BASE_URL
@@ -24,7 +24,7 @@ export const WEBUI_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1`;
 // 免登录体验：点击即用，不需要输入邮箱密码，聊天记录与本机配置持久保留在当前浏览器中；
 // 登录自托管服务器后可启用跨设备同步。
 export const GUEST_ACCOUNT = {
-  email: 'guest@aichat.local',
+  email: 'guest@loftroom.local',
   name: '周衡',
 };
 

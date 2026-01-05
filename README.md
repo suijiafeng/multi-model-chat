@@ -1,6 +1,6 @@
-# AI Chat
+# Loftroom
 
-给个人和小团队的轻量自托管 AI 聊天客户端。用 Docker Compose 跑在自己的机器上，自己配置模型 API；登录自托管账号后，会话保存在该实例的 SQLite 中，同一账号可以在其他设备继续聊。
+**Multi-Model Chat** — 给个人和小团队的轻量自托管多模型 AI 聊天空间。用 Docker Compose 跑在自己的机器上，自己配置模型 API；登录自托管账号后，会话保存在该实例的 SQLite 中，同一账号可以在其他设备继续聊。
 
 - **先试再配置**：免登录模式可用本地预设回复，无需 API Key；访客历史仅保存在当前浏览器。
 - **接自己的模型**：支持 OpenAI 兼容接口、Anthropic 原生协议和 Ollama。自托管账号默认由服务端代理模型请求。
@@ -29,9 +29,10 @@ docker compose up -d --build --wait
 
 | 目录 | 用途 |
 | --- | --- |
-| `src/components` | React 聊天界面、设置和侧栏 |
-| `src/apis/providers` | 流式请求与模型服务适配 |
-| `src/store` | 浏览器会话与模型配置 |
+| `src/components` | React 聊天界面、侧栏与拆分后的设置子组件（`src/components/settings`） |
+| `src/apis/providers` | 精简演示模式、浏览器直连与服务端代理适配 |
+| `src/store` | 浏览器会话、用户状态（`useSyncExternalStore`）与模型配置 |
+| `shared` | 前后端共用的零依赖 LLM 协议与方言适配层（`llmProtocol.js`） |
 | `server/src` | Express、SQLite 和模型代理 |
 
 [MIT 许可证](LICENSE)

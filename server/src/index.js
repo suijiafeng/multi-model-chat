@@ -87,6 +87,6 @@ const port = process.env.PORT || 3000;
 // 导出 server/app：集成测试用 PORT=0 起随机端口（server.address().port 取实际端口），
 // 测试结束 server.close() 干净退出
 export const server = app.listen(port, () => {
-  console.log(`react-chat-gpt server listening on http://localhost:${server.address().port}`);
+  console.log(`multi-model-chat server listening on http://localhost:${server.address().port}`);
 });
 export { app };

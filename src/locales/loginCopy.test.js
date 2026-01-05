@@ -4,17 +4,17 @@ import zh from './zh/translation.json';
 import en from './en/translation.json';
 
 describe('登录页标题', () => {
-  it('中文是「登录 AI Chat」，不再插入介词「的」', async () => {
+  it('中文是「登录 Loftroom」，不再插入介词「的」', async () => {
     await i18n.changeLanguage('zh');
-    expect(i18n.t('signInTitle', { name: 'AI Chat' })).toBe('登录 AI Chat');
-    expect(i18n.t('signUpTitle', { name: 'AI Chat' })).toBe('注册 AI Chat');
+    expect(i18n.t('signInTitle', { name: 'Loftroom' })).toBe('登录 Loftroom');
+    expect(i18n.t('signUpTitle', { name: 'Loftroom' })).toBe('注册 Loftroom');
     expect(zh).not.toHaveProperty('to');
   });
 
   it('英文保留 to / for', async () => {
     await i18n.changeLanguage('en');
-    expect(i18n.t('signInTitle', { name: 'AI Chat' })).toBe('Sign in to AI Chat');
-    expect(i18n.t('signUpTitle', { name: 'AI Chat' })).toBe('Sign up for AI Chat');
+    expect(i18n.t('signInTitle', { name: 'Loftroom' })).toBe('Sign in to Loftroom');
+    expect(i18n.t('signUpTitle', { name: 'Loftroom' })).toBe('Sign up for Loftroom');
     expect(en).not.toHaveProperty('to');
   });
 });

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const checkProductionStart = (overrides) => {
-  const directory = mkdtempSync(path.join(tmpdir(), 'ai-chat-production-test-'));
+  const directory = mkdtempSync(path.join(tmpdir(), 'multi-model-chat-test-'));
   try {
     return spawnSync(process.execPath, [
       '--input-type=module',

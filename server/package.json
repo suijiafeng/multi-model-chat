@@ -1,9 +1,9 @@
 {
-  "name": "react-chat-gpt-server",
+  "name": "multi-model-chat-server",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "登录注册 + LLM 请求代理后端，配套 react-chat-gpt 前端使用",
+  "description": "登录注册 + LLM 请求代理后端，配套 Loftroom 前端使用",
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",

@@ -25,11 +25,10 @@ curl -fsS http://localhost:8080/api/v1/health
 
 | 场景 | 数据在哪 | 备份方式 |
 | --- | --- | --- |
-| 免登录访客 | 当前浏览器的 IndexedDB，按站点地址隔离 | 在原地址、原浏览器导出 JSON；Markdown 仅用于阅读归档 |
+| 免登录访客 | 当前浏览器的 IndexedDB，按站点地址隔离 | 在原地址、原浏览器导出 JSON（`loftroom-backup-*.json`）；Markdown 仅用于阅读归档 |
 | 自托管账号 | 服务端 SQLite，Docker 命名卷 `server-data` | JSON 可搬会话；完整实例备份请保存整个数据目录和配套的 `.env` |
-| 旧 GitHub Pages | 当时登录所用浏览器、原 Pages 地址 | 旧部署若只导出 Markdown，不能直接恢复为 Docker 会话；附件内容也不在该文件里 |
 
-会话 JSON 不代替整站备份：它不包含账号、登录会话或服务端模型密钥。新站无法读取旧站的 IndexedDB。确认可恢复前，不要下线旧地址或清除旧站浏览器数据；同一浏览器有多个旧账号时，不要把它们整批导入一个新账号。
+会话 JSON 不代替整站备份：它不包含账号、登录会话或服务端模型密钥。应用已移除旧本地账号的一键迁移入口；若仍有历史本地数据，请在原站点导出备份后再按需导入。
 
 ### 备份完整实例
 
@@ -55,14 +54,14 @@ docker compose up -d --wait
 2. 把 `backup` 设置为上一步备份目录的绝对路径，从恢复仓库根目录执行：
 
 ```bash
-docker compose -p ai-chat-restore create --build server
-docker compose -p ai-chat-restore cp "$backup/data/." server:/app/data/
-docker compose -p ai-chat-restore up -d --build --wait
+docker compose -p multi-model-chat-restore create --build server
+docker compose -p multi-model-chat-restore cp "$backup/data/." server:/app/data/
+docker compose -p multi-model-chat-restore up -d --build --wait
 ```
 
-3. 登录确认账号与会话正常，打开带附件的历史消息。需要验证模型密钥时，可用自己的模型配置执行一次测试。不需要保留演练实例时，可用 `docker compose -p ai-chat-restore down` 停机。
+3. 登录确认账号与会话正常，打开带附件的历史消息。需要验证模型密钥时，可用自己的模型配置执行一次测试。不需要保留演练实例时，可用 `docker compose -p multi-model-chat-restore down` 停机。
 
-升级前先备份并记录代码版本；更新到指定提交后运行 `docker compose up -d --build --wait`。如果版本涉及数据库结构变化，回滚需要对应版本的代码和升级前备份。一律不要用 `down -v` 做常规停机。
+升级前先备份并记录代码版本；更新到指定提交后运行 `docker compose up -d --build --wait`（服务端构建上下文已调整为仓库根目录以打包 `shared/`，`server-data` 数据卷仍挂载在 `/app/data`）。旧版 `llm_configs` 表数据会在启动时自动幂等迁入 `llm_profiles`，`/api/v1/llm/config` 接口已下线。如果版本涉及数据库结构变化，回滚需要对应版本的代码和升级前备份。一律不要用 `down -v` 做常规停机。
 
 ## 本地开发
 
@@ -86,5 +85,5 @@ npm run dev:all
 ## 当前边界
 
 - 这是单实例方案，登录和模型限流不在多实例之间共享。
-- JSON 导入一次请求最多 25 MB（包含附件）；大实例迁移优先恢复 SQLite 数据卷。Markdown 不可导回。
+- JSON 导入一次请求最多 25 MB（包含附件）；仍兼容导入早期版本导出的同构 JSON 备份（旧文件名不影响）。大实例迁移优先恢复 SQLite 数据卷。Markdown 不可导回。
 - 访客的浏览器加密依赖安全上下文；其他设备使用非 localhost 的 HTTP 地址时并不等效于 localhost。
