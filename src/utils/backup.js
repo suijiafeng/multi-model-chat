@@ -49,6 +49,16 @@ export const validateBackupPayload = (raw) => {
         model: typeof s.model === 'string' ? s.model : '',
         pinned: Boolean(s.pinned),
         systemPrompt: typeof s.systemPrompt === 'string' ? s.systemPrompt : '',
+        ...(typeof s.contextSummary === 'string' && s.contextSummary.trim()
+          ? {
+              contextSummary: s.contextSummary.trim(),
+              compressedUntilId: typeof s.compressedUntilId === 'string' ? s.compressedUntilId : '',
+              compressedCount:
+                Number.isFinite(Number(s.compressedCount)) && Number(s.compressedCount) > 0
+                  ? Math.floor(Number(s.compressedCount))
+                  : 0,
+            }
+          : {}),
         createdAt: typeof s.createdAt === 'string' ? s.createdAt : '',
         updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : '',
         messages,
@@ -85,6 +95,13 @@ export const exportAllSessionsAsJson = async () => {
         model: session.model || '',
         pinned: Boolean(session.pinned),
         systemPrompt: session.systemPrompt || '',
+        ...(session.contextSummary
+          ? {
+              contextSummary: session.contextSummary,
+              compressedUntilId: session.compressedUntilId || '',
+              compressedCount: Number(session.compressedCount) || 0,
+            }
+          : {}),
         createdAt: session.createdAt || '',
         updatedAt: session.updatedAt || '',
         messages,

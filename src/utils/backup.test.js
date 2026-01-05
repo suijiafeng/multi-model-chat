@@ -67,4 +67,24 @@ describe('validateBackupPayload', () => {
     expect(out[0].pinned).toBe(false);
     expect(out[0].messages[0]).toMatchObject({ id: '', isUser: false, text: 'orphan' });
   });
+
+  it('preserves contextSummary compression metadata when present', () => {
+    const out = validateBackupPayload({
+      sessions: [
+        {
+          id: 's-comp',
+          title: 'Long chat',
+          contextSummary: '  - Key decision  ',
+          compressedUntilId: 'm4',
+          compressedCount: 4,
+          messages: [],
+        },
+      ],
+    });
+    expect(out[0]).toMatchObject({
+      contextSummary: '- Key decision',
+      compressedUntilId: 'm4',
+      compressedCount: 4,
+    });
+  });
 });

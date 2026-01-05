@@ -92,7 +92,7 @@ export const initDB = async () => {
 // ──────────────────────────────────────────────
 
 // 消息里需要加密的内容字段；其余字段是元数据，原样保留
-const MESSAGE_SECRET_FIELDS = ['text', 'reasoning', 'images', 'attachments', 'versions'];
+const MESSAGE_SECRET_FIELDS = ['text', 'reasoning', 'errorMessage', 'images', 'attachments', 'versions'];
 
 const encryptMessageRecord = async (message, sessionId) => {
   const { id, isUser, timestamp, ...rest } = message;
@@ -125,13 +125,35 @@ const decryptMessageRecord = async (record) => {
   return { ...meta, ...secret };
 };
 
-// 明文存量惰性升级为密文：读到就顺手重写一次。
-// 不 await、失败也不管——迁移失败顶多下次再试，绝不该拖慢或阻断读取。
-const migrateMessageIfPlain = (db, record) => {
-  if (record?.enc || !record?.id) return;
-  encryptMessageRecord(record, record.sessionId)
-    .then((encrypted) => db.put(MESSAGES_STORE, encrypted))
-    .catch(() => {});
+// 同一事务中读最新数据并提交关联写入。WebCrypto 必须在事务开始前完成。
+const writeLocal = async (db, stores, write) => {
+  const tx = db.transaction(stores, 'readwrite');
+  try {
+    const result = await write(tx);
+    await tx.done;
+    return result;
+  } catch (error) {
+    // 同步异常也须回滚，避免部分编辑/删除已经生效。
+    try {
+      tx.abort();
+    } catch {
+      // IDB 请求本身出错时事务可能已经中止。
+    }
+    await tx.done.catch(() => {});
+    throw error;
+  }
+};
+
+// 惰性升级旧明文（含曾单独存储的错误详情）。不要覆盖迁移期间修改或删除的消息。
+const migrateMessageIfPlain = async (db, record, decrypted) => {
+  if (!record?.id || decrypted?.undecryptable || (record.enc && !record.errorMessage)) return;
+  const encrypted = await encryptMessageRecord(decrypted, record.sessionId);
+  await writeLocal(db, MESSAGES_STORE, async (tx) => {
+    const current = await tx.store.get(record.id);
+    if (current?.sessionId === record.sessionId && current.enc === record.enc) {
+      await tx.store.put(encrypted);
+    }
+  });
 };
 
 // ──────────────────────────────────────────────
@@ -165,6 +187,7 @@ export const createSession = async (title = '新对话', model = '', systemPromp
     createdAt: now,
     updatedAt: now,
     userId: currentUserId(),
+    contextRevision: 0,
     titleEnc: await encryptString(title),
     ...(trimmedPrompt ? { systemPromptEnc: await encryptString(trimmedPrompt) } : {}),
   };
@@ -174,6 +197,7 @@ export const createSession = async (title = '新对话', model = '', systemPromp
     id: session.id,
     title,
     model,
+    contextRevision: 0,
     ...(trimmedPrompt ? { systemPrompt: trimmedPrompt } : {}),
     createdAt: now,
     updatedAt: now,
@@ -182,7 +206,7 @@ export const createSession = async (title = '新对话', model = '', systemPromp
 
 const decryptSession = async (session) => {
   if (!session) return session;
-  let result = session;
+  let result = { contextRevision: 0, ...session };
   if (session.titleEnc) {
     const { titleEnc, ...meta } = result;
     const title = await decryptString(titleEnc);
@@ -192,6 +216,11 @@ const decryptSession = async (session) => {
   if (session.systemPromptEnc) {
     const { systemPromptEnc, ...meta } = result;
     result = { ...meta, systemPrompt: (await decryptString(systemPromptEnc)) || '' };
+  }
+  // 每会话压缩上下文摘要：加密落盘，读出时还原为明文字段
+  if (session.contextSummaryEnc) {
+    const { contextSummaryEnc, ...meta } = result;
+    result = { ...meta, contextSummary: (await decryptString(contextSummaryEnc)) || '' };
   }
   return result;
 };
@@ -206,16 +235,25 @@ export const sortSessions = (sessions) =>
 export const filterSessionsByUser = (sessions, userId) =>
   sessions.filter((s) => !s.userId || s.userId === userId);
 
+// 同步修改事务内最新的记录，防止后台迁移、改名或置顶写回已失效的摘要。
+const updateLocalSession = (db, sessionId, update) =>
+  writeLocal(db, SESSIONS_STORE, async (tx) => {
+    const session = resolveOwnedSession(await tx.store.get(sessionId));
+    if (!session) return;
+    update(session);
+    await tx.store.put(session);
+  });
+
 export const setSessionPinned = async (sessionId, pinned) => {
   if (shouldUseRemoteChats()) {
     await remoteUpdateSession(sessionId, { pinned: Boolean(pinned) });
     return;
   }
   const db = await initDB();
-  const session = await db.get(SESSIONS_STORE, sessionId);
-  if (!session) return;
   // 刻意不动 updatedAt：置顶不该改变"最近活跃"的语义
-  await db.put(SESSIONS_STORE, { ...session, pinned: Boolean(pinned) });
+  await updateLocalSession(db, sessionId, (session) => {
+    session.pinned = Boolean(pinned);
+  });
 };
 
 export const getAllSessions = async () => {
@@ -235,12 +273,14 @@ export const getAllSessions = async () => {
     .filter((s) => s && (!s.titleEnc || !s.userId))
     .forEach((s) => {
       const migrateSessionRecord = async () => {
-        const record = { ...s, userId: s.userId || activeUserId };
-        if (!s.titleEnc) {
-          delete record.title;
-          record.titleEnc = await encryptString(s.title || '');
-        }
-        await db.put(SESSIONS_STORE, record);
+        const titleEnc = !s.titleEnc ? await encryptString(s.title || '') : '';
+        await updateLocalSession(db, s.id, (record) => {
+          if (!record.userId) record.userId = activeUserId;
+          if (!record.titleEnc && titleEnc && record.title === s.title) {
+            delete record.title;
+            record.titleEnc = titleEnc;
+          }
+        });
       };
       migrateSessionRecord().catch(() => {});
     });
@@ -269,14 +309,67 @@ export const setSessionSystemPrompt = async (sessionId, systemPrompt) => {
     return;
   }
   const db = await initDB();
-  const session = await db.get(SESSIONS_STORE, sessionId);
-  if (!session) return;
-  const meta = { ...session };
-  delete meta.systemPromptEnc;
   const trimmed = (systemPrompt || '').trim();
-  // 清空时直接移除字段，避免留一条加密的空串
-  if (trimmed) meta.systemPromptEnc = await encryptString(trimmed);
-  await db.put(SESSIONS_STORE, meta);
+  const encrypted = trimmed ? await encryptString(trimmed) : '';
+  await updateLocalSession(db, sessionId, (session) => {
+    if (encrypted) session.systemPromptEnc = encrypted;
+    else delete session.systemPromptEnc;
+  });
+};
+
+const clearLocalSummary = (session) => {
+  delete session.contextSummary;
+  delete session.contextSummaryEnc;
+  delete session.compressedUntilId;
+  delete session.compressedCount;
+};
+
+const summaryConflict = () =>
+  Object.assign(new Error('会话内容或摘要边界已变更，请重新加载后再压缩'), { status: 409 });
+
+export const setSessionContextSummary = async (
+  sessionId,
+  { contextSummary = '', compressedUntilId = '', compressedCount = 0, expectedRevision } = {}
+) => {
+  const trimmedSummary = String(contextSummary || '').trim();
+  const boundaryId = trimmedSummary ? String(compressedUntilId || '') : '';
+  const count = trimmedSummary && Number.isFinite(Number(compressedCount))
+    ? Math.max(0, Math.floor(Number(compressedCount)))
+    : 0;
+  if (shouldUseRemoteChats()) {
+    try {
+      const session = await remoteUpdateSession(sessionId, {
+        contextSummary: trimmedSummary,
+        compressedUntilId: boundaryId,
+        compressedCount: count,
+        expectedRevision,
+      });
+      return session?.contextRevision;
+    } catch (error) {
+      if (error.response?.status === 409) throw summaryConflict();
+      throw error;
+    }
+  }
+  const db = await initDB();
+  const encrypted = trimmedSummary ? await encryptString(trimmedSummary) : '';
+  return writeLocal(db, [SESSIONS_STORE, MESSAGES_STORE], async (tx) => {
+    const sessions = tx.objectStore(SESSIONS_STORE);
+    const session = resolveOwnedSession(await sessions.get(sessionId));
+    if (!session) throw Object.assign(new Error('会话不存在'), { status: 404 });
+    const revision = session.contextRevision ?? 0;
+    if (expectedRevision !== undefined && expectedRevision !== revision) throw summaryConflict();
+    clearLocalSummary(session);
+    if (trimmedSummary) {
+      const boundary = boundaryId && await tx.objectStore(MESSAGES_STORE).get(boundaryId);
+      if (boundary?.sessionId !== sessionId) throw summaryConflict();
+      session.contextSummaryEnc = encrypted;
+      session.compressedUntilId = boundaryId;
+      session.compressedCount = count;
+    }
+    session.contextRevision = revision + 1;
+    await sessions.put(session);
+    return session.contextRevision;
+  });
 };
 
 export const updateSessionTitle = async (sessionId, title) => {
@@ -285,14 +378,11 @@ export const updateSessionTitle = async (sessionId, title) => {
     return;
   }
   const db = await initDB();
-  const session = await db.get(SESSIONS_STORE, sessionId);
-  if (!session) return;
-  const meta = { ...session };
-  delete meta.title; // 顺带清掉明文存量字段，改名即完成该会话的迁移
-  await db.put(SESSIONS_STORE, {
-    ...meta,
-    titleEnc: await encryptString(title),
-    updatedAt: new Date().toISOString(),
+  const titleEnc = await encryptString(title);
+  await updateLocalSession(db, sessionId, (session) => {
+    delete session.title;
+    session.titleEnc = titleEnc;
+    session.updatedAt = new Date().toISOString();
   });
 };
 
@@ -302,9 +392,9 @@ export const touchSession = async (sessionId) => {
     return;
   }
   const db = await initDB();
-  const session = await db.get(SESSIONS_STORE, sessionId);
-  if (!session) return;
-  await db.put(SESSIONS_STORE, { ...session, updatedAt: new Date().toISOString() });
+  await updateLocalSession(db, sessionId, (session) => {
+    session.updatedAt = new Date().toISOString();
+  });
 };
 
 // 清空当前用户的全部会话与消息（个人设置里的数据管理功能）。
@@ -328,27 +418,87 @@ export const deleteSession = async (sessionId) => {
     return;
   }
   const db = await initDB();
-  const messages = await db.getAllFromIndex(MESSAGES_STORE, 'sessionId', sessionId);
-  const tx = db.transaction(MESSAGES_STORE, 'readwrite');
-  await Promise.all(messages.map((msg) => tx.store.delete(msg.id)));
-  await tx.done;
-  await db.delete(SESSIONS_STORE, sessionId);
+  await writeLocal(db, [SESSIONS_STORE, MESSAGES_STORE], async (tx) => {
+    const sessions = tx.objectStore(SESSIONS_STORE);
+    const messages = tx.objectStore(MESSAGES_STORE);
+    if (!resolveOwnedSession(await sessions.get(sessionId))) return;
+    const ids = await messages.index('sessionId').getAllKeys(sessionId);
+    await Promise.all(ids.map((id) => messages.delete(id)));
+    await sessions.delete(sessionId);
+  });
 };
 
 // ──────────────────────────────────────────────
 // 消息（Message）操作
 // ──────────────────────────────────────────────
 
+// IndexedDB 对相同索引键按主键排序，与 sessionId_timestamp 游标的先后顺序保持一致。
+const coveredBySummary = (record, boundary) =>
+  record && boundary && (
+    record.timestamp < boundary.timestamp ||
+    (record.timestamp === boundary.timestamp && record.id <= boundary.id)
+  );
+
+// 修改消息和作废相关摘要必须一起提交。批量删除未指定会话时，分别验证各会话归属。
+const mutateLocalMessages = async (sessionId, message, deleteIds = []) => {
+  const encrypted = message ? await encryptMessageRecord(message, sessionId) : null;
+  const db = await initDB();
+  return writeLocal(db, [SESSIONS_STORE, MESSAGES_STORE], async (tx) => {
+    const sessions = tx.objectStore(SESSIONS_STORE);
+    const messages = tx.objectStore(MESSAGES_STORE);
+    const changes = new Map();
+    const getChange = async (id) => {
+      if (!changes.has(id)) {
+        const session = resolveOwnedSession(await sessions.get(id));
+        if (!session) return null;
+        const boundary = session.compressedUntilId
+          ? await messages.get(session.compressedUntilId)
+          : null;
+        changes.set(id, {
+          session,
+          boundary,
+          invalidate: Boolean(session.compressedUntilId && boundary?.sessionId !== id),
+        });
+      }
+      return changes.get(id);
+    };
+
+    if (encrypted) {
+      const change = await getChange(sessionId);
+      if (!change) throw Object.assign(new Error('会话不存在'), { status: 404 });
+      const previous = await messages.get(encrypted.id);
+      if (previous && previous.sessionId !== sessionId) {
+        throw Object.assign(new Error('消息 ID 冲突'), { status: 409 });
+      }
+      change.invalidate ||= coveredBySummary(previous, change.boundary) ||
+        coveredBySummary(encrypted, change.boundary);
+      await messages.put(encrypted);
+    }
+
+    for (const id of deleteIds) {
+      const record = await messages.get(id);
+      if (!record || (sessionId && record.sessionId !== sessionId)) continue;
+      const change = await getChange(record.sessionId);
+      if (!change) continue;
+      change.invalidate ||= coveredBySummary(record, change.boundary);
+      await messages.delete(id);
+    }
+
+    for (const { session, invalidate } of changes.values()) {
+      if (invalidate) clearLocalSummary(session);
+      session.contextRevision = (session.contextRevision ?? 0) + 1;
+      await sessions.put(session);
+    }
+    return encrypted ? { ...message, timestamp: encrypted.timestamp } : null;
+  });
+};
+
 export const saveMessageToDB = async (message, sessionId) => {
   if (shouldUseRemoteChats()) {
     await remoteSaveMessage(sessionId, message);
     return;
   }
-  const db = await initDB();
-  await db.put(
-    MESSAGES_STORE,
-    await encryptMessageRecord({ ...message, timestamp: message.timestamp || null }, sessionId)
-  );
+  await mutateLocalMessages(sessionId, message);
 };
 
 export const loadMessagesBySessionPaged = async (sessionId, limit = 30, offset = 0) => {
@@ -363,13 +513,7 @@ export const loadMessagesBySessionPaged = async (sessionId, limit = 30, offset =
   const range = IDBKeyRange.bound([sessionId, ''], [sessionId, '\uffff']);
   let cursor = await index.openCursor(range, 'prev');
 
-  if (offset > 0 && cursor) {
-    try {
-      await cursor.advance(offset);
-    } catch {
-      cursor = null;
-    }
-  }
+  if (offset > 0 && cursor) cursor = await cursor.advance(offset);
 
   const records = [];
   while (cursor && records.length < limit) {
@@ -378,7 +522,12 @@ export const loadMessagesBySessionPaged = async (sessionId, limit = 30, offset =
   }
 
   const messages = await Promise.all(records.reverse().map(decryptMessageRecord));
-  records.forEach((record) => migrateMessageIfPlain(db, record));
+  records.forEach((record, index) => {
+    // 迁移失败留待下次读取重试，不影响已解密的消息展示。
+    migrateMessageIfPlain(db, record, messages[index]).catch((error) => {
+      console.warn('Error migrating message:', error);
+    });
+  });
   return messages;
 };
 
@@ -444,47 +593,61 @@ export const importBackupSessions = async (sessions = []) => {
   let importedMessages = 0;
   for (const s of sessions) {
     const now = new Date().toISOString();
-    const existing = s.id ? await db.get(SESSIONS_STORE, s.id) : null;
-    const sessionId = s.id && !existing ? s.id : uuidv4();
     const trimmedPrompt = (s.systemPrompt || '').trim();
-    await db.put(SESSIONS_STORE, {
-      id: sessionId,
+    const rawSummary = (s.contextSummary || '').trim();
+    const boundaryId = typeof s.compressedUntilId === 'string' ? s.compressedUntilId : '';
+    const rawCount = Number.isFinite(Number(s.compressedCount)) && Number(s.compressedCount) > 0
+      ? Math.floor(Number(s.compressedCount))
+      : 0;
+    const records = [];
+    for (const m of s.messages || []) {
+      if (!m || typeof m !== 'object') continue;
+      records.push(await encryptMessageRecord({ ...m, timestamp: m.timestamp || now }, s.id));
+    }
+    const session = {
+      id: s.id || uuidv4(),
       model: s.model || '',
       pinned: Boolean(s.pinned),
       createdAt: s.createdAt || now,
       updatedAt: s.updatedAt || now,
       userId,
+      contextRevision: 0,
       titleEnc: await encryptString(s.title || '新对话'),
       ...(trimmedPrompt ? { systemPromptEnc: await encryptString(trimmedPrompt) } : {}),
+    };
+    // 缺失或重复的边界无法唯一定位，保留原消息，丢弃孤立摘要。
+    const matches = boundaryId ? records.filter((m) => m.id === boundaryId) : [];
+    if (rawSummary && matches.length === 1) {
+      session.contextSummaryEnc = await encryptString(rawSummary);
+      session.compressedCount = rawCount;
+    }
+
+    await writeLocal(db, [SESSIONS_STORE, MESSAGES_STORE], async (tx) => {
+      const sessionStore = tx.objectStore(SESSIONS_STORE);
+      const messageStore = tx.objectStore(MESSAGES_STORE);
+      if (await sessionStore.getKey(session.id)) session.id = uuidv4();
+      for (const record of records) {
+        // 逐条在同一事务内判重，覆盖已有数据及本次导入中较早出现的相同 ID。
+        if (!record.id || await messageStore.getKey(record.id)) record.id = uuidv4();
+        record.sessionId = session.id;
+        if (session.contextSummaryEnc && record === matches[0]) session.compressedUntilId = record.id;
+        await messageStore.add(record);
+      }
+      await sessionStore.add(session);
     });
     importedSessions++;
-
-    for (const m of s.messages || []) {
-      const existingMsg = m.id ? await db.get(MESSAGES_STORE, m.id) : null;
-      const msgId = m.id && !existingMsg ? m.id : uuidv4();
-      const record = await encryptMessageRecord(
-        {
-          ...m,
-          id: msgId,
-          timestamp: m.timestamp || now,
-        },
-        sessionId
-      );
-      await db.put(MESSAGES_STORE, record);
-      importedMessages++;
-    }
+    importedMessages += records.length;
   }
   return { importedSessions, importedMessages };
 };
 
-// 删除单条消息（不存在时静默忽略）
+// 删除单条消息（不存在或不属于当前用户会话时静默忽略）
 export const deleteMessageFromDB = async (messageId, sessionId = '') => {
   if (shouldUseRemoteChats()) {
     if (sessionId) await remoteDeleteMessage(sessionId, messageId);
     return;
   }
-  const db = await initDB();
-  await db.delete(MESSAGES_STORE, messageId);
+  await mutateLocalMessages(sessionId, null, [messageId]);
 };
 
 // 批量删除消息（编辑消息分叉重发时，清掉该消息之后的所有记录）
@@ -494,10 +657,7 @@ export const deleteMessagesByIds = async (messageIds, sessionId = '') => {
     if (sessionId) await remoteDeleteMessagesByIds(sessionId, messageIds);
     return;
   }
-  const db = await initDB();
-  const tx = db.transaction(MESSAGES_STORE, 'readwrite');
-  await Promise.all(messageIds.map((id) => tx.store.delete(id)));
-  await tx.done;
+  await mutateLocalMessages(sessionId, null, messageIds);
 };
 
 // 原子化编辑消息并清除其后的历史：避免先删后写失败导致原对话丢失
@@ -505,19 +665,7 @@ export const editMessageAndTruncateInDB = async (sessionId, message, idsAfter = 
   if (shouldUseRemoteChats()) {
     return remoteEditMessageAndTruncate(sessionId, message, idsAfter);
   }
-  const db = await initDB();
-  // WebCrypto 异步加密必须在开启 IndexedDB 事务之前完成，否则事务会因微任务间隙自动提交/中止
-  const encryptedRecord = await encryptMessageRecord(
-    { ...message, timestamp: message.timestamp || null },
-    sessionId
-  );
-  const tx = db.transaction(MESSAGES_STORE, 'readwrite');
-  await Promise.all([
-    tx.store.put(encryptedRecord),
-    ...idsAfter.map((id) => tx.store.delete(id)),
-  ]);
-  await tx.done;
-  return { ...message, timestamp: encryptedRecord.timestamp };
+  return mutateLocalMessages(sessionId, message, idsAfter);
 };
 
 /** 从指定会话复制前序消息到一个全新的分支会话（兼容本地 IDB 与云端 SQLite） */
@@ -527,22 +675,35 @@ export const duplicateSessionBranch = async ({
   title = '新对话',
   model = '',
   systemPrompt = '',
+  compressionState = null,
 } = {}) => {
   const session = await createSession(title, model, systemPrompt);
   const targetMessages = Array.isArray(messages) ? messages : [];
   const baseMs = Date.now();
+  let remappedBoundaryId = '';
   for (let i = 0; i < targetMessages.length; i++) {
     const msg = targetMessages[i];
     if (!msg) continue;
+    const nextId = uuidv4();
+    if (compressionState?.compressedUntilId && msg.id === compressionState.compressedUntilId) {
+      remappedBoundaryId = nextId;
+    }
     await saveMessageToDB(
       {
         ...msg,
-        id: uuidv4(),
+        id: nextId,
         timestamp: new Date(baseMs + i).toISOString(),
       },
       session.id
     );
   }
-  await touchSession(session.id).catch(() => {});
+  if (compressionState?.contextSummary && remappedBoundaryId) {
+    await setSessionContextSummary(session.id, {
+      contextSummary: compressionState.contextSummary,
+      compressedUntilId: remappedBoundaryId,
+      compressedCount: compressionState.compressedCount || 0,
+    });
+  }
+  await touchSession(session.id);
   return { session, sourceSessionId };
 };

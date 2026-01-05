@@ -47,6 +47,10 @@ db.exec(`
     model TEXT NOT NULL DEFAULT '',
     pinned INTEGER NOT NULL DEFAULT 0,
     system_prompt TEXT NOT NULL DEFAULT '',
+    context_summary TEXT NOT NULL DEFAULT '',
+    compressed_until_id TEXT NOT NULL DEFAULT '',
+    compressed_count INTEGER NOT NULL DEFAULT 0,
+    context_revision INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -67,10 +71,23 @@ db.exec(`
     ON chat_messages (session_id, timestamp);
 `);
 
-// 安全增量迁移：旧数据库补齐 llm_profiles.compat_json 列
+// 安全增量迁移：旧数据库补齐 llm_profiles.compat_json 与 chat_sessions 上下文压缩列
 const profileCols = db.prepare('PRAGMA table_info(llm_profiles)').all().map((c) => c.name);
 if (!profileCols.includes('compat_json')) {
   db.exec("ALTER TABLE llm_profiles ADD COLUMN compat_json TEXT NOT NULL DEFAULT '{}'");
+}
+const sessionCols = db.prepare('PRAGMA table_info(chat_sessions)').all().map((c) => c.name);
+if (!sessionCols.includes('context_summary')) {
+  db.exec("ALTER TABLE chat_sessions ADD COLUMN context_summary TEXT NOT NULL DEFAULT ''");
+}
+if (!sessionCols.includes('compressed_until_id')) {
+  db.exec("ALTER TABLE chat_sessions ADD COLUMN compressed_until_id TEXT NOT NULL DEFAULT ''");
+}
+if (!sessionCols.includes('compressed_count')) {
+  db.exec('ALTER TABLE chat_sessions ADD COLUMN compressed_count INTEGER NOT NULL DEFAULT 0');
+}
+if (!sessionCols.includes('context_revision')) {
+  db.exec('ALTER TABLE chat_sessions ADD COLUMN context_revision INTEGER NOT NULL DEFAULT 0');
 }
 
 // 一次性幂等迁移：旧版单配置表 llm_configs 若仍存在且对应用户尚无 llm_profiles，则迁入 llm_profiles
@@ -232,6 +249,12 @@ export const replaceLlmProfiles = db.transaction((userId, profiles) => {
 // 云端会话与消息存储
 // ──────────────────────────────────────────────
 
+const toStr = (v, fallback = '') => (typeof v === 'string' ? v : fallback);
+const toNonNegInt = (v, fallback = 0) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+};
+
 const mapSessionRow = (row) => {
   if (!row) return null;
   return {
@@ -240,6 +263,10 @@ const mapSessionRow = (row) => {
     model: row.model,
     pinned: Boolean(row.pinned),
     systemPrompt: row.system_prompt || '',
+    contextSummary: row.context_summary || '',
+    compressedUntilId: row.compressed_until_id || '',
+    compressedCount: Number(row.compressed_count) || 0,
+    contextRevision: row.context_revision,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -277,32 +304,86 @@ export const getChatSession = (userId, sessionId) =>
 
 export const createChatSession = (
   userId,
-  { id, title = '新对话', model = '', pinned = false, systemPrompt = '' } = {}
+  {
+    id,
+    title = '新对话',
+    model = '',
+    pinned = false,
+    systemPrompt = '',
+  } = {}
 ) => {
   const now = new Date().toISOString();
-  const sessionId = id || crypto.randomUUID();
+  const sessionId = typeof id === 'string' && id.trim() ? id.trim() : crypto.randomUUID();
   db.prepare(
-    `INSERT INTO chat_sessions (id, user_id, title, model, pinned, system_prompt, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(sessionId, userId, title || '新对话', model || '', pinned ? 1 : 0, systemPrompt || '', now, now);
+    `INSERT INTO chat_sessions (
+       id, user_id, title, model, pinned, system_prompt,
+       created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    sessionId,
+    userId,
+    toStr(title, '新对话') || '新对话',
+    toStr(model),
+    pinned ? 1 : 0,
+    toStr(systemPrompt),
+    now,
+    now
+  );
   return getChatSession(userId, sessionId);
 };
 
-export const updateChatSession = (userId, sessionId, { title, pinned, systemPrompt, touch } = {}) => {
+const findSessionMessage = db.prepare(
+  'SELECT timestamp, rowid FROM chat_messages WHERE id = ? AND session_id = ? AND user_id = ?'
+);
+
+export const updateChatSession = db.transaction((
+  userId,
+  sessionId,
+  {
+    title, model, pinned, systemPrompt, contextSummary, compressedUntilId,
+    compressedCount, expectedRevision, touch,
+  } = {}
+) => {
   const existing = getChatSession(userId, sessionId);
   if (!existing) return null;
-  const nextTitle = title !== undefined ? title : existing.title;
+  if (expectedRevision !== undefined && expectedRevision !== existing.contextRevision) {
+    return { conflict: true };
+  }
+  const nextTitle = title !== undefined ? toStr(title, existing.title) : existing.title;
+  const nextModel = model !== undefined ? toStr(model, existing.model) : existing.model;
   const nextPinned = pinned !== undefined ? (pinned ? 1 : 0) : existing.pinned ? 1 : 0;
-  const nextPrompt = systemPrompt !== undefined ? systemPrompt : existing.systemPrompt;
+  const nextPrompt = systemPrompt !== undefined ? toStr(systemPrompt, existing.systemPrompt) : existing.systemPrompt;
+  const writesSummary =
+    contextSummary !== undefined || compressedUntilId !== undefined || compressedCount !== undefined;
+  const nextSummary = toStr(contextSummary, existing.contextSummary).trim();
+  const nextBoundary = nextSummary ? toStr(compressedUntilId, existing.compressedUntilId) : '';
+  const nextCount = nextSummary ? toNonNegInt(compressedCount, existing.compressedCount) : 0;
+  if (writesSummary && nextSummary && !findSessionMessage.get(nextBoundary, sessionId, userId)) {
+    return { conflict: true };
+  }
   const nextUpdatedAt =
     touch || title !== undefined ? new Date().toISOString() : existing.updatedAt;
   db.prepare(
     `UPDATE chat_sessions
-     SET title = ?, pinned = ?, system_prompt = ?, updated_at = ?
+     SET title = ?, model = ?, pinned = ?, system_prompt = ?,
+         context_summary = ?, compressed_until_id = ?, compressed_count = ?,
+         context_revision = context_revision + ?, updated_at = ?
      WHERE id = ? AND user_id = ?`
-  ).run(nextTitle, nextPinned, nextPrompt, nextUpdatedAt, sessionId, userId);
+  ).run(
+    nextTitle,
+    nextModel,
+    nextPinned,
+    nextPrompt,
+    nextSummary,
+    nextBoundary,
+    nextCount,
+    writesSummary ? 1 : 0,
+    nextUpdatedAt,
+    sessionId,
+    userId
+  );
   return getChatSession(userId, sessionId);
-};
+});
 
 export const deleteChatSession = (userId, sessionId) => {
   const res = db
@@ -342,71 +423,76 @@ export const getAllChatMessages = (userId, sessionId) => {
   return rows.map(mapMessageRow);
 };
 
-export const upsertChatMessage = (userId, sessionId, message) => {
+const saveChatMessage = db.prepare(
+  `INSERT INTO chat_messages (id, session_id, user_id, is_user, payload_json, timestamp)
+   VALUES (?, ?, ?, ?, ?, ?)
+   ON CONFLICT(id) DO UPDATE SET
+     is_user = excluded.is_user,
+     payload_json = excluded.payload_json,
+     timestamp = excluded.timestamp
+   WHERE chat_messages.user_id = ? AND chat_messages.session_id = ?`
+);
+const removeChatMessage = db.prepare(
+  'DELETE FROM chat_messages WHERE id = ? AND session_id = ? AND user_id = ?'
+);
+
+// 与分页顺序一致。覆盖已有消息时同时检查其新旧位置，避免修改时间戳后跨过摘要边界。
+const mutateChatMessages = db.transaction((userId, sessionId, message, deleteIds = []) => {
   const session = getChatSession(userId, sessionId);
   if (!session) return null;
-  const { id, isUser, timestamp, ...rest } = message;
-  const msgId = id || crypto.randomUUID();
-  const ts = timestamp || new Date().toISOString();
-  db.prepare(
-    `INSERT INTO chat_messages (id, session_id, user_id, is_user, payload_json, timestamp)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       is_user = excluded.is_user,
-       payload_json = excluded.payload_json,
-       timestamp = excluded.timestamp
-     WHERE chat_messages.user_id = ? AND chat_messages.session_id = ?`
-  ).run(msgId, sessionId, userId, isUser ? 1 : 0, JSON.stringify(rest), ts, userId, sessionId);
-  return { id: msgId, sessionId, isUser: Boolean(isUser), timestamp: ts, ...rest };
-};
+  const boundary = session.compressedUntilId
+    ? findSessionMessage.get(session.compressedUntilId, sessionId, userId)
+    : null;
+  const covered = (id) => {
+    if (!boundary) return false;
+    const row = findSessionMessage.get(id, sessionId, userId);
+    return row && (
+      row.timestamp < boundary.timestamp ||
+      (row.timestamp === boundary.timestamp && row.rowid <= boundary.rowid)
+    );
+  };
 
-export const deleteChatMessage = (userId, sessionId, messageId) => {
-  db.prepare('DELETE FROM chat_messages WHERE id = ? AND session_id = ? AND user_id = ?').run(
-    messageId,
-    sessionId,
-    userId
-  );
-};
-
-export const deleteChatMessagesByIds = (userId, sessionId, ids = []) => {
-  if (!ids.length) return;
-  const del = db.prepare(
-    'DELETE FROM chat_messages WHERE id = ? AND session_id = ? AND user_id = ?'
-  );
-  const runBatch = db.transaction((list) => {
-    for (const id of list) del.run(id, sessionId, userId);
-  });
-  runBatch(ids);
-};
-
-export const editChatMessageAndTruncate = db.transaction(
-  (userId, sessionId, message, deleteIds = []) => {
-    const session = getChatSession(userId, sessionId);
-    if (!session) return null;
+  let invalidate = Boolean(session.contextSummary && !boundary);
+  let saved = null;
+  if (message) {
     const { id, isUser, timestamp, ...rest } = message;
-    const msgId = id || crypto.randomUUID();
-    const ts = timestamp || new Date().toISOString();
-    db.prepare(
-      `INSERT INTO chat_messages (id, session_id, user_id, is_user, payload_json, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         is_user = excluded.is_user,
-         payload_json = excluded.payload_json,
-         timestamp = excluded.timestamp
-       WHERE chat_messages.user_id = ? AND chat_messages.session_id = ?`
-    ).run(msgId, sessionId, userId, isUser ? 1 : 0, JSON.stringify(rest), ts, userId, sessionId);
-
-    if (deleteIds.length > 0) {
-      const del = db.prepare(
-        'DELETE FROM chat_messages WHERE id = ? AND session_id = ? AND user_id = ?'
-      );
-      for (const targetId of deleteIds) {
-        del.run(targetId, sessionId, userId);
-      }
-    }
-    return { id: msgId, sessionId, isUser: Boolean(isUser), timestamp: ts, ...rest };
+    const msgId = typeof id === 'string' && id.trim() ? id.trim() : crypto.randomUUID();
+    const ts = typeof timestamp === 'string' && timestamp ? timestamp : new Date().toISOString();
+    invalidate ||= covered(msgId);
+    const result = saveChatMessage.run(
+      msgId, sessionId, userId, isUser ? 1 : 0, JSON.stringify(rest), ts, userId, sessionId
+    );
+    if (result.changes === 0) return { conflict: true };
+    invalidate ||= covered(msgId);
+    saved = { ...rest, id: msgId, sessionId, isUser: Boolean(isUser), timestamp: ts };
   }
-);
+
+  let changed = Boolean(saved);
+  for (const id of deleteIds) {
+    invalidate ||= covered(id);
+    if (removeChatMessage.run(id, sessionId, userId).changes) changed = true;
+  }
+  if (changed) {
+    const sql = invalidate
+      ? `UPDATE chat_sessions SET context_summary = '', compressed_until_id = '', compressed_count = 0,
+           context_revision = context_revision + 1 WHERE id = ? AND user_id = ?`
+      : 'UPDATE chat_sessions SET context_revision = context_revision + 1 WHERE id = ? AND user_id = ?';
+    db.prepare(sql).run(sessionId, userId);
+  }
+  return saved;
+});
+
+export const upsertChatMessage = (userId, sessionId, message) =>
+  mutateChatMessages(userId, sessionId, message);
+
+export const deleteChatMessage = (userId, sessionId, messageId) =>
+  mutateChatMessages(userId, sessionId, null, [messageId]);
+
+export const deleteChatMessagesByIds = (userId, sessionId, ids = []) =>
+  mutateChatMessages(userId, sessionId, null, ids);
+
+export const editChatMessageAndTruncate = (userId, sessionId, message, deleteIds = []) =>
+  mutateChatMessages(userId, sessionId, message, deleteIds);
 
 const makeSnippet = (text, query) => {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
@@ -453,8 +539,11 @@ export const importChatSessions = db.transaction((userId, sessions = []) => {
   const findExistingSession = db.prepare('SELECT id FROM chat_sessions WHERE id = ?');
   const findExistingMessage = db.prepare('SELECT id FROM chat_messages WHERE id = ?');
   const insertSession = db.prepare(
-    `INSERT INTO chat_sessions (id, user_id, title, model, pinned, system_prompt, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO chat_sessions (
+       id, user_id, title, model, pinned, system_prompt,
+       context_summary, compressed_until_id, compressed_count,
+       created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const insertMessage = db.prepare(
     `INSERT INTO chat_messages (id, session_id, user_id, is_user, payload_json, timestamp)
@@ -464,31 +553,57 @@ export const importChatSessions = db.transaction((userId, sessions = []) => {
   let importedSessions = 0;
   let importedMessages = 0;
   for (const s of sessions) {
+    if (!s || typeof s !== 'object') continue;
     const now = new Date().toISOString();
-    const sid = s.id && !findExistingSession.get(s.id) ? s.id : crypto.randomUUID();
+    const rawId = typeof s.id === 'string' && s.id.trim() ? s.id.trim() : '';
+    const sid = rawId && !findExistingSession.get(rawId) ? rawId : crypto.randomUUID();
+    const rawBoundaryId = toStr(s.compressedUntilId).trim();
+    const rawSummary = toStr(s.contextSummary).trim();
+    const rawCount = toNonNegInt(s.compressedCount, 0);
     insertSession.run(
       sid,
       userId,
-      s.title || '新对话',
-      s.model || '',
+      toStr(s.title, '新对话') || '新对话',
+      toStr(s.model),
       s.pinned ? 1 : 0,
-      s.systemPrompt || '',
-      s.createdAt || now,
-      s.updatedAt || now
+      toStr(s.systemPrompt),
+      rawSummary,
+      '',
+      rawSummary ? rawCount : 0,
+      toStr(s.createdAt, now) || now,
+      toStr(s.updatedAt, now) || now
     );
     importedSessions++;
-    for (const m of s.messages || []) {
+    let remappedBoundaryId = '';
+    let boundaryMatches = 0;
+    const msgList = Array.isArray(s.messages) ? s.messages : [];
+    for (const m of msgList) {
+      if (!m || typeof m !== 'object') continue;
       const { id, isUser, timestamp, ...rest } = m;
-      const mid = id && !findExistingMessage.get(id) ? id : crypto.randomUUID();
+      const cleanId = typeof id === 'string' && id.trim() ? id.trim() : '';
+      const mid = cleanId && !findExistingMessage.get(cleanId) ? cleanId : crypto.randomUUID();
+      if (rawBoundaryId && cleanId === rawBoundaryId) {
+        boundaryMatches++;
+        remappedBoundaryId = mid;
+      }
       insertMessage.run(
         mid,
         sid,
         userId,
         isUser ? 1 : 0,
         JSON.stringify(rest),
-        timestamp || now
+        typeof timestamp === 'string' && timestamp ? timestamp : now
       );
       importedMessages++;
+    }
+    if (rawSummary && boundaryMatches === 1) {
+      db.prepare(
+        'UPDATE chat_sessions SET compressed_until_id = ? WHERE id = ? AND user_id = ?'
+      ).run(remappedBoundaryId, sid, userId);
+    } else if (rawSummary) {
+      db.prepare(
+        "UPDATE chat_sessions SET compressed_until_id = '', context_summary = '', compressed_count = 0 WHERE id = ? AND user_id = ?"
+      ).run(sid, userId);
     }
   }
   return { importedSessions, importedMessages };
