@@ -1,5 +1,5 @@
-// 协议级服务商预设：仅保留需长期支持的 3 种协议起点，不再内置第三方厂商快捷列表。
-// 任意符合 OpenAI 兼容协议的服务商（DeepSeek、通义、Kimi、OpenRouter 等）均可直接填入 Base URL 接入。
+// 协议级服务商预设（3 种基础协议）+ 常见大模型厂商快捷模板（一键填入 Base URL 与协议）。
+// 任意符合 OpenAI 兼容 / Anthropic 原生协议的服务商均可填入自定义 Base URL 接入。
 
 export const PROVIDER_PRESETS = [
   {
@@ -34,6 +34,105 @@ export const PROVIDER_PRESETS = [
     providerType: 'ollama',
     fallbackModels: [],
     placeholder: 'http://localhost:11434/v1',
+  },
+];
+
+export const VENDOR_PRESETS = [
+  {
+    id: 'vendor-openai',
+    name: 'OpenAI',
+    apiUrl: 'https://api.openai.com/v1',
+    hostedApiUrl: 'https://api.openai.com/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-anthropic',
+    name: 'Anthropic',
+    apiUrl: 'https://api.anthropic.com/v1',
+    hostedApiUrl: 'https://api.anthropic.com/v1',
+    apiFormat: 'anthropic',
+    providerType: 'anthropic',
+  },
+  {
+    id: 'vendor-gemini',
+    name: 'Google Gemini',
+    apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    hostedApiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-deepseek',
+    name: 'DeepSeek',
+    apiUrl: 'https://api.deepseek.com/v1',
+    hostedApiUrl: 'https://api.deepseek.com/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-dashscope',
+    name: '通义千问 Qwen',
+    apiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    hostedApiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-zhipu',
+    name: '智谱 GLM',
+    apiUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    hostedApiUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-moonshot',
+    name: 'Moonshot Kimi',
+    apiUrl: 'https://api.moonshot.cn/v1',
+    hostedApiUrl: 'https://api.moonshot.cn/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-openrouter',
+    name: 'OpenRouter',
+    apiUrl: 'https://openrouter.ai/api/v1',
+    hostedApiUrl: 'https://openrouter.ai/api/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-siliconflow',
+    name: 'SiliconFlow',
+    apiUrl: 'https://api.siliconflow.cn/v1',
+    hostedApiUrl: 'https://api.siliconflow.cn/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-groq',
+    name: 'Groq',
+    apiUrl: 'https://api.groq.com/openai/v1',
+    hostedApiUrl: 'https://api.groq.com/openai/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-xai',
+    name: 'xAI Grok',
+    apiUrl: 'https://api.x.ai/v1',
+    hostedApiUrl: 'https://api.x.ai/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
+    id: 'vendor-ollama',
+    name: 'Ollama (本机)',
+    apiUrl: 'http://localhost:11434/v1',
+    hostedApiUrl: 'http://localhost:11434',
+    apiFormat: '',
+    providerType: 'ollama',
   },
 ];
 

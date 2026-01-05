@@ -31,10 +31,10 @@ export const TestConnection = ({
             <Zap size={14} strokeWidth={1.6} className="inline" />
           )
         }
-        className={`flex items-center gap-1.5 rounded-[10px] ${classes.themeTransition} ${
+        className={`flex items-center gap-1.5 rounded-[8px] ${classes.themeTransition} ${
           isDark
-            ? 'bg-[#1e1e1c] text-[#f4f3ef] border-[rgba(244,243,239,0.11)] hover:bg-[#252522]'
-            : 'border-[rgba(24,24,22,0.10)] text-[#181816]'
+            ? 'bg-[#191816] text-[#f3efe7] border-[rgba(243,239,231,0.14)] hover:bg-[#22201d]'
+            : 'border-[rgba(31,29,26,0.14)] text-[#1f1d1a]'
         }`}
       >
         {state === 'testing' ? t('set.testing') : t('set.testConnection')}

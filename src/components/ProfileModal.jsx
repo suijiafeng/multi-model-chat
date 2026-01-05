@@ -1,11 +1,12 @@
 import { useEffect, useState, useRef } from 'react';
 import { Modal, Button, message as antdMessage } from 'antd';
-import { Download, Upload, FileJson, Settings, Trash2, ChevronRight } from 'lucide-react';
+import { Download, Upload, FileJson, Settings, Trash2, ChevronRight, ShieldCheck, KeyRound } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { useUserProfile, userStore } from '../store';
 import { updateProfileName } from '../apis/auths';
 import { clearAllSessions } from '../store/db';
+import { isServerAccountSession, wipeCurrentAccountConfig } from '../store/llmConfig';
 import { shouldSubmitOnEnter } from '../utils/ime';
 
 // 个人设置弹窗：昵称修改 + 数据管理（导出全部 / JSON 备份恢复 / 行内二次确认清空全部）。
@@ -17,12 +18,15 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [confirmingWipeKeys, setConfirmingWipeKeys] = useState(false);
   const importInputRef = useRef(null);
+  const isHosted = isServerAccountSession();
 
   useEffect(() => {
     if (isOpen) {
       setNameDraft(userStore.userProfile?.name || '');
       setConfirmingClear(false);
+      setConfirmingWipeKeys(false);
     }
   }, [isOpen]);
 
@@ -95,6 +99,12 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
     onChatsCleared?.();
   };
 
+  const handleWipeLocalKeys = () => {
+    wipeCurrentAccountConfig();
+    setConfirmingWipeKeys(false);
+    antdMessage.success(t('localKeysWiped'));
+  };
+
   const dataActionRowClass = `flex w-full items-center gap-2.5 px-1.5 py-3 text-sm transition-colors duration-150 ease-out rounded-lg ${classes.text} ${classes.buttonHover}`;
   const initials = (profile?.name || profile?.email || 'U').slice(0, 2).toUpperCase();
 
@@ -123,10 +133,11 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
             <img
               src={profile.profile_image_url}
               alt=""
+              referrerPolicy="no-referrer"
               className="h-12 w-12 rounded-full object-cover shrink-0"
             />
           ) : (
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#b45309] text-sm font-semibold text-white">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#a34f1d] text-sm font-semibold text-[#f7f5f0]">
               {initials}
             </div>
           )}
@@ -146,6 +157,21 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
                 {profile.email}
               </div>
             )}
+          </div>
+        </div>
+
+        {/* 隐私与存储状态说明（如实展示本地加密或服务端托管形态） */}
+        <div
+          className={`flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-xs leading-5 ${classes.panel} ${classes.border}`}
+        >
+          <ShieldCheck size={15} strokeWidth={1.6} className={`mt-0.5 shrink-0 ${classes.accentText}`} />
+          <div className="min-w-0 space-y-0.5">
+            <div className={`font-medium ${classes.text}`}>
+              {isHosted ? t('privacyHostedTitle') : t('privacyLocalTitle')}
+            </div>
+            <div className={classes.mutedText}>
+              {isHosted ? t('privacyHostedDesc') : t('privacyLocalDesc')}
+            </div>
           </div>
         </div>
 
@@ -190,13 +216,52 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
             <span>{t('importBackupJson')}</span>
           </button>
 
+          {!isHosted && (
+            <div className="px-1.5 py-3">
+              {!confirmingWipeKeys ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingWipeKeys(true)}
+                  className={`flex w-full items-center gap-2.5 text-sm transition-colors duration-150 ease-out ${classes.text} ${
+                    isDark ? 'hover:text-[#e2b969]' : 'hover:text-[#8a5b14]'
+                  }`}
+                >
+                  <KeyRound size={16} strokeWidth={1.6} className={classes.mutedText} />
+                  <span>{t('wipeLocalKeys')}</span>
+                </button>
+              ) : (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className={isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}>
+                    {t('wipeLocalKeysConfirm')}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingWipeKeys(false)}
+                      className={`rounded-[8px] border px-2.5 py-1 ${classes.border} ${classes.text} ${classes.buttonHover}`}
+                    >
+                      {t('cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleWipeLocalKeys}
+                      className="rounded-[8px] bg-[#8a5b14] px-2.5 py-1 font-medium text-[#f7f5f0] hover:opacity-90"
+                    >
+                      {t('confirmClear')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="px-1.5 py-3">
             {!confirmingClear ? (
               <button
                 type="button"
                 onClick={() => setConfirmingClear(true)}
                 className={`flex w-full items-center gap-2.5 text-sm transition-colors duration-150 ease-out ${
-                  isDark ? 'text-red-400 hover:text-red-300' : 'text-red-600 hover:text-red-700'
+                  isDark ? 'text-[#e58f82] hover:opacity-85' : 'text-[#9e3528] hover:opacity-85'
                 }`}
               >
                 <Trash2 size={16} strokeWidth={1.6} />
@@ -204,21 +269,21 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
               </button>
             ) : (
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className={isDark ? 'text-red-400' : 'text-red-600'}>
+                <span className={isDark ? 'text-[#e58f82]' : 'text-[#9e3528]'}>
                   {t('clearAllInlineConfirm')}
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setConfirmingClear(false)}
-                    className={`rounded-lg border px-2.5 py-1 ${classes.border} ${classes.text} ${classes.buttonHover}`}
+                    className={`rounded-[8px] border px-2.5 py-1 ${classes.border} ${classes.text} ${classes.buttonHover}`}
                   >
                     {t('cancel')}
                   </button>
                   <button
                     type="button"
                     onClick={handleClearAll}
-                    className="rounded-lg bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-700"
+                    className="rounded-[8px] bg-[#9e3528] px-2.5 py-1 font-medium text-[#f7f5f0] hover:opacity-90"
                   >
                     {t('confirmClear')}
                   </button>

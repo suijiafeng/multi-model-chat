@@ -29,6 +29,8 @@ const KEYS = {
   model: 'llm_model',
   models: 'llm_models',
   contextTokens: 'llm_context_tokens',
+  autoCompress: 'llm_auto_compress',
+  compressThreshold: 'llm_compress_threshold',
   think: 'llm_think',
   temperature: 'llm_temperature',
   topP: 'llm_top_p',
@@ -69,7 +71,10 @@ const ACCOUNT_SCOPED_KEYS = new Set([
   KEYS.provider,
   KEYS.profiles,
   KEYS.activeProfile,
+  KEYS.model,
   KEYS.contextTokens,
+  KEYS.autoCompress,
+  KEYS.compressThreshold,
   KEYS.think,
   KEYS.temperature,
   KEYS.topP,
@@ -80,6 +85,13 @@ const ACCOUNT_SCOPED_KEYS = new Set([
 ]);
 
 const scopedKey = (key) => (ACCOUNT_SCOPED_KEYS.has(key) ? `${key}:${currentUserId()}` : key);
+
+// 仅移除没有用户后缀的旧字段。已迁移的其他账号配置必须保留。
+const clearLegacyProfiles = () => {
+  for (const key of [KEYS.profiles, KEYS.activeProfile, KEYS.apiUrl, KEYS.apiKey, KEYS.models, KEYS.model]) {
+    localStorage.removeItem(key);
+  }
+};
 
 const accountScopedStorage = {
   get(key) {
@@ -148,30 +160,48 @@ const decodeLegacyKey = (stored) => {
 // ──────────────────────────────────────────────
 
 const keyCache = new Map(); // profileId → 明文 key
+let keyCacheEpoch = 0;
+let keyCachePromise = null;
 
-const initKeyCache = async () => {
-  let profiles;
+const isSameOriginUrl = (urlA, urlB) => {
   try {
-    profiles = JSON.parse(accountScopedStorage.get(KEYS.profiles) || '[]');
+    return new URL(String(urlA || '')).origin === new URL(String(urlB || '')).origin;
   } catch {
-    return;
+    return false;
   }
-  if (!Array.isArray(profiles)) return;
+};
 
+const initKeyCache = async ({ onlyMissing = false } = {}) => {
+  const epoch = ++keyCacheEpoch;
+  const accountId = currentUserId();
+  // 登录页还没有选定身份，等进入访客或登录账号后再通过 reloadForCurrentUser 认领旧配置。
+  if (accountId === 'anon' && !onlyMissing) return;
+  const profiles = readStoredProfiles();
+
+  const nextEntries = [];
   let needRewrite = false;
   for (const p of profiles) {
     if (!p || !p.id) continue;
+    if (onlyMissing && keyCache.has(p.id)) continue;
     if (isEncrypted(p.apiKey)) {
-      keyCache.set(p.id, await decryptString(p.apiKey));
+      const plain = await decryptString(p.apiKey);
+      if (epoch !== keyCacheEpoch) return;
+      nextEntries.push([p.id, plain]);
     } else if (p.apiKey) {
       // 旧版 b64 / 明文存量：解出后就地升级为加密格式
       const plain = decodeLegacyKey(p.apiKey);
-      keyCache.set(p.id, plain);
-      p.apiKey = await encryptString(plain);
+      const encrypted = await encryptString(plain);
+      if (epoch !== keyCacheEpoch) return;
+      nextEntries.push([p.id, plain]);
+      p.apiKey = encrypted;
       needRewrite = true;
     } else {
-      keyCache.set(p.id, '');
+      nextEntries.push([p.id, '']);
     }
+  }
+  if (epoch !== keyCacheEpoch || currentUserId() !== accountId) return;
+  for (const [id, plain] of nextEntries) {
+    keyCache.set(id, plain);
   }
   if (needRewrite) {
     accountScopedStorage.set(KEYS.profiles, JSON.stringify(profiles));
@@ -179,18 +209,20 @@ const initKeyCache = async () => {
   notify(); // 让已渲染的组件拿到解密后的 key
 };
 
-// 浏览器环境下启动即迁移/解密；测试等无 window 环境跳过
-if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
-  initKeyCache().catch((e) => console.error('API Key 解密初始化失败：', e));
-}
+const loadKeyCache = (options) =>
+  initKeyCache(options).catch(() => console.error('API Key 解密初始化失败'));
+
+/** 等待当前账号的 API Key 异步解密完成（保存或测试连接前调用，避免空密钥覆盖密文） */
+export const ensureKeyCacheReady = () => keyCachePromise || Promise.resolve();
 
 /**
- * 销毁当前账号的全部 LLM 配置（含加密的 API Key 密文）。
- * 免登录体验账号退出时调用：体验数据是一次性的，退出即清。
- * 只删当前账号命名空间下的键，不碰其他账号的数据。
+ * 销毁当前账号的全部 LLM 配置及已废弃的全局配置，保留其他账号的独立配置。
  */
 export const wipeCurrentAccountConfig = () => {
+  keyCacheEpoch += 1;
+  keyCachePromise = null;
   ACCOUNT_SCOPED_KEYS.forEach((key) => localStorage.removeItem(scopedKey(key)));
+  clearLegacyProfiles();
   keyCache.clear();
   snapshot = null;
   notify();
@@ -202,11 +234,10 @@ export const wipeCurrentAccountConfig = () => {
  * 不调用的话，SPA 内切换账号会继续读到上一个账号的配置。
  */
 export const reloadForCurrentUser = () => {
+  keyCacheEpoch += 1;
   keyCache.clear();
   snapshot = null;
-  if (typeof indexedDB !== 'undefined') {
-    initKeyCache().catch(() => {});
-  }
+  keyCachePromise = typeof indexedDB !== 'undefined' ? loadKeyCache() : null;
   notify();
 };
 
@@ -219,45 +250,60 @@ const readLegacyModels = () => {
   }
 };
 
-// 读取 profiles（存储态，apiKey 保持编码），并在首次读取时做旧配置迁移
-const readStoredProfiles = () => {
-  const raw = accountScopedStorage.get(KEYS.profiles);
-  if (raw !== null) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return parsed.filter(
-          (p) => p && typeof p === 'object' && typeof p.apiUrl === 'string'
-        );
-      }
-    } catch {
-      // 数据损坏时按空处理，下面走迁移/空列表逻辑
+// 老版本可能在迁移后留下全局密钥。只允许尚无任何分账号配置的浏览器首次认领。
+const migrateLegacyProfiles = () => {
+  const legacyProfiles = localStorage.getItem(KEYS.profiles);
+  const legacyUrl = localStorage.getItem(KEYS.apiUrl);
+  const legacyKey = localStorage.getItem(KEYS.apiKey);
+  if (legacyProfiles === null && !legacyUrl && legacyKey === null) return;
+  for (let i = 0; i < localStorage.length; i++) {
+    if (localStorage.key(i)?.startsWith(`${KEYS.profiles}:`)) {
+      clearLegacyProfiles();
+      return;
     }
-    return [];
   }
 
-  // llm_profiles 不存在：尝试从旧版单配置迁移
-  const legacyUrl = localStorage.getItem(KEYS.apiUrl);
-  if (!legacyUrl) return [];
-  const preset = PROVIDER_PRESETS.find((p) => p.apiUrl === legacyUrl);
-  const legacyModels = readLegacyModels();
-  const legacyModel = localStorage.getItem(KEYS.model) || DEFAULT_LLM_MODEL;
-  const migrated = [
-    {
+  if (legacyProfiles !== null) {
+    accountScopedStorage.set(KEYS.profiles, legacyProfiles);
+    accountScopedStorage.get(KEYS.activeProfile);
+    accountScopedStorage.get(KEYS.model);
+  } else if (legacyUrl) {
+    const preset = PROVIDER_PRESETS.find((p) => p.apiUrl === legacyUrl);
+    const legacyModels = readLegacyModels();
+    const legacyModel = accountScopedStorage.get(KEYS.model) || DEFAULT_LLM_MODEL;
+    const profile = {
       id: preset?.id || 'custom-1',
       name: preset?.name || '自定义服务商',
       apiUrl: legacyUrl,
-      apiKey: localStorage.getItem(KEYS.apiKey) || '', // 保持原编码格式
+      apiKey: legacyKey || '',
       models: legacyModels.length ? legacyModels : [legacyModel],
       model: legacyModel,
-    },
-  ];
-  accountScopedStorage.set(KEYS.profiles, JSON.stringify(migrated));
-  if (!accountScopedStorage.get(KEYS.activeProfile)) {
-    accountScopedStorage.set(KEYS.activeProfile, migrated[0].id);
+    };
+    accountScopedStorage.set(KEYS.profiles, JSON.stringify([profile]));
+    accountScopedStorage.set(KEYS.activeProfile, profile.id);
   }
-  return migrated;
+  clearLegacyProfiles();
 };
+
+const readStoredProfiles = () => {
+  migrateLegacyProfiles();
+  const raw = localStorage.getItem(scopedKey(KEYS.profiles));
+  if (raw === null) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((p) => p && typeof p === 'object' && typeof p.apiUrl === 'string');
+    }
+  } catch {
+    // 配置损坏时返回空列表，不回退到其他账号或旧密钥。
+  }
+  return [];
+};
+
+// 等旧版单配置迁移到当前账号后，再和已有配置一起升级密文或解密。
+if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
+  keyCachePromise = loadKeyCache();
+}
 
 export const getConfig = () => {
   if (snapshot) return snapshot;
@@ -282,11 +328,13 @@ export const getConfig = () => {
       : decodeLegacyKey(p.apiKey);
     return {
       ...p,
+      provider: p.provider || '',
       apiFormat: p.apiFormat || '',
       compat: normalizeCompat(p.compat),
       apiKey: resolvedKey,
       apiKeyMask: maskApiKey(resolvedKey),
       hasApiKey: Boolean(p.apiKey),
+      apiKeyLoaded: !isEncrypted(p.apiKey) || keyCache.has(p.id),
       models,
       enabledModels,
     };
@@ -297,7 +345,7 @@ export const getConfig = () => {
     profiles.find((p) => p.id === storedActiveId) || profiles[0] || null;
 
   const provider = accountScopedStorage.get(KEYS.provider) || DEFAULT_LLM_PROVIDER;
-  const model = active?.model || localStorage.getItem(KEYS.model) || DEFAULT_LLM_MODEL;
+  const model = active?.model || accountScopedStorage.get(KEYS.model) || DEFAULT_LLM_MODEL;
   // 顶层 models 镜像 = 激活 profile 的启用子集（外部选择器与模型解析以它为准）；
   // 全部取消勾选时回退为当前模型单项，保证请求与头部展示仍可用
   const activeList = active?.enabledModels;
@@ -312,16 +360,24 @@ export const getConfig = () => {
   const rawEffort = accountScopedStorage.get(KEYS.reasoningEffort);
   const reasoningEffort = ['low', 'medium', 'high'].includes(rawEffort) ? rawEffort : 'medium';
 
+  const rawThreshold = parseFloat(accountScopedStorage.get(KEYS.compressThreshold));
+  const compressThreshold =
+    Number.isFinite(rawThreshold) && rawThreshold >= 0.5 && rawThreshold <= 0.95
+      ? rawThreshold
+      : 0.8;
+
   snapshot = {
     provider,
     profiles,
     activeProfileId: active?.id || '',
     // 以下四个字段镜像当前激活 profile，OpenAIProvider 等旧调用方直接使用
-    apiUrl: active?.apiUrl || localStorage.getItem(KEYS.apiUrl) || DEFAULT_API_URL,
-    apiKey: active ? active.apiKey : decodeLegacyKey(localStorage.getItem(KEYS.apiKey)),
+    apiUrl: active?.apiUrl || DEFAULT_API_URL,
+    apiKey: active?.apiKey || '',
     model,
     models,
     contextTokens: parseInt(accountScopedStorage.get(KEYS.contextTokens), 10) || 8000,
+    autoCompress: accountScopedStorage.get(KEYS.autoCompress) === 'true',
+    compressThreshold,
     think: accountScopedStorage.get(KEYS.think) === 'true',
     temperature: Number.isFinite(parsedTemp) ? parsedTemp : null,
     topP: Number.isFinite(parsedTopP) ? parsedTopP : null,
@@ -340,9 +396,17 @@ export const getConfig = () => {
 /** 保存配置（可部分更新），并通知所有订阅者 */
 export const saveConfig = (partial) => {
   if (partial.provider !== undefined) accountScopedStorage.set(KEYS.provider, partial.provider);
-  if (partial.model !== undefined) localStorage.setItem(KEYS.model, partial.model.trim());
+  if (partial.model !== undefined) accountScopedStorage.set(KEYS.model, partial.model.trim());
   if (partial.contextTokens !== undefined) {
     accountScopedStorage.set(KEYS.contextTokens, String(partial.contextTokens));
+  }
+  if (partial.autoCompress !== undefined) {
+    accountScopedStorage.set(KEYS.autoCompress, String(Boolean(partial.autoCompress)));
+  }
+  if (partial.compressThreshold !== undefined) {
+    const n = Number(partial.compressThreshold);
+    const clamped = Number.isFinite(n) ? Math.max(0.5, Math.min(0.95, n)) : 0.8;
+    accountScopedStorage.set(KEYS.compressThreshold, String(clamped));
   }
   if (partial.think !== undefined) {
     accountScopedStorage.set(KEYS.think, String(Boolean(partial.think)));
@@ -380,28 +444,61 @@ export const saveConfig = (partial) => {
  * @param {string} activeId - 当前激活的 profile id
  */
 export const saveProfiles = async (profiles, activeId) => {
+  const epoch = ++keyCacheEpoch;
+  const accountId = currentUserId();
+  const prevStoredById = new Map(readStoredProfiles().map((sp) => [sp.id, sp]));
   const pendingKeys = new Map();
+  let needsKeyCacheReload = false;
   const stored = await Promise.all(
     profiles.map(async (p) => {
-      const plain = (p.apiKey || '').trim();
-      pendingKeys.set(p.id, plain);
+      const apiUrl = (p.apiUrl || '').trim();
+      const plain = p.clearApiKey === true ? '' : (p.apiKey || '').trim();
+      let apiKeyStored = '';
+      if (plain) {
+        apiKeyStored = await encryptString(plain);
+        pendingKeys.set(p.id, plain);
+      } else if (p.preserveApiKey === true && p.clearApiKey !== true) {
+        const prev = prevStoredById.get(p.id);
+        if (prev?.apiKey && isSameOriginUrl(apiUrl, prev.apiUrl)) {
+          apiKeyStored = prev.apiKey;
+          if (isEncrypted(apiKeyStored) && !keyCache.has(p.id)) {
+            needsKeyCacheReload = true;
+          }
+        } else if (prev?.apiKey) {
+          throw new Error('接口地址已变更，请重新输入或清除 API Key 后再保存');
+        } else {
+          pendingKeys.set(p.id, '');
+        }
+      } else {
+        pendingKeys.set(p.id, '');
+      }
       const models = (p.models || []).map((m) => m.trim()).filter(Boolean);
       return {
         id: p.id,
         name: p.name,
+        provider: p.provider || '',
         apiFormat: p.apiFormat || '',
         compat: normalizeCompat(p.compat),
-        apiUrl: (p.apiUrl || '').trim(),
-        apiKey: plain ? await encryptString(plain) : '',
+        apiUrl,
+        apiKey: apiKeyStored,
         models,
         enabledModels: (p.enabledModels || []).filter((m) => models.includes(m)),
         model: (p.model || '').trim(),
       };
     })
   );
+  if (epoch !== keyCacheEpoch || currentUserId() !== accountId) return;
   accountScopedStorage.set(KEYS.profiles, JSON.stringify(stored));
   if (activeId !== undefined) accountScopedStorage.set(KEYS.activeProfile, activeId);
+  const savedIds = new Set(stored.map((p) => p.id));
+  for (const id of keyCache.keys()) {
+    if (!savedIds.has(id)) keyCache.delete(id);
+  }
   for (const [id, key] of pendingKeys) keyCache.set(id, key);
+  if (needsKeyCacheReload && typeof indexedDB !== 'undefined') {
+    // 此前若并发中断了启动期的 initKeyCache()，这里补一次解密，避免保留密文的配置永久停留在 apiKeyLoaded=false
+    keyCachePromise = loadKeyCache({ onlyMissing: true });
+  }
   notify();
 };
 

@@ -5,6 +5,10 @@ import { useLanguage } from '../../hooks';
 const GenerationParamsPane = ({
   contextTokens,
   setContextTokens,
+  autoCompress = false,
+  setAutoCompress,
+  compressThreshold = 0.8,
+  setCompressThreshold,
   think,
   setThink,
   reasoningEffort,
@@ -47,7 +51,7 @@ const GenerationParamsPane = ({
               type="button"
               disabled={disabled}
               onClick={() => setContextTokens(preset)}
-              className={`h-7 rounded-lg border px-2 text-xs font-mono transition-colors ${classes.border} ${
+              className={`h-7 rounded-[8px] border px-2 text-xs font-mono transition-colors ${classes.border} ${
                 contextTokens === preset
                   ? classes.accentSoft
                   : `${classes.mutedText} ${classes.buttonHover}`
@@ -58,6 +62,40 @@ const GenerationParamsPane = ({
           ))}
         </div>
       </div>
+
+      {setAutoCompress && (
+        <div className="py-4 space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-sm font-medium">{t('set.autoCompress')}</div>
+              <div className={`text-xs mt-0.5 ${classes.mutedText}`}>{t('set.autoCompressHint')}</div>
+            </div>
+            <Switch checked={Boolean(autoCompress)} onChange={setAutoCompress} disabled={disabled} />
+          </div>
+          {autoCompress && setCompressThreshold && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className={labelCls}>{t('set.compressThreshold')}</span>
+              <div className="flex items-center gap-1.5">
+                {[0.65, 0.8, 0.9].map((ratio) => (
+                  <button
+                    key={ratio}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setCompressThreshold(ratio)}
+                    className={`h-7 rounded-[8px] border px-2.5 text-xs font-mono tabular-nums transition-colors ${classes.border} ${
+                      Math.abs((compressThreshold ?? 0.8) - ratio) < 0.01
+                        ? classes.accentSoft
+                        : `${classes.mutedText} ${classes.buttonHover}`
+                    }`}
+                  >
+                    {Math.round(ratio * 100)}%
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="py-4 flex items-center justify-between gap-4">
         <span className="text-sm font-medium">{t('set.showThinking')}</span>

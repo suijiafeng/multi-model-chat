@@ -40,7 +40,7 @@ export const useAvailableModels = ({ providerName, config, enabled = true }) => 
         syncError();
       });
     import('../apis/models').then(({ getModels }) =>
-      getModels()
+      getModels(config.backendActiveProfileId || '')
         .then((res) => {
           const ids = (res?.data?.data || []).map((m) => m.id).filter(Boolean);
           if (!cancelled && ids.length) setRemoteModels(ids);

@@ -7,6 +7,7 @@ import {
   getConfig,
   saveConfig,
   saveProfiles,
+  ensureKeyCacheReady,
   resolveProviderName,
   isServerAccountSession,
 } from '../store/llmConfig';
@@ -16,7 +17,7 @@ import {
   testBackendLlmConfig,
 } from '../apis/llm';
 import { USE_LOCAL_DATA } from '../constants';
-import { PROVIDER_PRESETS } from '../constants/providerPresets';
+import { PROVIDER_PRESETS, VENDOR_PRESETS } from '../constants/providerPresets';
 import { WebCryptoUnavailableError } from '../utils/keyVault';
 import { normalizeCompat } from '../../shared/llmProtocol';
 import { filterChatModels, pickProbeModel } from '../utils/modelList';
@@ -30,6 +31,8 @@ import SettingsNav from './settings/SettingsNav';
 const snapshotOf = ({
   provider,
   contextTokens,
+  autoCompress,
+  compressThreshold,
   think,
   temperature,
   topP,
@@ -43,6 +46,8 @@ const snapshotOf = ({
   JSON.stringify({
     provider,
     contextTokens,
+    autoCompress,
+    compressThreshold,
     think,
     temperature,
     topP,
@@ -52,6 +57,7 @@ const snapshotOf = ({
     profiles: (profiles || []).map((p) => ({
       id: p.id,
       name: p.name,
+      provider: p.provider || '',
       apiFormat: p.apiFormat || '',
       compat: normalizeCompat(p.compat),
       apiUrl: p.apiUrl,
@@ -81,6 +87,19 @@ let customSeq = 0;
 const newCustomId = () => `custom-${Date.now()}-${customSeq++}`;
 const DEMO_CHIP_ID = '__demo__';
 
+const isSameOrigin = (urlA, urlB) => {
+  try {
+    return new URL(String(urlA || '')).origin === new URL(String(urlB || '')).origin;
+  } catch {
+    return false;
+  }
+};
+
+const normalizeVendorUrl = (url, stripV1 = false) => {
+  const clean = String(url || '').trim().replace(/\/+$/, '').toLowerCase();
+  return stripV1 ? clean.replace(/\/v1$/, '') : clean;
+};
+
 const SettingsModal = ({ isOpen, onClose }) => {
   const { isDark, classes } = useTheme();
   const { t } = useLanguage();
@@ -90,6 +109,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const [selectedId, setSelectedId] = useState('');
   const [activePane, setActivePane] = useState('provider');
   const [contextTokens, setContextTokens] = useState(8000);
+  const [autoCompress, setAutoCompress] = useState(false);
+  const [compressThreshold, setCompressThreshold] = useState(0.8);
   const [think, setThink] = useState(false);
   const [temperature, setTemperature] = useState(null);
   const [topP, setTopP] = useState(null);
@@ -124,12 +145,12 @@ const SettingsModal = ({ isOpen, onClose }) => {
 
   const effectiveKey = (profile) => {
     if (profile.clearApiKey) return '';
-    return (
-      (profile.apiKey || '').trim() ||
-      (profile.hasApiKey
-        ? getConfig().profiles.find((p) => p.id === profile.id)?.apiKey || ''
-        : '')
-    );
+    const typed = (profile.apiKey || '').trim();
+    if (typed) return typed;
+    if (!profile.hasApiKey) return '';
+    const saved = getConfig().profiles.find((p) => p.id === profile.id);
+    if (!saved?.apiKey || !isSameOrigin(profile.apiUrl, saved.apiUrl)) return '';
+    return saved.apiKey;
   };
 
   useEffect(() => {
@@ -155,6 +176,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
     setSelectedId(nextSelectedId);
     setActivePane('provider');
     setContextTokens(config.contextTokens);
+    setAutoCompress(Boolean(config.autoCompress));
+    setCompressThreshold(config.compressThreshold ?? 0.8);
     setThink(config.think);
     setTemperature(config.temperature ?? null);
     setTopP(config.topP ?? null);
@@ -167,6 +190,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
       snapshotOf({
         provider: nextProvider,
         contextTokens: config.contextTokens,
+        autoCompress: Boolean(config.autoCompress),
+        compressThreshold: config.compressThreshold ?? 0.8,
         think: config.think,
         temperature: config.temperature ?? null,
         topP: config.topP ?? null,
@@ -262,6 +287,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const formSnapshot = snapshotOf({
     provider,
     contextTokens,
+    autoCompress,
+    compressThreshold,
     think,
     temperature,
     topP,
@@ -288,6 +315,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         {
           id: preset.id,
           name: preset.name,
+          provider: preset.providerType || 'custom',
           apiFormat: preset.apiFormat || '',
           apiUrl: preset.apiUrl,
           apiKey: '',
@@ -320,6 +348,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       {
         id,
         name: t('set.customProviderDefaultName'),
+        provider: 'custom',
         apiFormat: '',
         apiUrl: '',
         apiKey: '',
@@ -373,6 +402,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
     const controller = new AbortController();
     verifyAbortRef.current = controller;
 
+    await ensureKeyCacheReady();
+    if (controller.signal.aborted) return;
     const apiKey = effectiveKey(selected);
     let fetchedIds = [];
     let modelsError = null;
@@ -380,9 +411,11 @@ const SettingsModal = ({ isOpen, onClose }) => {
       fetchedIds = await fetchOpenAiModelIds(
         selected.apiUrl,
         apiKey,
-        selected.apiFormat,
-        selected.compat
+        selected.apiFormat || selected.provider,
+        selected.compat,
+        controller.signal
       );
+      if (controller.signal.aborted) return;
       if (fetchedIds.length > 0) {
         applyFetchedModels(fetchedIds);
         lastFetchSigRef.current.set(
@@ -391,6 +424,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         );
       }
     } catch (error) {
+      if (controller.signal.aborted) return;
       modelsError = error;
     }
 
@@ -418,7 +452,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         apiKey,
         modelToProbe,
         controller.signal,
-        selected.apiFormat,
+        selected.apiFormat || selected.provider,
         selected.compat
       );
       if (controller.signal.aborted) return;
@@ -464,6 +498,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
     if (provider !== 'custom' || !selected) return;
     const base = selected.apiUrl?.trim();
     if (!base) return;
+    await ensureKeyCacheReady();
     const apiKey = effectiveKey(selected);
     const sig = `${base}|${apiKey}|${JSON.stringify(normalizeCompat(selected.compat))}`;
     if (sig === lastFetchSigRef.current.get(selected.id)) return;
@@ -473,7 +508,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       const ids = await fetchOpenAiModelIds(
         selected.apiUrl,
         apiKey,
-        selected.apiFormat,
+        selected.apiFormat || selected.provider,
         selected.compat
       );
       lastFetchSigRef.current.set(selected.id, sig);
@@ -535,7 +570,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
     const base = selectedBackend.apiUrl?.trim();
     if (!base) return;
     const compatPayload = normalizeCompat(selectedBackend.compat);
-    const sig = `${base}|${selectedBackend.apiKey?.trim() || ''}|${selectedBackend.provider}|${JSON.stringify(compatPayload)}`;
+    const sig = `${base}|${selectedBackend.clearApiKey ? 'cleared' : selectedBackend.apiKey?.trim() || ''}|${selectedBackend.provider}|${JSON.stringify(compatPayload)}`;
     if (sig === lastBackendFetchSigRef.current.get(selectedBackend.id)) return;
 
     setBackendModelsLoading(true);
@@ -543,6 +578,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       const res = await testBackendLlmConfig({
         apiUrl: base,
         apiKey: selectedBackend.clearApiKey ? '' : selectedBackend.apiKey?.trim() || '',
+        clearApiKey: selectedBackend.clearApiKey,
         provider: selectedBackend.provider,
         profileId: selectedBackend.id,
         compat: compatPayload,
@@ -561,8 +597,9 @@ const SettingsModal = ({ isOpen, onClose }) => {
         setBackendTestState('ok');
         setBackendTestMessage(t('set.modelsFetched', { n: ids.length }));
       }
-    } catch {
-      lastBackendFetchSigRef.current.set(selectedBackend.id, sig);
+    } catch (error) {
+      setBackendTestState('fail');
+      setBackendTestMessage(t('set.connFailed', { msg: error.message }));
     } finally {
       setBackendModelsLoading(false);
     }
@@ -580,10 +617,12 @@ const SettingsModal = ({ isOpen, onClose }) => {
     const apiKeyTrimmed = selectedBackend.clearApiKey ? '' : selectedBackend.apiKey?.trim() || '';
     try {
       let fetchedIds = [];
+      let listError = null;
       try {
         const res = await testBackendLlmConfig({
           apiUrl: apiUrlTrimmed,
           apiKey: apiKeyTrimmed,
+          clearApiKey: selectedBackend.clearApiKey,
           provider: selectedBackend.provider,
           profileId: targetId,
           compat: normalizeCompat(selectedBackend.compat),
@@ -598,8 +637,12 @@ const SettingsModal = ({ isOpen, onClose }) => {
             )
           );
         }
-      } catch {
+      } catch (error) {
         // 部分平台不开放 /models，仍继续尝试探测已填模型
+        if (error.response?.data?.code === 'UPSTREAM_AUTH_FAILED' || error.response?.status === 401) {
+          throw error;
+        }
+        listError = error;
       }
 
       const modelToProbe = pickProbeModel({
@@ -611,6 +654,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         const probe = await testBackendLlmConfig({
           apiUrl: apiUrlTrimmed,
           apiKey: apiKeyTrimmed,
+          clearApiKey: selectedBackend.clearApiKey,
           model: modelToProbe,
           provider: selectedBackend.provider,
           profileId: targetId,
@@ -637,6 +681,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
             ? t('set.modelUsableAutoEnabled', { model: modelToProbe, ms: probe.data?.elapsedMs ?? '?' })
             : t('set.modelUsable', { model: modelToProbe, ms: probe.data?.elapsedMs ?? '?' })
         );
+      } else if (listError) {
+        throw listError;
       } else {
         setBackendTestState('ok');
         setBackendTestMessage(
@@ -649,9 +695,118 @@ const SettingsModal = ({ isOpen, onClose }) => {
     }
   };
 
+  const addVendorProfile = (vendor) => {
+    if (!vendor) return;
+    const isOllamaVendor = vendor.providerType === 'ollama';
+    const isAnthropicVendor = vendor.providerType === 'anthropic';
+    if (isHostedMode) {
+      const vUrl = normalizeVendorUrl(vendor.hostedApiUrl, isOllamaVendor);
+      const existing = backendProfiles.find((p) => {
+        const pUrl = normalizeVendorUrl(p.apiUrl, isOllamaVendor);
+        return (
+          pUrl === vUrl &&
+          (isOllamaVendor
+            ? p.provider === 'ollama' || pUrl.includes(':11434')
+            : isAnthropicVendor
+              ? p.provider === 'anthropic' || pUrl.includes('api.anthropic.com')
+              : (p.provider || 'custom') === (vendor.providerType || 'custom'))
+        );
+      });
+      if (existing) {
+        setBackendActiveId(existing.id);
+      } else {
+        const id = `hosted-${Date.now()}-${customSeq++}`;
+        setBackendProfiles((prev) => [
+          ...prev,
+          {
+            id,
+            name: vendor.name,
+            provider: vendor.providerType || 'custom',
+            apiUrl: vendor.hostedApiUrl,
+            apiKey: '',
+            apiKeyMask: '',
+            hasApiKey: false,
+            clearApiKey: false,
+            models: [],
+            enabledModels: [],
+            model: '',
+            compat: {},
+          },
+        ]);
+        setBackendActiveId(id);
+      }
+      setActivePane('provider');
+      setBackendTestState('idle');
+      setBackendTestMessage('');
+      return;
+    }
+
+    const normVendorUrl = normalizeVendorUrl(vendor.apiUrl, isOllamaVendor);
+    const matchingPreset = PROVIDER_PRESETS.find(
+      (preset) =>
+        normalizeVendorUrl(preset.apiUrl, isOllamaVendor) === normVendorUrl &&
+        (preset.apiFormat || '') === (vendor.apiFormat || '') &&
+        (preset.providerType || 'custom') === (vendor.providerType || 'custom')
+    );
+    const existing = profiles.find((p) => {
+      if (p.id === vendor.id) return true;
+      const pUrl = normalizeVendorUrl(p.apiUrl, isOllamaVendor);
+      if (matchingPreset && p.id === matchingPreset.id) {
+        return (
+          pUrl === normVendorUrl &&
+          (p.apiFormat || '') === (vendor.apiFormat || '') &&
+          (!isOllamaVendor || !p.provider || p.provider === 'ollama')
+        );
+      }
+      return (
+        Boolean(pUrl) &&
+        pUrl === normVendorUrl &&
+        (p.apiFormat || '') === (vendor.apiFormat || '') &&
+        (!isOllamaVendor || p.provider === 'ollama' || p.id === 'ollama' || pUrl.includes(':11434'))
+      );
+    });
+    if (existing) {
+      setSelectedId(existing.id);
+    } else if (matchingPreset && !profiles.some((p) => p.id === matchingPreset.id)) {
+      applyPreset(matchingPreset);
+    } else {
+      const customCount = profiles.filter(
+        (p) => !PROVIDER_PRESETS.some((preset) => preset.id === p.id)
+      ).length;
+      if (customCount >= 10) {
+        message.warning(t('set.maxCustomProviders'));
+        return;
+      }
+      setProfiles((prev) => [
+        ...prev,
+        {
+          id: vendor.id,
+          name: vendor.name,
+          provider: vendor.providerType || 'custom',
+          apiFormat: vendor.apiFormat || '',
+          apiUrl: vendor.apiUrl,
+          apiKey: '',
+          apiKeyMask: '',
+          hasApiKey: false,
+          clearApiKey: false,
+          models: [],
+          enabledModels: [],
+          model: '',
+          compat: {},
+        },
+      ]);
+      setSelectedId(vendor.id);
+    }
+    setActivePane('provider');
+    setTestState('idle');
+    setTestMessage('');
+  };
+
   const handleSave = async () => {
     const sharedParams = {
       contextTokens: contextTokens || 8000,
+      autoCompress: Boolean(autoCompress),
+      compressThreshold: compressThreshold ?? 0.8,
       think,
       temperature,
       topP,
@@ -664,17 +819,34 @@ const SettingsModal = ({ isOpen, onClose }) => {
         .map((p) => ({ ...p, models: (p.models || []).map((m) => m.trim()).filter(Boolean) }))
         .filter((p) => p.apiUrl?.trim());
       if (validProfiles.length === 0) {
+        await saveProfiles([], '');
         saveConfig({ provider: 'demo', currentModel: 'demo-assistant', ...sharedParams });
         message.success(t('settingsSaved'));
         setBaseline(formSnapshot);
         onClose();
         return;
       }
+      await ensureKeyCacheReady();
+      const savedConfigProfiles = getConfig().profiles || [];
+      for (const p of validProfiles) {
+        if (!p.clearApiKey && !(p.apiKey || '').trim() && p.hasApiKey) {
+          const prev = savedConfigProfiles.find((sp) => sp.id === p.id);
+          if (prev?.hasApiKey && !isSameOrigin(p.apiUrl, prev.apiUrl)) {
+            message.warning(t('set.apiUrlOriginChangedKeyRequired', { name: p.name }));
+            return;
+          }
+        }
+      }
       const normalized = validProfiles.map((p) => {
         const enabled = (p.enabledModels || []).filter((m) => p.models.includes(m));
+        const resolvedKey = effectiveKey(p);
+        const preserveApiKey = Boolean(
+          !p.clearApiKey && !(p.apiKey || '').trim() && p.hasApiKey && !resolvedKey
+        );
         return {
           ...p,
-          apiKey: effectiveKey(p),
+          apiKey: resolvedKey,
+          preserveApiKey,
           enabledModels: enabled,
           model: enabled.includes(p.model) ? p.model : enabled[0] || '',
         };
@@ -689,7 +861,10 @@ const SettingsModal = ({ isOpen, onClose }) => {
           selected.apiKey?.trim() &&
           !selected.enabledModels?.length
       );
-      if (selectedHasKeyWithoutModel || (active === null && normalized.some((p) => p.apiKey))) {
+      if (
+        selectedHasKeyWithoutModel ||
+        (active === null && normalized.some((p) => p.apiKey || p.preserveApiKey))
+      ) {
         message.warning(t('set.selectModelBeforeSave'));
         return;
       }
@@ -793,6 +968,11 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const errorTextCls = isDark ? 'text-red-400' : 'text-red-600';
 
   const selectedPreset = selected ? PROVIDER_PRESETS.find((p) => p.id === selected.id) : null;
+  const isSelectedLocalOllama = selected
+    ? selected.provider
+      ? selected.provider === 'ollama'
+      : selected.id === 'ollama' || selected.id === 'vendor-ollama'
+    : false;
   const chipItems = [
     ...PROVIDER_PRESETS.map((preset) => ({ id: preset.id, preset })),
     ...profiles
@@ -867,7 +1047,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         <div className="flex items-center justify-between gap-3">
           <span
             className={`inline-flex items-center gap-2 text-xs ${
-              dirty ? (isDark ? 'text-[#8ab4f8]' : 'text-[#2659b8]') : classes.mutedText
+              dirty ? classes.accentText : classes.mutedText
             }`}
           >
             {dirty ? (
@@ -896,24 +1076,24 @@ const SettingsModal = ({ isOpen, onClose }) => {
       width={780}
       styles={{
         body: {
-          backgroundColor: isDark ? '#2a2a27' : '#ffffff',
-          color: isDark ? '#f4f3ef' : '#181816',
+          backgroundColor: isDark ? '#252320' : '#fdfcf8',
+          color: isDark ? '#f3efe7' : '#1f1d1a',
           padding: 0,
           overflow: 'hidden',
         },
         header: {
-          backgroundColor: isDark ? '#2a2a27' : '#ffffff',
+          backgroundColor: isDark ? '#252320' : '#fdfcf8',
           borderBottom: isDark
-            ? '1px solid rgba(244,243,239,0.08)'
-            : '1px solid rgba(24,24,22,0.08)',
+            ? '1px solid rgba(243,239,231,0.08)'
+            : '1px solid rgba(31,29,26,0.08)',
           paddingBottom: '14px',
         },
         mask: {
-          backgroundColor: isDark ? 'rgba(0, 0, 0, 0.62)' : 'rgba(24, 24, 22, 0.28)',
+          backgroundColor: isDark ? 'rgba(0, 0, 0, 0.62)' : 'rgba(31, 29, 26, 0.30)',
         },
       }}
     >
-      <div className="flex flex-col sm:flex-row max-h-[68vh]">
+      <div className="flex flex-col sm:flex-row max-h-[75dvh] sm:max-h-[68vh]">
         <SettingsNav
           providerChips={providerChips}
           activePane={activePane}
@@ -937,6 +1117,10 @@ const SettingsModal = ({ isOpen, onClose }) => {
               <GenerationParamsPane
                 contextTokens={contextTokens}
                 setContextTokens={setContextTokens}
+                autoCompress={autoCompress}
+                setAutoCompress={setAutoCompress}
+                compressThreshold={compressThreshold}
+                setCompressThreshold={setCompressThreshold}
                 think={think}
                 setThink={setThink}
                 reasoningEffort={reasoningEffort}
@@ -952,7 +1136,26 @@ const SettingsModal = ({ isOpen, onClose }) => {
               />
             </div>
           ) : (
-            <>
+            <div className="space-y-4">
+              {/* 多厂商一键预设：直接添加 OpenAI / Anthropic / Gemini / DeepSeek / 通义 / 智谱 / Kimi / OpenRouter / SiliconFlow / Groq / xAI / Ollama */}
+              <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${classes.hairline}`}>
+                <span className={`text-xs font-medium ${classes.mutedText}`}>
+                  {t('set.quickAddVendor')}
+                </span>
+                <Select
+                  size="small"
+                  value={null}
+                  placeholder={t('set.pickVendorPlaceholder')}
+                  className="w-full sm:w-[220px]"
+                  classNames={{ popup: { root: dropdownPopupClass } }}
+                  disabled={isHostedMode && backendLoading}
+                  onChange={(vendorId) => {
+                    const vendor = VENDOR_PRESETS.find((v) => v.id === vendorId);
+                    addVendorProfile(vendor);
+                  }}
+                  options={VENDOR_PRESETS.map((v) => ({ value: v.id, label: v.name }))}
+                />
+              </div>
               {!isHostedMode && nothingConfigured && (selectedId === DEMO_CHIP_ID || !selected) && (
                 <div className="py-4 space-y-2">
                   <div className="text-sm font-semibold">{t('set.demoProvider')}</div>
@@ -993,15 +1196,28 @@ const SettingsModal = ({ isOpen, onClose }) => {
                         className={inputCls}
                       />
                       <Select
-                        value={selected.apiFormat || 'openai'}
-                        onChange={(val) =>
-                          updateSelected({ apiFormat: val === 'anthropic' ? 'anthropic' : '' })
+                        value={
+                          selected.apiFormat === 'anthropic' || selected.provider === 'anthropic'
+                            ? 'anthropic'
+                            : isSelectedLocalOllama
+                              ? 'ollama'
+                              : 'openai'
                         }
+                        onChange={(val) => {
+                          if (val === 'anthropic') {
+                            updateSelected({ apiFormat: 'anthropic', provider: 'anthropic' });
+                          } else if (val === 'ollama') {
+                            updateSelected({ apiFormat: '', provider: 'ollama' });
+                          } else {
+                            updateSelected({ apiFormat: '', provider: 'custom' });
+                          }
+                        }}
                         className={`w-full ${inputCls}`}
                         classNames={{ popup: { root: dropdownPopupClass } }}
                         options={[
                           { value: 'openai', label: t('set.openaiCompatible') },
                           { value: 'anthropic', label: t('set.anthropicNative') },
+                          { value: 'ollama', label: t('set.ollamaProvider') },
                         ]}
                       />
                     </div>
@@ -1014,7 +1230,14 @@ const SettingsModal = ({ isOpen, onClose }) => {
                       setTestState('idle');
                       if (clearMsg) setTestMessage('');
                     }}
-                    apiUrlPlaceholder={selectedPreset?.placeholder || 'https://api.openai.com/v1'}
+                    apiUrlPlaceholder={
+                      selectedPreset?.placeholder ||
+                      (isSelectedLocalOllama
+                        ? 'http://localhost:11434/v1'
+                        : selected.apiFormat === 'anthropic' || selected.provider === 'anthropic'
+                          ? 'https://api.anthropic.com/v1'
+                          : 'https://api.openai.com/v1')
+                    }
                     keySavedFallbackKey="set.keySavedPlaceholder"
                     keyWarning={
                       !import.meta.env.DEV &&
@@ -1041,7 +1264,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                     dropdownPopupClass={dropdownPopupClass}
                   />
 
-                  {selected.id !== 'ollama' && (
+                  {!isSelectedLocalOllama && (
                     <CompatSection
                       profile={selected}
                       profileKey={`custom:${selected.id}`}
@@ -1107,7 +1330,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                             setBackendTestState('idle');
                           }}
                           disabled={backendLoading}
-                          className="flex gap-2 w-full"
+                          className="grid grid-cols-3 gap-2 w-full"
                         >
                           {[
                             { value: 'custom', label: t('set.openaiCompatible') },
@@ -1117,7 +1340,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                             <Radio.Button
                               key={opt.value}
                               value={opt.value}
-                              className="flex-1 text-center py-1 h-auto rounded-[10px]"
+                              className="text-center px-1.5 py-1.5 h-auto rounded-[8px] text-xs sm:text-sm"
                             >
                               {opt.label}
                             </Radio.Button>
@@ -1176,7 +1399,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                   )}
                 </div>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>
