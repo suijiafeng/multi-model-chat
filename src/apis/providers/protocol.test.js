@@ -14,6 +14,7 @@ import {
   buildProtocolProbeBody,
   adaptRequestBodyOn400,
   fetchJsonWithAdaptiveRetry,
+  redactSecrets,
 } from '../../../shared/llmProtocol';
 
 describe('compat normalization & declarative dialect resolution', () => {
@@ -525,5 +526,17 @@ describe('official vendor dialect fixes & max_tokens clamping', () => {
       stream: true,
       max_tokens: 1024,
     });
+  });
+
+  it('redacts echoed API keys and token patterns from error messages', () => {
+    expect(redactSecrets('invalid key: abc', 'abc')).toBe('invalid key: [REDACTED]');
+    const raw =
+      'Invalid key sk-proj-1234567890abcdef and Authorization: Bearer tok_super_secret_value plus AIzaSyB12345678901234567890 and custom-secret-xyz';
+    const clean = redactSecrets(raw, 'custom-secret-xyz');
+    expect(clean).not.toContain('sk-proj-1234567890abcdef');
+    expect(clean).not.toContain('tok_super_secret_value');
+    expect(clean).not.toContain('AIzaSyB12345678901234567890');
+    expect(clean).not.toContain('custom-secret-xyz');
+    expect(clean).toContain('[REDACTED]');
   });
 });

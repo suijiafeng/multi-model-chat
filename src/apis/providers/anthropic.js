@@ -11,6 +11,7 @@ import {
   buildAnthropicMessagesBody,
   buildProviderHeaders,
   fetchJsonWithAdaptiveRetry,
+  redactSecrets,
 } from '../../../shared/llmProtocol';
 
 export { ANTHROPIC_VERSION, normalizeAnthropicUrls, toAnthropicMessages };
@@ -21,11 +22,11 @@ export const isAnthropicApi = isAnthropicUpstream;
 /**
  * 解析 Anthropic SSE 事件 JSON 为统一的 provider chunk 形状。
  */
-export const parseAnthropicSseEvent = (parsed, state, thinkEnabled) => {
+export const parseAnthropicSseEvent = (parsed, state, thinkEnabled, apiKey = '') => {
   if (!parsed || typeof parsed !== 'object') return null;
 
   if (parsed.type === 'error') {
-    const msg = parsed.error?.message || 'Anthropic API error';
+    const msg = redactSecrets(parsed.error?.message || 'Anthropic API error', apiKey);
     return { content: `上游返回错误：${msg}`, meta: { isError: true } };
   }
 
@@ -71,9 +72,15 @@ export class AnthropicProvider extends BaseProvider {
     const { messages, think, options = {} } = params;
     const thinkEnabled = Boolean(think);
     const config = getConfig();
-    const requestedProfile = params.profileId
-      ? config.profiles?.find((p) => p.id === params.profileId)
+    const requestedProfileId = typeof params.profileId === 'string' ? params.profileId.trim() : '';
+    const requestedProfile = requestedProfileId
+      ? config.profiles?.find((p) => p.id === requestedProfileId)
       : null;
+    if (requestedProfileId && !requestedProfile) {
+      const err = new Error(formatHttpStatusError(404, '所选模型服务商不存在或已删除'));
+      err.status = 404;
+      throw err;
+    }
     const activeProfile = requestedProfile || config.profiles?.find((p) => p.id === config.activeProfileId);
     const apiKey = activeProfile ? activeProfile.apiKey : config.apiKey;
     const apiUrl = activeProfile ? activeProfile.apiUrl : config.apiUrl;
@@ -122,14 +129,14 @@ export class AnthropicProvider extends BaseProvider {
     }
 
     if (!response.ok) {
-      const errorText = errorDetail || (await response.text().catch(() => ''));
+      const errorText = redactSecrets(errorDetail || (await response.text().catch(() => '')), apiKey);
       throw new Error(formatHttpStatusError(response.status, errorText));
     }
 
     const state = { inputTokens: 0 };
     try {
       await this.parseStream(response.body, callback, signal, (parsed) =>
-        parseAnthropicSseEvent(parsed, state, thinkEnabled)
+        parseAnthropicSseEvent(parsed, state, thinkEnabled, apiKey)
       );
     } catch (error) {
       if (error instanceof TypeError && !signal?.aborted) {

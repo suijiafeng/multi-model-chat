@@ -35,6 +35,11 @@ before(async () => {
   fakeUpstream = http.createServer((req, res) => {
     lastUpstreamHeaders = req.headers;
     lastUpstreamUrl = req.url;
+    if (req.url.startsWith('/unauthorized/')) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Invalid credential: sk-test-auth-12345678' } }));
+      return;
+    }
     if (req.url.includes('/models')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ data: [{ id: 'fake-a' }, { id: 'fake-b' }] }));
@@ -55,6 +60,21 @@ before(async () => {
       if (pathname.endsWith('/api/chat')) {
         lastOllamaBody = body;
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+        if (body.model === 'ollama-stream-error') {
+          res.write(
+            JSON.stringify({ error: 'model crashed with sk-ollama-secret-998877' }) + '\n'
+          );
+          res.write(JSON.stringify({ message: { role: 'assistant', content: 'should-not-emit' }, done: true }) + '\n');
+          res.end();
+          return;
+        }
+        if (body.model === 'ollama-echo-secret') {
+          res.write(JSON.stringify({ message: { thinking: 'sk-ollama-' } }) + '\n');
+          res.write(JSON.stringify({ message: { thinking: 'secret-998877' } }) + '\n');
+          res.write(JSON.stringify({ message: { role: 'assistant', content: 'leak sk-ollama-secret-998877 end' }, done: true }) + '\n');
+          res.end();
+          return;
+        }
         res.write(JSON.stringify({ message: { role: 'assistant', thinking: 'ollama想' }, done: false }) + '\n');
         res.write(JSON.stringify({ message: { role: 'assistant', content: 'Ollama回复' }, done: false }) + '\n');
         // 故意不加末尾换行符，验证后端流结束冲刷尾部 buffer 并透传 usage
@@ -70,12 +90,52 @@ before(async () => {
           return;
         }
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        if (body.model === 'anthropic-stream-error') {
+          res.write('event: error\ndata: {"type":"error","error":"ant boom sk-ant-secret-445566"}\n\n');
+          res.write('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ant-should-not-emit"}}\n\n');
+          res.end();
+          return;
+        }
+        if (body.model === 'anthropic-echo-secret') {
+          for (const text of ['split sk-ant-', 'secret-445566 ']) {
+            res.write(`data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } })}\n\n`);
+          }
+          res.write('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"leaked sk-ant-secret-445566 ok"}}\n\n');
+          res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+          res.end();
+          return;
+        }
         res.write('event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":12}}}\n\n');
         res.write('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"想一想"}}\n\n');
         res.write('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Claude 回复"}}\n\n');
         res.write('event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":7}}\n\n');
         res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
         res.end();
+        return;
+      }
+      if (body.model === 'echo-secret-in-delta') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(
+          'data: {"choices":[{"delta":{"content":"echoed sk-leak-test-9876543210 ok"}}]}\n\n'
+        );
+        res.write('data: {"choices":[{"delta":{"content":"normal line"}}]}\n\n');
+        for (const content of [' and sk-', 'leak-test-', '9876543210', ' works']) {
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
+        }
+        res.write('event: error\n');
+        res.write('data: {"message":"upstream failed with Bearer sk-other-secret-999999"}\n\n');
+        res.write('data: {"choices":[{"delta":{"content":"should-not-emit"}}]}\n\n');
+        res.write('data: [DONE]\n\n');
+        res.end();
+        return;
+      }
+      if (body.model === 'echo-secret-error') {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: { message: 'Incorrect API key provided: sk-leak-test-9876543210' },
+          })
+        );
         return;
       }
       if (body.stream === false) {
@@ -135,6 +195,11 @@ after(() => {
 
 const json = { 'Content-Type': 'application/json' };
 const cookieOf = (res) => res.headers.get('set-cookie')?.split(';')[0];
+const streamFrames = (raw) =>
+  raw.split('\n').filter((line) => line.startsWith('data: ') && line !== 'data: [DONE]')
+    .map((line) => JSON.parse(line.slice(6)));
+const streamText = (raw, field = 'content') =>
+  streamFrames(raw).map((frame) => frame.choices?.[0]?.delta?.[field] || '').join('');
 const readAll = async (res) => {
   let raw = '';
   const rd = res.body.getReader();
@@ -326,6 +391,45 @@ test('模型列表：GET 用已存配置，POST /models/test 用临时参数（�
   const ms = await fetch(`${base}/llm/models`, { headers: { Cookie: cookie } });
   assert.equal(ms.status, 200);
   assert.equal((await ms.json()).data.length, 2);
+  const cleared = await fetch(`${base}/llm/models/test`, {
+    method: 'POST', headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({ apiUrl, profileId: 'p-list', clearApiKey: true }),
+  });
+  assert.equal(cleared.status, 200);
+  assert.equal(lastUpstreamHeaders.authorization, undefined);
+});
+
+test('上游 401 与站内会话过期分开处理，覆盖模型列表、连接测试和对话', async () => {
+  const su = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 'proxy', email: 'proxy@e.com', password: 'secret1' }),
+  });
+  const headers = { ...json, Cookie: cookieOf(su) };
+  const apiUrl = `http://localhost:${fakeUpstreamPort}/unauthorized/v1`;
+  const apiKey = 'sk-test-auth-12345678';
+  const profileId = 'bad-key';
+  const saved = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT', headers,
+    body: JSON.stringify({ profiles: [{ id: profileId, model: 'm', apiUrl, apiKey }] }),
+  });
+  assert.equal(saved.status, 200);
+  for (const [path, body] of [
+    ['/models'],
+    ['/models/test', { apiUrl, profileId }],
+    ['/models/test', { apiUrl, profileId, model: 'm' }],
+    ['/chat/completions', { profileId, messages: [{ role: 'user', content: 'hi' }] }],
+  ]) {
+    const result = await fetch(`${base}/llm${path}`, {
+      method: body ? 'POST' : 'GET', headers, body: JSON.stringify(body),
+    });
+    assert.equal(result.status, 502, path);
+    const error = await result.json();
+    assert.equal(error.code, 'UPSTREAM_AUTH_FAILED');
+    assert.equal(error.upstreamStatus, 401);
+    assert.ok(!error.message.includes(apiKey));
+    assert.ok(error.message.includes('[REDACTED]'));
+  }
+  assert.equal((await fetch(`${base}/auths/me`, { headers })).status, 200);
 });
 
 test('对话代理：正常流式透传；上游中断时补发错误块与 [DONE]', async () => {
@@ -899,4 +1003,491 @@ test('自定义鉴权头、额外请求头过滤与 URL 查询参数保留', asy
   await readAll(customRes);
   assert.equal(lastUpstreamHeaders['x-gateway-token'], 'gw-token-8888');
   assert.equal(lastUpstreamHeaders.authorization, undefined);
+});
+
+test('安全加固：跨源测试拒绝复用旧密钥、错误回显脱敏、响应头与参数类型校验', async () => {
+  const health = await fetch(`${base}/health`);
+  assert.equal(health.headers.get('x-powered-by'), null);
+  assert.equal(health.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
+  assert.equal(health.headers.get('cross-origin-opener-policy'), 'same-origin');
+
+  // 非字符串鉴权参数返回 400 而非 500
+  const badAuth = await fetch(`${base}/auths/signin`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ email: { bad: true }, password: 123 }),
+  });
+  assert.equal(badAuth.status, 400);
+
+  const badEmail = await fetch(`${base}/auths/signup`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ name: 'u', email: 'not-an-email', password: 'secret1' }),
+  });
+  assert.equal(badEmail.status, 400);
+
+  const su = await fetch(`${base}/auths/signup`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ name: 'sec', email: 'sec@e.com', password: 'secret1' }),
+  });
+  const cookie = cookieOf(su);
+
+  await fetch(`${base}/llm/profiles`, {
+    method: 'PUT',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-sec',
+      profiles: [
+        {
+          id: 'p-sec',
+          name: 'Sec',
+          provider: 'custom',
+          apiUrl: `http://localhost:${fakeUpstreamPort}/v1`,
+          apiKey: 'sk-leak-test-9876543210',
+          models: ['echo-secret-error'],
+          enabledModels: ['echo-secret-error'],
+          model: 'echo-secret-error',
+        },
+      ],
+    }),
+  });
+
+  // 更换 origin 且未传 apiKey 时拒绝复用服务端保存的密钥（/models/test 与 PUT /profiles）
+  const exfilAttempt = await fetch(`${base}/llm/models/test`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-sec',
+      apiUrl: 'https://api.openai.com/v1',
+      apiKey: '',
+    }),
+  });
+  assert.equal(exfilAttempt.status, 400);
+
+  const profileExfilAttempt = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-sec',
+      profiles: [
+        {
+          id: 'p-sec',
+          name: 'Sec',
+          provider: 'custom',
+          apiUrl: 'https://evil.example.com/v1',
+          apiKey: '',
+          models: ['m1'],
+          enabledModels: ['m1'],
+          model: 'm1',
+        },
+      ],
+    }),
+  });
+  assert.equal(profileExfilAttempt.status, 400);
+
+  // 指定不存在的 profileId 必须返回 404，不能静默回退到其他服务商
+  const missingModelRes = await fetch(`${base}/llm/models?profileId=does-not-exist`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(missingModelRes.status, 404);
+
+  const missingChatRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'does-not-exist',
+      model: 'm1',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  assert.equal(missingChatRes.status, 404);
+
+  // 上游报错回显密钥时必须脱敏
+  const errRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-sec',
+      model: 'echo-secret-error',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  assert.equal(errRes.status, 502);
+  const errJson = await errRes.json();
+  assert.equal(errJson.code, 'UPSTREAM_AUTH_FAILED');
+  assert.ok(!errJson.message.includes('sk-leak-test-9876543210'));
+  assert.ok(errJson.message.includes('[REDACTED]'));
+
+  // 会话上下文压缩字段持久化与非法类型兜底（不抛 500）
+  const created = await (
+    await fetch(`${base}/chats`, {
+      method: 'POST',
+      headers: { ...json, Cookie: cookie },
+      body: JSON.stringify({ title: '压缩测试', model: 'm1' }),
+    })
+  ).json();
+  const sid = created.session.id;
+  const boundary = await fetch(`${base}/chats/${sid}/messages`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({ message: { id: 'm-4', text: '方案 B' } }),
+  });
+  assert.equal(boundary.status, 200);
+
+  const patched = await fetch(`${base}/chats/${sid}`, {
+    method: 'PATCH',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      contextSummary: '- 用户确认采用方案 B',
+      compressedUntilId: 'm-4',
+      compressedCount: 4,
+    }),
+  });
+  assert.equal(patched.status, 200);
+  const patchedBody = await patched.json();
+  assert.equal(patchedBody.session.contextSummary, '- 用户确认采用方案 B');
+  assert.equal(patchedBody.session.compressedUntilId, 'm-4');
+  assert.equal(patchedBody.session.compressedCount, 4);
+
+  const nonStringPatch = await fetch(`${base}/chats/${sid}`, {
+    method: 'PATCH',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({ title: 999, contextSummary: { bad: true }, compressedCount: -5 }),
+  });
+  assert.equal(nonStringPatch.status, 200);
+  const safeBody = await nonStringPatch.json();
+  assert.equal(safeBody.session.title, '压缩测试');
+  assert.equal(safeBody.session.contextSummary, '- 用户确认采用方案 B');
+  assert.equal(safeBody.session.compressedCount, 4);
+
+  // 导入备份时，消息 ID 冲突会重新生成 UUID，compressedUntilId 必须同步重映射
+  const imported1 = await fetch(`${base}/chats/import`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      sessions: [
+        {
+          id: 'imp-s1',
+          title: '导入压缩会话',
+          contextSummary: '- 要点 1',
+          compressedUntilId: 'imp-m1',
+          compressedCount: 1,
+          messages: [
+            { id: 'imp-m1', isUser: true, text: 'hello' },
+            { id: 'imp-m2', isUser: false, text: 'world' },
+          ],
+        },
+        {
+          id: 'imp-s2',
+          title: '坏边界会话',
+          contextSummary: '- 孤立摘要',
+          compressedUntilId: 'nonexistent-msg',
+          compressedCount: 2,
+          messages: [{ id: 'imp-m3', isUser: true, text: 'hi' }],
+        },
+      ],
+    }),
+  });
+  assert.equal(imported1.status, 200);
+
+  const imported2 = await fetch(`${base}/chats/import`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      sessions: [
+        {
+          id: 'imp-s1',
+          title: '重复导入压缩会话',
+          contextSummary: '- 要点 1',
+          compressedUntilId: 'imp-m1',
+          compressedCount: 1,
+          messages: [
+            { id: 'imp-m1', isUser: true, text: 'hello' },
+            { id: 'imp-m2', isUser: false, text: 'world' },
+          ],
+        },
+      ],
+    }),
+  });
+  assert.equal(imported2.status, 200);
+
+  const allSessions = (await (await fetch(`${base}/chats`, { headers: { Cookie: cookie } })).json()).sessions;
+  const dupSession = allSessions.find((s) => s.title === '重复导入压缩会话');
+  assert.ok(dupSession);
+  assert.notEqual(dupSession.compressedUntilId, 'imp-m1');
+  const dupMsgs = (
+    await (await fetch(`${base}/chats/${dupSession.id}/messages?all=true`, { headers: { Cookie: cookie } })).json()
+  ).messages;
+  assert.ok(dupMsgs.some((m) => m.id === dupSession.compressedUntilId));
+
+  const badBoundarySession = allSessions.find((s) => s.title === '坏边界会话');
+  assert.equal(badBoundarySession.compressedUntilId, '');
+  assert.equal(badBoundarySession.contextSummary, '');
+
+  // 跨用户消息 ID 冲突必须返回 409 而非静默 200
+  const su2 = await fetch(`${base}/auths/signup`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ name: 'sec2', email: 'sec2@e.com', password: 'secret1' }),
+  });
+  const cookie2 = cookieOf(su2);
+  const u2Chat = await (
+    await fetch(`${base}/chats`, {
+      method: 'POST',
+      headers: { ...json, Cookie: cookie2 },
+      body: JSON.stringify({ title: 'u2', model: 'm1' }),
+    })
+  ).json();
+  const collisionRes = await fetch(`${base}/chats/${u2Chat.session.id}/messages`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie2 },
+    body: JSON.stringify({
+      message: { id: 'imp-m1', isUser: true, text: 'collision' },
+    }),
+  });
+  assert.equal(collisionRes.status, 409);
+
+  // 非 "error" 的普通 OpenAI SSE 行中若回显了当前 apiKey，也必须脱敏
+  const deltaLeakRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-sec',
+      model: 'echo-secret-in-delta',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  assert.equal(deltaLeakRes.status, 200);
+  const deltaLeakRaw = await readAll(deltaLeakRes);
+  assert.ok(!deltaLeakRaw.includes('sk-leak-test-9876543210'), '普通 SSE 行不得回显明文 apiKey');
+  assert.ok(!deltaLeakRaw.includes('sk-other-secret-999999'), 'event: error 块中无 "error" 键的数据行也必须脱敏');
+  assert.ok(deltaLeakRaw.includes('[REDACTED]'));
+  assert.ok(deltaLeakRaw.includes('normal line'));
+  assert.equal(streamText(deltaLeakRaw), 'echoed [REDACTED] oknormal line and [REDACTED] works');
+  assert.match(streamFrames(deltaLeakRaw).at(-1).error.message, /upstream failed/);
+  assert.equal(deltaLeakRaw.match(/data: \[DONE\]/g)?.length, 1);
+  assert.ok(!deltaLeakRaw.includes('should-not-emit'));
+
+  // PUT /llm/profiles 拒绝重复 id（含空白/默认 profile-1 碰撞），返回 400 而非 SQLite 500
+  const dupProfileRes = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'dup-id',
+      profiles: [
+        { id: 'dup-id', name: 'A', provider: 'custom', apiUrl: `http://localhost:${fakeUpstreamPort}/v1`, model: 'm1' },
+        { id: ' dup-id ', name: 'B', provider: 'custom', apiUrl: `http://localhost:${fakeUpstreamPort}/v1`, model: 'm2' },
+      ],
+    }),
+  });
+  assert.equal(dupProfileRes.status, 400);
+
+  const implicitDupRes = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'profile-1',
+      profiles: [
+        { name: 'Implicit', provider: 'custom', apiUrl: `http://localhost:${fakeUpstreamPort}/v1`, model: 'm1' },
+        { id: 'profile-1', name: 'Explicit', provider: 'custom', apiUrl: `http://localhost:${fakeUpstreamPort}/v1`, model: 'm2' },
+      ],
+    }),
+  });
+  assert.equal(implicitDupRes.status, 400);
+
+  // 原有配置未被重复 ID 请求破坏，且 Ollama 流内 chunk.error 必须脱敏转成 SSE error 并终止
+  const ollamaSave = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-ol-err',
+      profiles: [
+        {
+          id: 'p-ol-err',
+          name: 'OllamaErr',
+          provider: 'ollama',
+          apiUrl: `http://localhost:${fakeUpstreamPort}`,
+          apiKey: 'sk-ollama-secret-998877',
+          models: ['ollama-stream-error'],
+          enabledModels: ['ollama-stream-error'],
+          model: 'ollama-stream-error',
+        },
+      ],
+    }),
+  });
+  assert.equal(ollamaSave.status, 200);
+  const olErrRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-ol-err',
+      model: 'ollama-stream-error',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  assert.equal(olErrRes.status, 200);
+  const olErrRaw = await readAll(olErrRes);
+  assert.ok(olErrRaw.includes('"error"'), 'Ollama chunk.error 应转为 SSE error 事件');
+  assert.ok(!olErrRaw.includes('sk-ollama-secret-998877'), 'Ollama SSE error 必须脱敏密钥');
+  assert.ok(olErrRaw.includes('[REDACTED]'));
+  assert.ok(olErrRaw.includes('data: [DONE]'));
+  assert.ok(!olErrRaw.includes('should-not-emit'), '遇到 chunk.error 后不得继续输出后续内容');
+
+  // Ollama message.content 回显密钥脱敏 + Anthropic text_delta 脱敏与 string error 终止 + 非字符串对象 ID 不碰撞
+  const multiSave = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      activeProfileId: 'p-ol-err',
+      profiles: [
+        {
+          id: 'p-ol-err',
+          name: 'OllamaErr',
+          provider: 'ollama',
+          apiUrl: `http://localhost:${fakeUpstreamPort}`,
+          apiKey: 'sk-ollama-secret-998877',
+          models: ['ollama-echo-secret'],
+          enabledModels: ['ollama-echo-secret'],
+          model: 'ollama-echo-secret',
+        },
+        {
+          id: 'p-ant-sec',
+          name: 'AntSec',
+          provider: 'anthropic',
+          apiUrl: `http://localhost:${fakeUpstreamPort}/v1`,
+          apiKey: 'sk-ant-secret-445566',
+          models: ['anthropic-stream-error', 'anthropic-echo-secret'],
+          enabledModels: ['anthropic-stream-error', 'anthropic-echo-secret'],
+          model: 'anthropic-stream-error',
+        },
+        {
+          id: { bad: true },
+          name: 'ObjId1',
+          provider: 'custom',
+          apiUrl: `http://localhost:${fakeUpstreamPort}/v1`,
+          models: ['m1'],
+          enabledModels: ['m1'],
+          model: 'm1',
+        },
+        {
+          id: { bad: true },
+          name: 'ObjId2',
+          provider: 'custom',
+          apiUrl: `http://localhost:${fakeUpstreamPort}/v1`,
+          models: ['m2'],
+          enabledModels: ['m2'],
+          model: 'm2',
+        },
+      ],
+    }),
+  });
+  assert.equal(multiSave.status, 200);
+
+  const olEchoRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-ol-err',
+      model: 'ollama-echo-secret',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  const olEchoRaw = await readAll(olEchoRes);
+  assert.equal(streamText(olEchoRaw, 'reasoning'), '[REDACTED]');
+  assert.ok(!olEchoRaw.includes('sk-ollama-secret-998877'));
+  assert.ok(olEchoRaw.includes('[REDACTED]'));
+
+  const antErrRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-ant-sec',
+      model: 'anthropic-stream-error',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  const antErrRaw = await readAll(antErrRes);
+  assert.ok(antErrRaw.includes('ant boom'));
+  assert.ok(!antErrRaw.includes('sk-ant-secret-445566'));
+  assert.ok(antErrRaw.includes('data: [DONE]'));
+  assert.ok(!antErrRaw.includes('ant-should-not-emit'));
+
+  const antEchoRes = await fetch(`${base}/llm/chat/completions`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({
+      profileId: 'p-ant-sec',
+      model: 'anthropic-echo-secret',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  const antEchoRaw = await readAll(antEchoRes);
+  assert.equal(streamText(antEchoRaw), 'split [REDACTED] leaked [REDACTED] ok');
+  assert.ok(!antEchoRaw.includes('sk-ant-secret-445566'));
+  assert.ok(antEchoRaw.includes('[REDACTED]'));
+});
+
+test('摘要仅接受当前版本和同会话边界，修改已压缩历史时与消息同步失效', async () => {
+  const signup = await fetch(`${base}/auths/signup`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ name: 'history', email: 'summary@e.com', password: 'secret1' }),
+  });
+  const headers = { ...json, Cookie: cookieOf(signup) };
+  const request = async (path, method = 'GET', body, status = 200) => {
+    const response = await fetch(`${base}/chats${path}`, { method, headers, body: JSON.stringify(body) });
+    assert.equal(response.status, status, `${method} ${path}`);
+    return response.json();
+  };
+  const create = async () => '/' + (await request('', 'POST', {})).session.id;
+  const chat = await create();
+  const other = await create();
+  const read = async () => (await request(chat)).session;
+  const save = (id, n, path = chat) => request(path + '/messages', 'POST', {
+    message: { id, text: 'turn ' + n, timestamp: new Date(n * 1000).toISOString() },
+  });
+  const summary = { contextSummary: 'A', compressedUntilId: 'rev-2', compressedCount: 2 };
+  const patch = (body, status) => request(chat, 'PATCH', body, status);
+  const initial = await read();
+  assert.equal(typeof initial.contextRevision, 'number');
+  await save('rev-1', 1);
+  await save('rev-2', 2);
+  await save('rev-3', 3);
+  await save('other-boundary', 1, other);
+  const otherState = await request(other, 'PATCH', { ...summary, compressedUntilId: 'other-boundary' });
+
+  const revision = (await read()).contextRevision;
+  assert.ok(revision > initial.contextRevision);
+  await patch({ title: 'changed', pinned: true, touch: true });
+  assert.equal((await read()).contextRevision, revision);
+  for (const compressedUntilId of ['missing', 'other-boundary']) {
+    await patch({ ...summary, compressedUntilId }, 409);
+  }
+  const { session } = await patch({ ...summary, expectedRevision: revision });
+  assert.ok(session.contextRevision > revision);
+  await patch({ contextSummary: '', expectedRevision: revision }, 409);
+  await save('rev-3', 4);
+  assert.equal((await read()).contextSummary, 'A');
+  await patch({ ...summary, contextSummary: 'stale', expectedRevision: session.contextRevision }, 409);
+  assert.equal((await read()).contextSummary, 'A');
+
+  for (const change of [
+    () => patch({ contextSummary: '' }),
+    () => save('rev-1', 1),
+    () => request(chat + '/messages/rev-1', 'DELETE'),
+    () => request(chat + '/messages/bulk-delete', 'POST', { ids: ['rev-1', 'other-boundary'] }),
+    () => request(chat + '/messages/rev-1/edit-truncate', 'POST', {
+      message: { text: 'edited' }, deleteIds: ['rev-2', 'rev-3'],
+    }),
+  ]) {
+    await save('rev-1', 1);
+    const before = (await patch(summary)).session;
+    await change();
+    const after = await read();
+    assert.ok(after.contextRevision > before.contextRevision);
+    assert.equal(after.contextSummary, '');
+    assert.equal(after.compressedUntilId, '');
+    assert.equal(after.compressedCount, 0);
+  }
+  assert.deepEqual(await request(other), otherState);
 });

@@ -142,6 +142,24 @@ export const maskApiKey = (key) => {
   return `••••${trimmed.slice(-4)}`;
 };
 
+const REDACT_BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi;
+const REDACT_SK_RE = /\b(?:sk|rk|pk)-[A-Za-z0-9_-]{12,}\b/gi;
+const REDACT_GOOGLE_KEY_RE = /\bAIza[A-Za-z0-9_-]{20,}\b/g;
+
+/** Scrub echoed API keys and common credential patterns from error details before displaying or storing. */
+export const redactSecrets = (text, extraSecret = '') => {
+  let output = String(text ?? '');
+  if (!output) return '';
+  const trimmedSecret = String(extraSecret || '').trim();
+  if (trimmedSecret) {
+    output = output.split(trimmedSecret).join('[REDACTED]');
+  }
+  return output
+    .replace(REDACT_BEARER_RE, '$1[REDACTED]')
+    .replace(REDACT_SK_RE, '[REDACTED]')
+    .replace(REDACT_GOOGLE_KEY_RE, '[REDACTED]');
+};
+
 /** OpenAI o1/o3/o4 and GPT-5+ default to max_completion_tokens instead of max_tokens. */
 export const usesMaxCompletionTokens = (model) =>
   COMPLETION_TOKENS_MODEL_RE.test(String(model || '').trim());

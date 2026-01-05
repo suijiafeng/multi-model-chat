@@ -7,6 +7,7 @@ import {
   fetchJsonWithAdaptiveRetry,
   isAnthropicUpstream,
   normalizeOpenAiUrls,
+  redactSecrets,
 } from '../../../shared/llmProtocol';
 import { AnthropicProvider } from './anthropic';
 import { formatHttpStatusError } from '../../utils/errorDisplay';
@@ -21,15 +22,21 @@ export class OpenAIProvider extends BaseProvider {
     // 不再直接摸 localStorage，避免 key 名 / 编码方式散落多处
     const config = getConfig();
     const { profiles, activeProfileId } = config;
-    const requestedProfile = params.profileId
-      ? profiles?.find((p) => p.id === params.profileId)
+    const requestedProfileId = typeof params.profileId === 'string' ? params.profileId.trim() : '';
+    const requestedProfile = requestedProfileId
+      ? profiles?.find((p) => p.id === requestedProfileId)
       : null;
+    if (requestedProfileId && !requestedProfile) {
+      const err = new Error(formatHttpStatusError(404, '所选模型服务商不存在或已删除'));
+      err.status = 404;
+      throw err;
+    }
     const activeProfile = requestedProfile || profiles?.find((p) => p.id === activeProfileId);
     const apiKey = activeProfile ? activeProfile.apiKey : config.apiKey;
     const apiUrl = activeProfile ? activeProfile.apiUrl : config.apiUrl;
     const customModel = activeProfile ? activeProfile.model : config.model;
     const compat = activeProfile?.compat || {};
-    if (isAnthropicUpstream(apiUrl, activeProfile?.apiFormat)) {
+    if (isAnthropicUpstream(apiUrl, activeProfile?.apiFormat || activeProfile?.provider)) {
       return new AnthropicProvider().complete(params, callback, signal);
     }
 
@@ -73,12 +80,12 @@ export class OpenAIProvider extends BaseProvider {
     }
 
     if (!response.ok) {
-      const errorText = errorDetail || (await response.text().catch(() => ''));
+      const errorText = redactSecrets(errorDetail || (await response.text().catch(() => '')), apiKey);
       throw new Error(formatHttpStatusError(response.status, errorText));
     }
 
     // 思考流差异（reasoning_content / reasoning / 内联 <think> 标签）由共用适配器吸收
-    const { wrappedCallback, dataParser } = createSseThinkAdapter(callback, thinkEnabled);
+    const { wrappedCallback, dataParser } = createSseThinkAdapter(callback, thinkEnabled, apiKey);
     try {
       await this.parseStream(response.body, wrappedCallback, signal, dataParser);
     } catch (error) {

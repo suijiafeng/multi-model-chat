@@ -24,10 +24,12 @@ export class BaseProvider {
     // 是否解析到过至少一行合法 data: ——用于识别"200 但响应体根本不是 SSE"
     // （个别兼容平台把错误 JSON/HTML 用 200 直接返回），避免用户对着空白气泡困惑
     let sawData = false;
-    let rawSample = ''; // 前几百字节原文，报错时帮助定位问题
+    let sawBody = false;
     // [DONE] 只向下游发一次：数据行里的 [DONE] 与流关闭后的兜底不重复触发，
     // 否则 useChat 的收尾逻辑（入库、touchSession、生成标题）会被执行两遍
     let doneSent = false;
+    let errorEvent = false;
+    let sawFinish = false;
 
     // dataParser 可返回单个块或块数组——同一个 delta 可能同时携带可见文本与
     // 思考文本（如 <think> 标签在 chunk 中间闭合），需要拆成两次回调
@@ -36,6 +38,10 @@ export class BaseProvider {
         if (!chunk) continue;
         if (typeof chunk === 'object' && 'content' in chunk) {
           callback(chunk.content, chunk.meta);
+          if (chunk.meta?.isError) {
+            sendDone();
+            return;
+          }
         } else {
           callback(chunk);
         }
@@ -48,27 +54,49 @@ export class BaseProvider {
       callback('[DONE]');
     };
 
+    const failStream = (content) => {
+      sawData = true;
+      emit({ content, meta: { isError: true } });
+    };
+
     // 处理一行 SSE 数据（读循环与流关闭后的尾部缓冲共用同一套逻辑）。
     // SSE 规范里 "data:" 后的空格是可选的——部分平台/网关发 data:{...}（无空格），
     // 只认 "data: " 会把整条流静默忽略掉
     const handleLine = (line) => {
+      if (doneSent) return;
       const cleanedLine = line.trim();
+      if (!cleanedLine || cleanedLine.startsWith('event:')) {
+        if (errorEvent) return failStream('上游返回流式错误');
+        errorEvent = /^event:\s*error$/i.test(cleanedLine);
+        return;
+      }
       if (!cleanedLine.startsWith('data:')) return;
 
       const dataStr = cleanedLine.slice(5).trim();
       if (dataStr === '[DONE]') {
+        if (errorEvent) return failStream('上游返回流式错误');
         sawData = true;
         sendDone();
         return;
       }
 
+      let parsed;
       try {
-        const parsed = JSON.parse(dataStr);
-        sawData = true;
-        emit(dataParser(parsed));
-      } catch (e) {
-        console.error('Error parsing SSE line:', e, cleanedLine);
+        parsed = JSON.parse(dataStr);
+      } catch {
+        if (errorEvent) return failStream('上游返回流式错误');
+        // JSON.parse 的异常也可能携带原文。坏行跳过，避免把上游回显的凭据写进日志。
+        console.warn('已跳过无法解析的 SSE 数据行');
+        return;
       }
+      if (!parsed || typeof parsed !== 'object') return;
+      sawData = true;
+      if (parsed.type === 'message_stop' || parsed.choices?.[0]?.finish_reason) sawFinish = true;
+      // 一些兼容网关仅在 event 行标明错误。仍交给各协议的解析器做脱敏。
+      emit(dataParser(errorEvent || parsed.type === 'error' || parsed.error ? {
+        type: 'error',
+        error: parsed.error || { message: parsed.message || 'Upstream stream error' },
+      } : parsed));
     };
 
     try {
@@ -85,26 +113,32 @@ export class BaseProvider {
 
         const text = decoder.decode(value, { stream: true });
         buffer += text;
-        if (rawSample.length < 500) rawSample += text.slice(0, 500 - rawSample.length);
+        if (!sawBody && text.trim()) sawBody = true;
         const lines = buffer.split('\n');
 
         // Keep the last partial line
         buffer = lines.pop() || '';
         lines.forEach(handleLine);
+        if (doneSent) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
       }
 
       // Check remaining buffer
       if (buffer.trim()) {
         handleLine(buffer);
       }
+      if (!doneSent && errorEvent) failStream('上游返回流式错误');
 
       // 响应结束却没有任何合法 SSE 行：多半是平台把错误 JSON/HTML 用 200 返回了。
       // 抛错交给上层展示为错误气泡，而不是留给用户一个悄无声息的空白回复。
-      if (!sawData && rawSample.trim()) {
-        throw new Error(`响应不是有效的流式格式：${rawSample.trim().slice(0, 200)}`);
+      if (!sawData && sawBody) {
+        throw new Error('响应不是有效的流式格式，请检查接口地址和服务商协议');
       }
 
-      // Finally signal termination
+      // 无结束标志的 EOF 可能只收到了半截摘要，不应推进压缩进度。
+      if (!doneSent && sawData && !sawFinish) failStream('上游连接中断，回复不完整');
       sendDone();
     } finally {
       reader.releaseLock();

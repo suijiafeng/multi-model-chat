@@ -104,11 +104,12 @@ describe('anthropic protocol helpers', () => {
 
     expect(
       parseAnthropicSseEvent(
-        { type: 'error', error: { message: 'overloaded' } },
+        { type: 'error', error: { message: 'bad key custom-secret-value-999' } },
         state,
-        true
+        true,
+        'custom-secret-value-999'
       )
-    ).toEqual({ content: '上游返回错误：overloaded', meta: { isError: true } });
+    ).toEqual({ content: '上游返回错误：bad key [REDACTED]', meta: { isError: true } });
   });
 
   it('merges consecutive same-role messages, drops empty messages and leading assistant', () => {

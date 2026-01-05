@@ -13,7 +13,8 @@ export class BackendProvider extends BaseProvider {
   async complete(params, callback, signal) {
     const { messages, model, think, options = {}, profileId } = params;
     const thinkEnabled = Boolean(think);
-    const activeProfileId = profileId || getConfig().backendActiveProfileId || '';
+    // 空字符串表示发送时使用服务端默认配置，等待摘要期间的切换不应影响这次请求。
+    const activeProfileId = profileId ?? getConfig().backendActiveProfileId;
 
     let response;
     try {
@@ -47,6 +48,19 @@ export class BackendProvider extends BaseProvider {
       // 会话失效：清理本地登录态并跳登录页（流式请求走原生 fetch，不经 axios 拦截器）
       if (response.status === 401) handleSessionExpired();
       const rawBody = await response.text().catch(() => '');
+      if (response.status === 502) {
+        let code;
+        try {
+          code = JSON.parse(rawBody)?.code;
+        } catch {
+          // 反向代理返回 HTML 等非 JSON 错误体时保留通用的 HTTP 错误处理。
+        }
+        if (code === 'UPSTREAM_AUTH_FAILED') {
+          const error = new Error('模型服务鉴权失败（上游 HTTP 401），请在设置中检查 API Key');
+          error.code = code;
+          throw error;
+        }
+      }
       throw new Error(formatHttpStatusError(response.status, rawBody));
     }
 

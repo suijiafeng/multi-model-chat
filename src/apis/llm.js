@@ -14,5 +14,7 @@ export const saveBackendLlmProfiles = ({ profiles, activeProfileId }) =>
 // 密钥走 POST body，不进 URL——查询串会明文落入代理日志/浏览器网络面板。
 // 不带 model：验证接口连通并返回模型列表；带 model：让服务端向该模型发一条
 // 最小对话请求，验证模型真实可用（返回 { modelOk, elapsedMs }）
-export const testBackendLlmConfig = ({ apiUrl, apiKey, model, provider, profileId, compat }) =>
-  request.post(`${WEBUI_API_BASE_URL}/llm/models/test`, { apiUrl, apiKey, model, provider, profileId, compat });
+export const testBackendLlmConfig = ({ apiUrl, apiKey, clearApiKey, model, provider, profileId, compat }) =>
+  request.post(`${WEBUI_API_BASE_URL}/llm/models/test`, {
+    apiUrl, apiKey, clearApiKey, model, provider, profileId, compat,
+  });

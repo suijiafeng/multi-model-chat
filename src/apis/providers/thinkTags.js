@@ -17,6 +17,7 @@
 import {
   buildProviderThinkParams,
   buildSamplingParams,
+  redactSecrets,
   supportsStreamUsage,
 } from '../../../shared/llmProtocol';
 
@@ -92,7 +93,7 @@ export const deltaReasoning = (delta) => delta?.reasoning_content ?? delta?.reas
 // OpenAI 兼容 SSE 流的统一适配器：把各平台 delta 的差异
 // （reasoning_content / reasoning 字段、内联 <think> 标签、流中错误对象）
 // 吸收成 { content, meta } 块。OpenAIProvider 与 BackendProvider 共用。
-export const createSseThinkAdapter = (callback, thinkEnabled) => {
+export const createSseThinkAdapter = (callback, thinkEnabled, apiKey = '') => {
   const splitter = createThinkSplitter();
 
   // 流结束时冲刷分流器缓冲，避免尾部字符丢失
@@ -109,7 +110,9 @@ export const createSseThinkAdapter = (callback, thinkEnabled) => {
     // 流中错误对象（OpenAI 系平台在流中报错的标准形态是 data: {"error":{...}}，
     // 自建代理上游中断时也会发同形态的错误块）——标记为错误交给 UI 红色气泡展示
     if (parsed.error) {
-      const msg = parsed.error.message || JSON.stringify(parsed.error).slice(0, 200);
+      // 先处理完整错误串再截取，避免把跨越截断点的部分密钥交给 UI 和历史记录。
+      const detail = typeof parsed.error === 'string' ? parsed.error : parsed.error.message;
+      const msg = redactSecrets(detail || JSON.stringify(parsed.error), apiKey).slice(0, 200);
       return { content: `上游返回错误：${msg}`, meta: { isError: true } };
     }
 

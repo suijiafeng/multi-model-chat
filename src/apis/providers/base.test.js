@@ -52,14 +52,20 @@ describe('parseStream 格式兼容', () => {
   });
 
   it('中间坏 JSON 行跳过后继续解析', async () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const r = await run([
-      'data: {坏掉的}\n',
-      'data: {"choices":[{"delta":{"content":"后续正常"}}]}\n',
-      'data: [DONE]\n',
-    ]);
-    expect(r.out.some((o) => o.content === '后续正常')).toBe(true);
-    spy.mockRestore();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await run([
+        'data: {bad-json private-key-12345}\n',
+        'data: {"choices":[{"delta":{"content":"后续正常"}}]}\n',
+        'data: [DONE]\n',
+      ]);
+      expect(r.out.some((o) => o.content === '后续正常')).toBe(true);
+      expect(String([...warn.mock.calls, ...error.mock.calls])).not.toContain('private-key-12345');
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
   });
 
   it('dataParser 返回数组时逐块回调（可见文本 + 思考文本双通道）', async () => {
@@ -91,19 +97,38 @@ describe('parseStream 异常与中断', () => {
   });
 
   it('200 但响应体是纯 JSON 错误（无任何 SSE 行）时抛格式错误', async () => {
-    const r = await run(['{"error":{"message":"invalid api key"},"code":401}']);
+    const r = await run(['{"error":{"message":"invalid api key private-key-12345"},"code":401}']);
     expect(r.threw).toMatch(/响应不是有效的流式格式/);
+    expect(r.threw).not.toContain('private-key-12345');
   });
 
-  it('流被拦腰截断（半截 JSON、无 [DONE]）：已收内容保留且正常收尾', async () => {
+  it('流被截断时保留已收内容，回报失败且只收尾一次', async () => {
     const r = await run([
       'data: {"choices":[{"delta":{"content":"完整部分"}}]}\n',
       'data: {"choices":[{"delta":{"content":"被截',
     ]);
     expect(r.threw).toBeNull();
     expect(r.out.some((o) => o.content === '完整部分')).toBe(true);
+    expect(r.out.some((o) => o.isError)).toBe(true);
+    expect(r.out.filter((o) => o.content === '[DONE]')).toHaveLength(1);
     expect(r.out.at(-1).content).toBe('[DONE]');
   });
+
+  it.each(['event: error', 'event: error\n\ndata: [DONE]', 'event: error\ndata: [DONE]'])(
+    '没有错误详情也能识别错误事件 %s', async (sse) => {
+      const r = await run([sse]);
+      expect(r.out.filter((o) => o.isError)).toHaveLength(1);
+      expect(r.out.at(-1).content).toBe('[DONE]');
+    }
+  );
+
+  it.each(['{"type":"message_stop"}', '{"choices":[{"finish_reason":"stop"}]}'])(
+    '已收到协议结束标志时允许省略 [DONE] %s', async (json) => {
+      const r = await run([`data: ${json}`]);
+      expect(r.out.some((o) => o.isError)).toBe(false);
+      expect(r.out.at(-1).content).toBe('[DONE]');
+    }
+  );
 
   it('合法 SSE 但零内容的空回复不误报格式错误', async () => {
     const r = await run(['data: {"choices":[{"delta":{}}]}\n', 'data: [DONE]\n']);

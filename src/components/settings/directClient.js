@@ -5,11 +5,12 @@ import {
   buildProviderHeaders,
   fetchJsonWithAdaptiveRetry,
   normalizeCompat,
+  redactSecrets,
 } from '../../../shared/llmProtocol';
 import { normalizeOpenAiUrls, filterChatModels } from '../../utils/modelList';
 
 // 从任意 OpenAI 兼容或 Anthropic 平台拉取模型 id 列表（浏览器直连，用于 custom 模式）。
-export const fetchOpenAiModelIds = async (baseUrl, apiKey, apiFormat = '', compat = {}) => {
+export const fetchOpenAiModelIds = async (baseUrl, apiKey, apiFormat = '', compat = {}, abortSignal) => {
   const isAnthropic = isAnthropicApi(baseUrl, apiFormat);
   const modelsUrl = isAnthropic
     ? normalizeAnthropicUrls(baseUrl).modelsUrl
@@ -21,11 +22,13 @@ export const fetchOpenAiModelIds = async (baseUrl, apiKey, apiFormat = '', compa
     directBrowser: true,
     compat,
   });
+  const timeout = AbortSignal.timeout(10000);
+  const signal = abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout;
   let res;
   try {
-    res = await fetch(modelsUrl, { headers, signal: AbortSignal.timeout(10000) });
+    res = await fetch(modelsUrl, { headers, signal });
   } catch (error) {
-    if (error instanceof TypeError) {
+    if (error instanceof TypeError && !abortSignal?.aborted) {
       throw new Error(i18n.t('set.networkOrCorsError'));
     }
     throw error;
@@ -99,6 +102,6 @@ export const probeModelCompletion = async (
     await result.response.json();
     return Date.now() - startedAt;
   }
-  const detail = result.errorDetail || (await readProbeError(result.response));
+  const detail = redactSecrets(result.errorDetail || (await readProbeError(result.response)), apiKey);
   throw new Error(detail);
 };
