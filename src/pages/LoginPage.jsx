@@ -190,14 +190,9 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
         <div className="w-full max-w-[920px] grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-10 lg:gap-16 items-center">
           {/* 左侧：克制的编辑式产品说明（无虚假数据、无花哨渐变） */}
           <section className="space-y-6">
-            <div className="space-y-3">
-              <h1 className="font-editorial-serif text-[32px] leading-[1.2] sm:text-[40px] lg:text-[44px] tracking-[-0.02em] text-balance">
-                {t('landingHeadline')}
-              </h1>
-              <p className={`text-[15px] leading-7 max-w-[54ch] text-balance ${classes.mutedText}`}>
-                {t('landingSubtitle')}
-              </p>
-            </div>
+            <h1 className="font-editorial-serif text-[32px] leading-[1.2] sm:text-[40px] lg:text-[44px] tracking-[-0.02em] text-balance">
+              {t('landingHeadline')}
+            </h1>
 
             <ul className={`pt-4 border-t space-y-3 ${classes.hairline}`}>
               {capabilities.map(({ icon: Icon, text }) => (
@@ -224,10 +219,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
           >
             {view === 'landing' ? (
               <div className="space-y-5">
-                <div className="space-y-1">
-                  <h2 className="text-lg font-semibold tracking-tight">{t('landingActionTitle')}</h2>
-                  <p className={`text-xs leading-5 text-pretty ${classes.tertiaryText}`}>{t('landingActionHint')}</p>
-                </div>
+                <h2 className="text-lg font-semibold tracking-tight">{t('landingActionTitle')}</h2>
 
                 <div className="space-y-3.5">
                   <div className="space-y-1.5">

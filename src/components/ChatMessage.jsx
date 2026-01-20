@@ -553,9 +553,6 @@ const ChatMessage = React.memo(
                       <span className={isThinkingActive ? 'thinking-shimmer' : ''}>
                         {reasoningLabel}
                       </span>
-                      {isThinkingActive && elapsed >= 60 && (
-                        <span className={`text-xs ${classes.tertiaryText}`}>{t('thinkingHint')}</span>
-                      )}
                       <ChevronDown
                         size={14}
                         strokeWidth={1.6}

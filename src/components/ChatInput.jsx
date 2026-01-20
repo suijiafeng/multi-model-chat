@@ -421,13 +421,13 @@ const ChatInput = ({
           </div>
         </div>
       </div>
-      {/* 上下文用量条：占用 >= 50%、已压缩、已裁剪或存在可压缩消息时出现，支持一键压缩 */}
+      {/* 用量较低时可从「+」菜单手动压缩。 */}
       {contextStats &&
         contextStats.totalTokens > 0 &&
         (contextStats.droppedCount > 0 ||
           contextStats.isCompressed ||
           contextStats.ratio >= 0.5 ||
-          (canCompress && !embedded)) && (
+          isCompressing) && (
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs">
             <div className="inline-flex items-center gap-2 min-w-0">
               <div
@@ -488,12 +488,6 @@ const ChatInput = ({
             )}
           </div>
         )}
-      {/* 小屏及居中空状态收起免责提示 */}
-      {!embedded && (
-        <div className={`mt-1.5 text-center text-xs hidden sm:block ${classes.tertiaryText}`}>
-          {t('disclaimer')}
-        </div>
-      )}
     </form>
   );
 
