@@ -32,6 +32,30 @@
   contain-intrinsic-size: auto 120px;
 }
 
+.history-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 触控按钮比行距略高，展开时取消绘制裁切，避免点击区和焦点环被截掉。 */
+.message-row:is(:focus-within, [data-actions-open]) {
+  content-visibility: visible;
+  position: relative;
+  z-index: 3;
+}
+
+.message-row:is(:focus-within, [data-actions-open]) .history-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .message-row:hover .history-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 html,
 body,
 #root {

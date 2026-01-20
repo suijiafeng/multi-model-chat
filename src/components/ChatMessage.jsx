@@ -346,7 +346,9 @@ const ChatMessage = React.memo(
     );
 
     const isSheetOpen = switchModelOpen || errorSwitchOpen;
-    const containerClasses = `group ${isSheetOpen ? '' : 'message-row'} flex mb-4 min-w-0 ${isUser ? 'justify-end' : 'justify-start'}`;
+    const inlineActions = isLast || versionCount > 1;
+    const spacing = inlineActions || isEditing ? 'mb-4' : isUser ? 'pb-6' : 'pb-8';
+    const containerClasses = `group ${isSheetOpen ? '' : 'message-row'} flex min-w-0 ${spacing} ${isUser ? 'justify-end' : 'justify-start'}`;
     const contentContainerClasses = `relative flex min-w-0 flex-col ${
       isUser
         ? 'max-w-[85%] items-end sm:max-w-[72%]'
@@ -443,10 +445,8 @@ const ChatMessage = React.memo(
     const activeModelFallback = model || resolveCurrentModel();
     const showActionBar =
       !isTyping &&
-      !isCompressing &&
       !(isStreaming && isLast) &&
       (message || reasoning || errorMessage || images?.length > 0 || attachments?.length > 0);
-    const keepActionsVisible = isLast || actionsOpen || switchModelOpen || versionCount > 1;
 
     const hasSeparateError = isError && Boolean(errorMessage);
     const bodyMarkdown = hasSeparateError ? message : isError ? '' : message;
@@ -459,6 +459,7 @@ const ChatMessage = React.memo(
       <div
         ref={rowRef}
         className={containerClasses}
+        data-actions-open={actionsOpen || undefined}
         onClick={(e) => {
           if (e.target.closest('button, a, input, textarea')) return;
           if (window.getSelection?.()?.toString()) return;
@@ -800,16 +801,17 @@ const ChatMessage = React.memo(
               isTyping && <LoadingIndicator elapsed={elapsed} t={t} />
             )}
           </div>
-          {/* 操作栏：常规文档流排版避免与下一条重叠；最后一条/多版本/弹窗打开时常驻，其余悬停或点按显示 */}
+          {/* 末条和版本导航常驻。历史操作栏在行间距中展开，不改变正文或相邻消息的位置。 */}
           {showActionBar && (
             <div
-              className={`mt-1 min-h-8 flex flex-wrap items-center gap-0.5 transition-opacity duration-150 ease-out ${
-                isUser ? 'justify-end' : '-ml-1.5 justify-start'
-              } ${
-                keepActionsVisible
-                  ? 'opacity-100 pointer-events-auto'
-                  : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto [@media(hover:none)]:opacity-0 [@media(hover:none)]:pointer-events-none'
-              }`}
+              inert={isCompressing ? '' : undefined}
+              className={`flex items-center gap-0.5 transition-opacity duration-150 ease-out ${
+                inlineActions
+                  ? 'mt-1 min-h-8 flex-wrap'
+                  : `history-actions absolute top-full flex-nowrap max-sm:[&>button]:size-10 ${
+                      isUser ? 'right-0 w-max h-6 sm:[&>button]:h-6' : 'inset-x-0 h-8'
+                    }`
+              } ${isUser ? 'justify-end' : '-ml-1.5 justify-start'} ${isCompressing ? 'invisible' : ''}`}
             >
               {!isUser && versionCount > 1 && onSelectVersion && (
                 <div className={`mr-1 inline-flex items-center gap-0.5 text-xs font-mono tabular-nums select-none ${classes.mutedText}`}>
@@ -846,7 +848,7 @@ const ChatMessage = React.memo(
                   <Pencil size={15} strokeWidth={1.6} />
                 </ActionButton>
               )}
-              {!isUser && !isError && isLast && !isCompressing && onRegenerate && (
+              {!isUser && !isError && isLast && onRegenerate && (
                 <div className="relative inline-flex items-center" ref={switchModelRef}>
                   <ActionButton
                     title={t('regenerate')}
