@@ -28,8 +28,9 @@ const GenerationParamsPane = ({
   const helpTextCls = `text-xs leading-relaxed ${classes.mutedText}`;
 
   return (
-    <div className={`divide-y ${classes.divide} ${disabled ? 'opacity-50' : ''}`}>
-      <div className="pb-4 flex flex-wrap items-center justify-between gap-3">
+    <div className={`divide-y ${classes.divide}`}>
+      {disabled && <p className={`${helpTextCls} pb-3`}>{t('demoParamsDisabled')}</p>}
+      <div className={`pb-4 flex flex-wrap items-center justify-between gap-3 ${disabled ? 'pt-4' : ''}`}>
         <div>
           <div className="text-sm font-medium">{t('set.contextBudget')}</div>
           <div className={`text-xs mt-0.5 ${classes.mutedText}`}>1,000 – 200,000 tokens</div>
@@ -43,7 +44,7 @@ const GenerationParamsPane = ({
             step={1000}
             size="small"
             disabled={disabled}
-            className="w-24 tabular-nums"
+            className="w-24 max-[359px]:w-[72px] tabular-nums"
           />
           {[4000, 8000, 32000, 128000].map((preset) => (
             <button
@@ -51,7 +52,7 @@ const GenerationParamsPane = ({
               type="button"
               disabled={disabled}
               onClick={() => setContextTokens(preset)}
-              className={`h-7 rounded-[8px] border px-2 text-xs font-mono transition-colors ${classes.border} ${
+              className={`h-10 min-w-10 sm:h-7 sm:min-w-0 rounded-[8px] border px-2 text-xs font-mono transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${classes.border} ${
                 contextTokens === preset
                   ? classes.accentSoft
                   : `${classes.mutedText} ${classes.buttonHover}`
@@ -82,7 +83,7 @@ const GenerationParamsPane = ({
                     type="button"
                     disabled={disabled}
                     onClick={() => setCompressThreshold(ratio)}
-                    className={`h-7 rounded-[8px] border px-2.5 text-xs font-mono tabular-nums transition-colors ${classes.border} ${
+                    className={`h-10 sm:h-7 rounded-[8px] border px-2.5 text-xs font-mono tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${classes.border} ${
                       Math.abs((compressThreshold ?? 0.8) - ratio) < 0.01
                         ? classes.accentSoft
                         : `${classes.mutedText} ${classes.buttonHover}`
@@ -163,8 +164,6 @@ const GenerationParamsPane = ({
           />
         </div>
       </div>
-
-      {disabled && <p className={`${helpTextCls} pt-3`}>{t('demoParamsDisabled')}</p>}
     </div>
   );
 };

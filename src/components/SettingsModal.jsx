@@ -1093,12 +1093,11 @@ const SettingsModal = ({ isOpen, onClose }) => {
         },
       }}
     >
-      <div className="flex flex-col sm:flex-row max-h-[75dvh] sm:max-h-[68vh]">
+      <div className="flex flex-col sm:flex-row max-h-[min(74dvh,720px,calc(100dvh-152px))] sm:max-h-[min(68vh,720px)]">
         <SettingsNav
           providerChips={providerChips}
           activePane={activePane}
-          selectedId={selectedId}
-          selectedBackendId={selectedBackend?.id || ''}
+          selectedId={isHostedMode ? selectedBackend?.id || '' : selectedId}
           isHostedMode={isHostedMode}
           backendLoading={backendLoading}
           onSelectChip={handleSelectChip}
@@ -1107,46 +1106,44 @@ const SettingsModal = ({ isOpen, onClose }) => {
             if (isHostedMode) addBackendProfile();
             else addCustomProfile();
           }}
-          onSelectGeneration={() => setActivePane('generation')}
+          onSelectPane={setActivePane}
         />
 
-        <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5">
+        <div
+          key={activePane}
+          className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-5"
+        >
           {activePane === 'generation' ? (
-            <div className="space-y-4">
-              <h3 className="text-sm font-semibold">{t('set.generalParams')}</h3>
-              <GenerationParamsPane
-                contextTokens={contextTokens}
-                setContextTokens={setContextTokens}
-                autoCompress={autoCompress}
-                setAutoCompress={setAutoCompress}
-                compressThreshold={compressThreshold}
-                setCompressThreshold={setCompressThreshold}
-                think={think}
-                setThink={setThink}
-                reasoningEffort={reasoningEffort}
-                setReasoningEffort={setReasoningEffort}
-                temperature={temperature}
-                setTemperature={setTemperature}
-                topP={topP}
-                setTopP={setTopP}
-                maxTokens={maxTokens}
-                setMaxTokens={setMaxTokens}
-                disabled={!isHostedMode && nothingConfigured}
-                dropdownPopupClass={dropdownPopupClass}
-              />
-            </div>
+            <GenerationParamsPane
+              contextTokens={contextTokens}
+              setContextTokens={setContextTokens}
+              autoCompress={autoCompress}
+              setAutoCompress={setAutoCompress}
+              compressThreshold={compressThreshold}
+              setCompressThreshold={setCompressThreshold}
+              think={think}
+              setThink={setThink}
+              reasoningEffort={reasoningEffort}
+              setReasoningEffort={setReasoningEffort}
+              temperature={temperature}
+              setTemperature={setTemperature}
+              topP={topP}
+              setTopP={setTopP}
+              maxTokens={maxTokens}
+              setMaxTokens={setMaxTokens}
+              disabled={!isHostedMode && nothingConfigured}
+              dropdownPopupClass={dropdownPopupClass}
+            />
           ) : (
             <div className="space-y-4">
               {/* 多厂商一键预设：直接添加 OpenAI / Anthropic / Gemini / DeepSeek / 通义 / 智谱 / Kimi / OpenRouter / SiliconFlow / Groq / xAI / Ollama */}
-              <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${classes.hairline}`}>
-                <span className={`text-xs font-medium ${classes.mutedText}`}>
-                  {t('set.quickAddVendor')}
-                </span>
+              <div className={`pb-3 border-b ${classes.hairline}`}>
                 <Select
                   size="small"
                   value={null}
+                  aria-label={t('set.quickAddVendor')}
                   placeholder={t('set.pickVendorPlaceholder')}
-                  className="w-full sm:w-[220px]"
+                  className="w-full"
                   classNames={{ popup: { root: dropdownPopupClass } }}
                   disabled={isHostedMode && backendLoading}
                   onChange={(vendorId) => {
@@ -1156,11 +1153,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
                   options={VENDOR_PRESETS.map((v) => ({ value: v.id, label: v.name }))}
                 />
               </div>
-              {!isHostedMode && nothingConfigured && (selectedId === DEMO_CHIP_ID || !selected) && (
-                <div className="py-4 space-y-2">
-                  <div className="text-sm font-semibold">{t('set.demoProvider')}</div>
-                  <p className={helpTextCls}>{t('demoHint')}</p>
-                </div>
+              {!isHostedMode && (selectedId === DEMO_CHIP_ID || (nothingConfigured && !selected)) && (
+                <p className={helpTextCls}>{t('demoHint')}</p>
               )}
 
               {provider === 'custom' && selected && (
@@ -1251,16 +1245,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
                         </p>
                       )
                     }
-                    modelsPlaceholder={t('set.selectModels')}
                     modelsLoading={modelsAutoLoading}
                     onOpenModels={loadModelsOnDemand}
-                    modelsHint={
-                      selected.apiUrl?.trim() &&
-                      (selected.apiKey?.trim() || selected.hasApiKey) &&
-                      !selected.enabledModels?.length
-                        ? t('set.pickModelHint')
-                        : ''
-                    }
                     dropdownPopupClass={dropdownPopupClass}
                   />
 
@@ -1363,10 +1349,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
                               : 'https://api.openai.com/v1'
                         }
                         keySavedFallbackKey="set.keySavedOnServer"
-                        modelsPlaceholder={t('set.backendModelsSelect')}
                         modelsLoading={backendModelsLoading}
                         onOpenModels={loadBackendModelsOnDemand}
-                        modelsHint={!selectedBackend.apiUrl?.trim() ? t('set.hostedEmptyHint') : ''}
                         disabled={backendLoading}
                         dropdownPopupClass={dropdownPopupClass}
                       />

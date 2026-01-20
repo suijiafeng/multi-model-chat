@@ -452,6 +452,14 @@ body {
   color: #f4f4f5;
 }
 
+@media (max-width: 639px) {
+  /* 手机设置随表单长度伸缩，切换面板时保持顶部导航的位置。 */
+  .settings-modal-wrap.ant-modal-centered .settings-modal-split {
+    vertical-align: top;
+    margin-top: max(12px, 5dvh);
+  }
+}
+
 @media (max-width: 640px) {
   .settings-modal {
     max-width: calc(100vw - 24px);

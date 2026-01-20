@@ -52,17 +52,14 @@ export const ProviderFields = ({
   apiUrlPlaceholder,
   keySavedFallbackKey,
   keyWarning,
-  modelsPlaceholder,
   modelsLoading,
   onOpenModels,
-  modelsHint,
   disabled = false,
   dropdownPopupClass,
 }) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
   const labelCls = `block text-xs font-medium ${classes.mutedText}`;
-  const helpTextCls = `text-xs leading-relaxed ${classes.mutedText}`;
   const inputCls = `text-sm tabular-nums ${classes.themeTransition} ${classes.input}`;
 
   return (
@@ -135,7 +132,7 @@ export const ProviderFields = ({
           }}
           loading={modelsLoading}
           notFoundContent={modelsLoading ? t('set.fetchingModels') : undefined}
-          placeholder={modelsPlaceholder}
+          placeholder={t('set.selectModels')}
           disabled={disabled}
           className={`w-full ${inputCls}`}
           classNames={{ popup: { root: dropdownPopupClass } }}
@@ -144,7 +141,6 @@ export const ProviderFields = ({
           allowClear
           tokenSeparators={[',']}
         />
-        {modelsHint && <p className={helpTextCls}>{modelsHint}</p>}
       </div>
     </>
   );
