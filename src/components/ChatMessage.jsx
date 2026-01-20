@@ -29,6 +29,8 @@ import {
   ServerCrash,
   FileWarning,
   Plus,
+  Minimize2,
+  X,
 } from 'lucide-react';
 import MarkdownRenderer from './MarkdownRenderer';
 import { ModelPickerPanel } from './ModelSelector';
@@ -133,7 +135,7 @@ const ActionButton = ({ title, onClick, disabled = false, classes, children }) =
     aria-label={title}
     disabled={disabled}
     onClick={onClick}
-    className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-1.5 text-xs transition-colors duration-150 ease-out disabled:opacity-35 disabled:cursor-not-allowed ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
+    className={`inline-flex h-8 min-w-8 max-sm:h-9 max-sm:min-w-9 items-center justify-center rounded-[8px] px-1.5 text-xs transition-colors duration-150 ease-out disabled:opacity-35 disabled:cursor-not-allowed ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
   >
     {children}
   </button>
@@ -145,6 +147,7 @@ const ChatMessage = React.memo(
     reasoning,
     thinkingMs,
     model,
+    showModelLabel = false,
     errorMessage,
     messageId,
     isTyping,
@@ -153,6 +156,9 @@ const ChatMessage = React.memo(
     isLast = false,
     isStreaming = false,
     canContinue = false,
+    canCompress = false,
+    isCompressing = false,
+    onCompressAndRetry,
     images,
     attachments,
     usage,
@@ -266,10 +272,10 @@ const ChatMessage = React.memo(
           setSwitchModelOpen(false);
         }
       };
-      document.addEventListener('mousedown', onPointer);
+      document.addEventListener('pointerdown', onPointer);
       document.addEventListener('keydown', onKeyDown);
       return () => {
-        document.removeEventListener('mousedown', onPointer);
+        document.removeEventListener('pointerdown', onPointer);
         document.removeEventListener('keydown', onKeyDown);
       };
     }, [switchModelOpen]);
@@ -286,10 +292,10 @@ const ChatMessage = React.memo(
           setErrorSwitchOpen(false);
         }
       };
-      document.addEventListener('mousedown', onPointer);
+      document.addEventListener('pointerdown', onPointer);
       document.addEventListener('keydown', onKeyDown);
       return () => {
-        document.removeEventListener('mousedown', onPointer);
+        document.removeEventListener('pointerdown', onPointer);
         document.removeEventListener('keydown', onKeyDown);
       };
     }, [errorSwitchOpen]);
@@ -321,6 +327,7 @@ const ChatMessage = React.memo(
     };
 
     const submitEdit = () => {
+      if (isCompressing || isStreaming) return;
       const next = editText.trim();
       setIsEditing(false);
       if (next && next !== message) {
@@ -338,7 +345,8 @@ const ChatMessage = React.memo(
       [activeArtifactId, onOpenArtifact, messageId, isTyping]
     );
 
-    const containerClasses = `group message-row flex mb-4 min-w-0 ${isUser ? 'justify-end' : 'justify-start'}`;
+    const isSheetOpen = switchModelOpen || errorSwitchOpen;
+    const containerClasses = `group ${isSheetOpen ? '' : 'message-row'} flex mb-4 min-w-0 ${isUser ? 'justify-end' : 'justify-start'}`;
     const contentContainerClasses = `relative flex min-w-0 flex-col ${
       isUser
         ? 'max-w-[85%] items-end sm:max-w-[72%]'
@@ -348,8 +356,8 @@ const ChatMessage = React.memo(
       min-w-0 max-w-full text-[15px] leading-7
       ${
         isUser
-          ? `px-4 py-2.5 rounded-[20px] ${
-              isDark ? 'bg-[#2a2a27] text-[#f4f3ef]' : 'bg-[#efeee9] text-[#181816]'
+          ? `px-4 py-2.5 rounded-[16px] rounded-br-[4px] ${
+              isDark ? 'bg-[#272521] text-[#f3efe7]' : 'bg-[#e9e3d8] text-[#1f1d1a]'
             }`
           : `w-full bg-transparent px-0 py-1 ${classes.bodyText}`
       }
@@ -361,8 +369,8 @@ const ChatMessage = React.memo(
         <div className={containerClasses}>
           <div className="flex flex-col items-stretch w-[min(720px,85%)]">
             <div
-              className={`rounded-[20px] border px-3.5 py-2.5 ${classes.border} ${
-                isDark ? 'bg-[#2a2a27]' : 'bg-[#efeee9]'
+              className={`rounded-[16px] border px-3.5 py-2.5 ${classes.border} ${
+                isDark ? 'bg-[#272521]' : 'bg-[#e9e3d8]'
               }`}
             >
               <textarea
@@ -400,7 +408,7 @@ const ChatMessage = React.memo(
                   <button
                     type="button"
                     onClick={submitEdit}
-                    disabled={!editText.trim()}
+                    disabled={isCompressing || isStreaming || !editText.trim()}
                     className={`min-h-9 rounded-[10px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 ${classes.accentBtn}`}
                   >
                     {t('saveResend')}
@@ -435,6 +443,7 @@ const ChatMessage = React.memo(
     const activeModelFallback = model || resolveCurrentModel();
     const showActionBar =
       !isTyping &&
+      !isCompressing &&
       !(isStreaming && isLast) &&
       (message || reasoning || errorMessage || images?.length > 0 || attachments?.length > 0);
     const keepActionsVisible = isLast || actionsOpen || switchModelOpen || versionCount > 1;
@@ -516,7 +525,7 @@ const ChatMessage = React.memo(
                     type="button"
                     onClick={() => setUserExpanded((v) => !v)}
                     className={`mt-1.5 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-4 transition-colors ${classes.mutedText} ${
-                      isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                      isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]'
                     } ${classes.focusRing}`}
                   >
                     <span>{userExpanded ? t('showLess') : t('showMore')}</span>
@@ -525,13 +534,19 @@ const ChatMessage = React.memo(
               </div>
             ) : message || reasoning || errorMessage ? (
               <>
+                {showModelLabel && model && (
+                  <div className={`mb-1.5 flex items-center gap-1.5 font-mono text-[11px] leading-none select-none ${classes.tertiaryText}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${classes.accentDot}`} aria-hidden="true" />
+                    <span className="truncate">{model}</span>
+                  </div>
+                )}
                 {reasoning && (
                   <div className="mb-3 space-y-2 text-xs leading-5 tabular-nums">
                     <button
                       type="button"
                       onClick={() => setReasoningExpanded((v) => !v)}
                       className={`inline-flex items-center gap-1.5 text-sm font-medium select-none transition-colors ${classes.mutedText} ${
-                        isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                        isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]'
                       }`}
                     >
                       <span className={isThinkingActive ? 'thinking-shimmer' : ''}>
@@ -604,7 +619,7 @@ const ChatMessage = React.memo(
 
                     {!isTyping && (
                       <div className="flex flex-wrap items-center gap-2 pl-6 text-xs">
-                        {errorInfo.primaryAction === 'retry' && isLast && onRegenerate && (
+                        {errorInfo.primaryAction === 'retry' && isLast && !isCompressing && onRegenerate && (
                           <button
                             type="button"
                             onClick={() => onRegenerate()}
@@ -624,18 +639,33 @@ const ChatMessage = React.memo(
                             <span>{t('openModelSettings')}</span>
                           </button>
                         )}
+                        {errorInfo.primaryAction === 'new_chat' && canCompress && isLast && onCompressAndRetry && (
+                          <button
+                            type="button"
+                            disabled={isCompressing}
+                            onClick={onCompressAndRetry}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors duration-150 disabled:opacity-50 ${classes.accentBtn} ${classes.focusRing}`}
+                          >
+                            <Minimize2 size={13} strokeWidth={1.6} />
+                            <span>{isCompressing ? t('compressing') : t('compressAndRetry')}</span>
+                          </button>
+                        )}
                         {errorInfo.primaryAction === 'new_chat' && onNewChat && (
                           <button
                             type="button"
                             onClick={onNewChat}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors duration-150 ${classes.accentBtn} ${classes.focusRing}`}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors duration-150 ${
+                              canCompress && isLast && onCompressAndRetry
+                                ? `border ${classes.border} ${classes.text} ${classes.buttonHover}`
+                                : classes.accentBtn
+                            } ${classes.focusRing}`}
                           >
                             <Plus size={13} strokeWidth={1.6} />
                             <span>{t('newChat')}</span>
                           </button>
                         )}
 
-                        {errorInfo.showSwitchModel && isLast && onRegenerate && (
+                        {errorInfo.showSwitchModel && isLast && !isCompressing && onRegenerate && (
                           <div className="relative" ref={errorSwitchRef}>
                             <button
                               type="button"
@@ -651,33 +681,52 @@ const ChatMessage = React.memo(
                               />
                             </button>
                             {errorSwitchOpen && (
-                              <div
-                                className={`absolute bottom-full left-0 mb-2 z-30 w-[268px] max-w-[calc(100vw-48px)] flex flex-col overflow-hidden rounded-2xl ${classes.menu} ${classes.text}`}
-                              >
-                                <div className={`px-3 pt-2.5 pb-1 text-xs font-medium ${classes.tertiaryText}`}>
-                                  {t('retryWithModel')}
-                                </div>
-                                <ModelPickerPanel
-                                  compact
-                                  providerName={providerName}
-                                  config={llmConfig}
-                                  currentModel={activeModelFallback}
-                                  onSelect={(nextModel) => {
-                                    setErrorSwitchOpen(false);
-                                    onRegenerate({ model: nextModel });
-                                  }}
-                                  onProfileSelect={(profileId, nextModel) => {
-                                    setErrorSwitchOpen(false);
-                                    onRegenerate({ model: nextModel, profileId });
-                                  }}
-                                  onClose={() => setErrorSwitchOpen(false)}
+                              <>
+                                <div
+                                  aria-hidden="true"
+                                  onClick={() => setErrorSwitchOpen(false)}
+                                  className={`fixed inset-0 z-40 sm:hidden ${
+                                    isDark ? 'bg-black/60' : 'bg-[#1f1d1a]/30'
+                                  }`}
                                 />
-                              </div>
+                                <div
+                                  className={`fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:absolute z-50 sm:z-30 sm:w-[276px] max-h-[60dvh] flex flex-col overflow-hidden rounded-[14px] ${classes.menu} ${classes.text}`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
+                                    <span className={`text-xs font-medium ${classes.tertiaryText}`}>
+                                      {t('retryWithModel')}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label={t('close')}
+                                      onClick={() => setErrorSwitchOpen(false)}
+                                      className={`sm:hidden -mr-1.5 inline-flex h-10 w-10 items-center justify-center rounded-[8px] transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                                    >
+                                      <X size={16} strokeWidth={1.7} />
+                                    </button>
+                                  </div>
+                                  <ModelPickerPanel
+                                    compact
+                                    providerName={providerName}
+                                    config={llmConfig}
+                                    currentModel={activeModelFallback}
+                                    onSelect={(nextModel) => {
+                                      setErrorSwitchOpen(false);
+                                      onRegenerate({ model: nextModel });
+                                    }}
+                                    onProfileSelect={(profileId, nextModel) => {
+                                      setErrorSwitchOpen(false);
+                                      onRegenerate({ model: nextModel, profileId });
+                                    }}
+                                    onClose={() => setErrorSwitchOpen(false)}
+                                  />
+                                </div>
+                              </>
                             )}
                           </div>
                         )}
 
-                        {isLast && canContinue && bodyMarkdown && onContinue && (
+                        {isLast && !isCompressing && canContinue && bodyMarkdown && onContinue && (
                           <button
                             type="button"
                             onClick={onContinue}
@@ -688,7 +737,7 @@ const ChatMessage = React.memo(
                           </button>
                         )}
 
-                        {errorInfo.primaryAction !== 'retry' && isLast && onRegenerate && (
+                        {errorInfo.primaryAction !== 'retry' && isLast && !isCompressing && onRegenerate && (
                           <button
                             type="button"
                             onClick={() => onRegenerate()}
@@ -797,7 +846,7 @@ const ChatMessage = React.memo(
                   <Pencil size={15} strokeWidth={1.6} />
                 </ActionButton>
               )}
-              {!isUser && !isError && isLast && onRegenerate && (
+              {!isUser && !isError && isLast && !isCompressing && onRegenerate && (
                 <div className="relative inline-flex items-center" ref={switchModelRef}>
                   <ActionButton
                     title={t('regenerate')}
@@ -812,37 +861,56 @@ const ChatMessage = React.memo(
                     aria-label={t('retryWithModel')}
                     aria-expanded={switchModelOpen}
                     onClick={() => setSwitchModelOpen((v) => !v)}
-                    className={`-ml-1 inline-flex h-8 w-5 items-center justify-center rounded-md transition-colors duration-150 ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
+                    className={`-ml-0.5 max-sm:ml-0 inline-flex h-8 w-6 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-[8px] transition-colors duration-150 ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
                   >
                     <ChevronDown
-                      size={12}
+                      size={13}
                       strokeWidth={1.7}
                       className={`transition-transform duration-150 ${switchModelOpen ? 'rotate-180' : ''}`}
                     />
                   </button>
                   {switchModelOpen && (
-                    <div
-                      className={`absolute bottom-full left-0 mb-2 z-30 w-[268px] max-w-[calc(100vw-32px)] flex flex-col overflow-hidden rounded-2xl ${classes.menu} ${classes.text}`}
-                    >
-                      <div className={`px-3 pt-2.5 pb-1 text-xs font-medium ${classes.tertiaryText}`}>
-                        {t('retryWithModel')}
-                      </div>
-                      <ModelPickerPanel
-                        compact
-                        providerName={providerName}
-                        config={llmConfig}
-                        currentModel={activeModelFallback}
-                        onSelect={(nextModel) => {
-                          setSwitchModelOpen(false);
-                          onRegenerate({ model: nextModel });
-                        }}
-                        onProfileSelect={(profileId, nextModel) => {
-                          setSwitchModelOpen(false);
-                          onRegenerate({ model: nextModel, profileId });
-                        }}
-                        onClose={() => setSwitchModelOpen(false)}
+                    <>
+                      <div
+                        aria-hidden="true"
+                        onClick={() => setSwitchModelOpen(false)}
+                        className={`fixed inset-0 z-40 sm:hidden ${
+                          isDark ? 'bg-black/60' : 'bg-[#1f1d1a]/30'
+                        }`}
                       />
-                    </div>
+                      <div
+                        className={`fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:absolute z-50 sm:z-30 sm:w-[276px] max-h-[60dvh] flex flex-col overflow-hidden rounded-[14px] ${classes.menu} ${classes.text}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
+                          <span className={`text-xs font-medium ${classes.tertiaryText}`}>
+                            {t('retryWithModel')}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={t('close')}
+                            onClick={() => setSwitchModelOpen(false)}
+                            className={`sm:hidden -mr-1.5 inline-flex h-10 w-10 items-center justify-center rounded-[8px] transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            <X size={16} strokeWidth={1.7} />
+                          </button>
+                        </div>
+                        <ModelPickerPanel
+                          compact
+                          providerName={providerName}
+                          config={llmConfig}
+                          currentModel={activeModelFallback}
+                          onSelect={(nextModel) => {
+                            setSwitchModelOpen(false);
+                            onRegenerate({ model: nextModel });
+                          }}
+                          onProfileSelect={(profileId, nextModel) => {
+                            setSwitchModelOpen(false);
+                            onRegenerate({ model: nextModel, profileId });
+                          }}
+                          onClose={() => setSwitchModelOpen(false)}
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -872,10 +940,10 @@ const ChatMessage = React.memo(
                     type="button"
                     title={t('deleteMsg')}
                     aria-label={t('deleteMsg')}
-                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-150 ease-out ${classes.focusRing} ${
+                    className={`inline-flex h-8 w-8 max-sm:h-9 max-sm:w-9 items-center justify-center rounded-[8px] transition-colors duration-150 ease-out ${classes.focusRing} ${
                       isDark
-                        ? 'text-[#a3a19a] hover:text-red-400 hover:bg-[#252522]'
-                        : 'text-[#63615b] hover:text-red-600 hover:bg-[#eae8e2]'
+                        ? 'text-[#aba59a] hover:text-[#e58f82] hover:bg-[#22201d]'
+                        : 'text-[#59544c] hover:text-[#9e3528] hover:bg-[#e5dfd3]'
                     }`}
                   >
                     <Trash2 size={15} strokeWidth={1.6} />

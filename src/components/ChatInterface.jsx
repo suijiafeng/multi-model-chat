@@ -9,8 +9,10 @@ import {
   getMessageVersions,
   getActiveVersionIndex,
 } from '../hooks';
+import { captureChatTarget } from '../apis/chat';
 import { classifyError } from '../utils/errorDisplay';
 import { extractArtifactsFromText } from '../utils/artifacts';
+import { estimateContentTokens } from '../utils/context';
 import {
   readImageFile,
   readAttachmentFile,
@@ -25,8 +27,12 @@ import ChatInput from '../components/ChatInput';
 import SystemPromptModal from '../components/SystemPromptModal';
 import SettingsModal from '../components/SettingsModal';
 import ArtifactPanel from '../components/ArtifactPanel';
+import ContextSummaryBar from '../components/ContextSummaryBar';
 import { useTheme } from '../contexts/ThemeContext';
-import { createSession, getSessionById, setSessionSystemPrompt } from '../store/db';
+import {
+  createSession,
+  setSessionSystemPrompt,
+} from '../store/db';
 import {
   useLlmConfig,
   resolveCurrentModel,
@@ -45,6 +51,13 @@ const ChatInterface = () => {
   // 直接从路由参数派生，天然避免"sessionId 先是 null 再变成 chatId"的中间态——
   // 那个中间态会让空会话欢迎页闪现一下再切回消息列表（页面抖动）
   const sessionId = chatId || null;
+  const activeSessionIdRef = useRef(sessionId);
+  useLayoutEffect(() => {
+    activeSessionIdRef.current = sessionId;
+    return () => {
+      activeSessionIdRef.current = undefined;
+    };
+  }, [sessionId]);
   // 用于触发 Sidebar 重新加载会话列表
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
@@ -66,30 +79,6 @@ const ChatInterface = () => {
   const handleSessionTouched = useCallback(() => {
     setSidebarRefreshKey((k) => k + 1);
   }, []);
-
-  // 每会话系统提示词：支持 /new 发送前预填，创建会话时一并落库；切换会话时从 DB 读取
-  const [systemPrompt, setSystemPrompt] = useState('');
-  const preserveSystemPromptForRef = useRef(null);
-  useEffect(() => {
-    let cancelled = false;
-    if (!sessionId) {
-      setSystemPrompt('');
-      return undefined;
-    }
-    if (preserveSystemPromptForRef.current === sessionId) {
-      preserveSystemPromptForRef.current = null;
-      return undefined;
-    }
-    setSystemPrompt('');
-    getSessionById(sessionId)
-      .then((session) => {
-        if (!cancelled) setSystemPrompt(session?.systemPrompt || '');
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId]);
 
   const [isSystemPromptOpen, setIsSystemPromptOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -116,27 +105,17 @@ const ChatInterface = () => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
 
-  const handleSystemPromptChange = useCallback(
-    (next) => {
-      setSystemPrompt(next);
-      if (!next.trim()) setSysPreviewOpen(false);
-      if (sessionId) {
-        setSessionSystemPrompt(sessionId, next).catch((error) => {
-          console.error('Error saving system prompt:', error);
-          antdMessage.warning(t('systemPromptSaveFailed'));
-        });
-      }
-    },
-    [sessionId, t]
-  );
-
-  const { isOnline, justReconnected } = useNetworkStatus();
-
   const {
+    systemPrompt,
+    setSystemPrompt,
+    compressionState,
     messages,
     input,
     setInput,
     isStreaming,
+    isCompressing,
+    canCompress,
+    compressContext,
     handleChatCompletion,
     messagesEndRef,
     cancelChatCompletion,
@@ -155,7 +134,26 @@ const ChatInterface = () => {
     deleteMessage,
     autoFollowRef,
     contextStats,
-  } = useChat(currentModel, sessionId, handleSessionTouched, systemPrompt);
+  } = useChat(currentModel, sessionId, handleSessionTouched);
+
+  const handleSystemPromptChange = useCallback(
+    (next) => {
+      setSystemPrompt(next);
+      if (!next.trim()) setSysPreviewOpen(false);
+      if (sessionId) {
+        setSessionSystemPrompt(sessionId, next).catch((error) => {
+          console.error('Error saving system prompt:', error);
+          antdMessage.warning(t('systemPromptSaveFailed'));
+        });
+      }
+    },
+    [sessionId, t, setSystemPrompt]
+  );
+
+  const { isOnline, justReconnected } = useNetworkStatus();
+
+  const handleUpdateSummaryText = (editedText) => compressContext({ editedText });
+  const handleClearSummary = () => compressContext({ editedText: '' });
 
   const handleBranchFromMessage = useCallback(
     async (messageId) => {
@@ -323,7 +321,7 @@ const ChatInterface = () => {
 
   const sendMessage = useCallback(
     async (text) => {
-      if (isSendingRef.current || isStreaming) return;
+      if (isSendingRef.current || isStreaming || isCompressing) return;
       if (sessionId && !initialLoaded) return;
 
       const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
@@ -350,16 +348,15 @@ const ChatInterface = () => {
       isSendingRef.current = true;
       setIsSubmitting(true);
       try {
+        const target = captureChatTarget(currentModel);
         // 如果是新对话，先在 DB 创建 session 再跳转
         let activeSessionId = sessionId;
         let isNewSession = false;
         if (!activeSessionId) {
           const session = await createSession(t('newChatTitle'), currentModel, systemPrompt);
+          if (activeSessionIdRef.current !== sessionId) return;
           activeSessionId = session.id;
           isNewSession = true;
-          if (systemPrompt.trim()) {
-            preserveSystemPromptForRef.current = activeSessionId;
-          }
           // 跳转到持久化 URL（路由变化会触发 useEffect 更新 sessionId state）
           navigate(`/c/${activeSessionId}`, { replace: true });
           setSidebarRefreshKey((k) => k + 1);
@@ -373,16 +370,36 @@ const ChatInterface = () => {
           { role: 'user', content: buildUserContent(text, imagesToSend, filesToSend) },
         ];
 
-        // 触发发送前立即清空待发附件（createSession 失败时会走 catch 保留原附件）
-        setPendingImages([]);
-        setPendingFiles([]);
+        // 可选自动压缩：达到设定阈值（计入即将发送的消息 token）且存在可压缩旧轮次时先压缩再发送；失败自动降级裁剪不阻塞发送
+        let compressionOverride = null;
+        const outgoingContent = conversation.at(-1).content;
+        const projectedTokens = (contextStats?.keptTokens || 0) + estimateContentTokens(outgoingContent);
+        const budget = contextStats?.budget || llmConfig.contextTokens || 8000;
+        if (
+          !isNewSession &&
+          llmConfig.autoCompress &&
+          canCompress &&
+          !contextStats?.boundaryMissing &&
+          projectedTokens >= budget * (llmConfig.compressThreshold || 0.8)
+        ) {
+          const result = await compressContext({ silent: true, target });
+          if (result.cancelled || activeSessionIdRef.current !== activeSessionId) return;
+          compressionOverride = result.next;
+        }
 
         // 发送新消息时无条件恢复滚动跟随
         autoFollowRef.current = true;
         // 新建会话时直接传入 activeSessionId，绕过 state 异步更新避免竞态
         await handleChatCompletion(text, conversation, isNewSession ? activeSessionId : undefined, {
+          target,
           images: imagesToSend,
           attachments: filesToSend,
+          rawMessagesOverride: isNewSession ? [] : messages,
+          onAccepted: () => {
+            setPendingImages((list) => list.filter((image) => !imagesToSend.includes(image)));
+            setPendingFiles((list) => list.filter((file) => !filesToSend.includes(file)));
+          },
+          ...(compressionOverride ? { compressionOverride } : {}),
         });
       } catch (error) {
         console.error('Error sending message:', error);
@@ -397,6 +414,7 @@ const ChatInterface = () => {
       sessionId,
       initialLoaded,
       isStreaming,
+      isCompressing,
       currentModel,
       systemPrompt,
       handleChatCompletion,
@@ -405,6 +423,12 @@ const ChatInterface = () => {
       pendingImages,
       pendingFiles,
       autoFollowRef,
+      llmConfig.autoCompress,
+      llmConfig.compressThreshold,
+      llmConfig.contextTokens,
+      canCompress,
+      compressContext,
+      contextStats,
       t,
     ]
   );
@@ -695,6 +719,29 @@ const ChatInterface = () => {
   const isDemo = providerMode === 'demo';
   const suggestions = isDemo ? DEMO_PROMPTS : getPromptTemplates(t);
 
+  // 多模型会话识别：会话内出现多个不同模型时，直接展示模型标识，无需悬停
+  const hasMultipleModels = useMemo(() => {
+    const models = new Set();
+    for (const m of messages) {
+      if (m && !m.isUser && m.model) models.add(m.model);
+      if (models.size > 1) return true;
+    }
+    return false;
+  }, [messages]);
+
+  const handleCompressAndRetry = useCallback(async () => {
+    const expectedId = activeSessionIdRef.current;
+    const target = captureChatTarget(currentModel);
+    const { next: compressed } = await compressContext({ target });
+    if (!compressed || activeSessionIdRef.current !== expectedId) return;
+    await regenerate({ target, compressionOverride: compressed });
+  }, [compressContext, regenerate, currentModel]);
+
+  const compressedBoundaryIdx = useMemo(() => {
+    if (!compressionState.contextSummary || !compressionState.compressedUntilId) return -1;
+    return messages.findIndex((m) => m && m.id === compressionState.compressedUntilId);
+  }, [messages, compressionState.contextSummary, compressionState.compressedUntilId]);
+
   if (isSidebarOpen === null) return null;
 
   return (
@@ -732,11 +779,11 @@ const ChatInterface = () => {
             className={`flex items-center justify-center gap-2 border-b px-4 py-2 text-xs font-medium transition-colors duration-150 ${
               !isOnline
                 ? isDark
-                  ? 'border-[#4a3935] bg-[#2f2624] text-[#f6dfd8]'
-                  : 'border-[#e8d5cf] bg-[#faf3f1] text-[#6d3224]'
+                  ? 'border-[#5a3b34] bg-[#2a1f1c] text-[#f3dcd6]'
+                  : 'border-[#e4cbc4] bg-[#f8efec] text-[#7a291e]'
                 : isDark
-                ? 'border-emerald-900/50 bg-emerald-950/50 text-emerald-300'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                ? 'border-[#2f543e] bg-[#1b2920] text-[#79be92]'
+                : 'border-[#c5dccb] bg-[#ebf3ed] text-[#2b6944]'
             }`}
           >
             {!isOnline ? (
@@ -765,13 +812,13 @@ const ChatInterface = () => {
                     <div className="flex flex-1 items-center justify-center py-12">
                       <div
                         role="alert"
-                        className={`w-full max-w-[440px] rounded-2xl border px-5 py-5 space-y-3 text-center ${
+                        className={`w-full max-w-[440px] rounded-[10px] border px-5 py-5 space-y-3 text-center ${
                           isDark
-                            ? 'bg-[#2f2624] border-[#4a3935]'
-                            : 'bg-[#faf3f1] border-[#e8d5cf]'
+                            ? 'bg-[#2a1f1c] border-[#5a3b34]'
+                            : 'bg-[#f8efec] border-[#e4cbc4]'
                         }`}
                       >
-                        <div className={`text-sm font-semibold ${isDark ? 'text-[#f6dfd8]' : 'text-[#4f261c]'}`}>
+                        <div className={`text-sm font-semibold ${isDark ? 'text-[#f3dcd6]' : 'text-[#5b2017]'}`}>
                           {t('loadHistoryFailed')}
                         </div>
                         <p className={`text-xs leading-5 ${classes.mutedText}`}>
@@ -781,7 +828,7 @@ const ChatInterface = () => {
                           <button
                             type="button"
                             onClick={retryLoadMessages}
-                            className={`inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${classes.accentBtn} ${classes.focusRing}`}
+                            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${classes.accentBtn} ${classes.focusRing}`}
                           >
                             <RefreshCw size={13} strokeWidth={1.6} />
                             <span>{t('retry')}</span>
@@ -789,7 +836,7 @@ const ChatInterface = () => {
                           <button
                             type="button"
                             onClick={() => navigate('/new')}
-                            className={`inline-flex items-center gap-1.5 rounded-[10px] border px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
+                            className={`inline-flex items-center gap-1.5 rounded-[8px] border px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
                           >
                             <Plus size={13} strokeWidth={1.6} />
                             <span>{t('newChat')}</span>
@@ -811,7 +858,7 @@ const ChatInterface = () => {
                         setInput={setInput}
                         handleSubmit={handleSubmit}
                         isStreaming={isStreaming}
-                        isSubmitting={isSubmitting || (Boolean(sessionId) && !initialLoaded)}
+                        isSubmitting={isSubmitting || isCompressing || (Boolean(sessionId) && !initialLoaded)}
                         pendingImages={pendingImages}
                         pendingFiles={pendingFiles}
                         onAddFiles={addFiles}
@@ -854,7 +901,7 @@ const ChatInterface = () => {
                               className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors duration-150 ${classes.buttonHover} ${classes.focusRing}`}
                             >
                               <span
-                                className={`h-1.5 w-1.5 rounded-full ${isDark ? 'bg-[#8ab4f8]' : 'bg-[#2659b8]'}`}
+                                className={`h-1.5 w-1.5 rounded-full ${classes.accentDot}`}
                                 aria-hidden="true"
                               />
                               <span>{t('systemPromptActive')}</span>
@@ -876,7 +923,7 @@ const ChatInterface = () => {
                                 type="button"
                                 onClick={() => setIsSettingsOpen(true)}
                                 className={`underline underline-offset-4 transition-colors duration-150 ${
-                                  isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                                  isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]'
                                 } ${classes.focusRing}`}
                               >
                                 {t('configureModel')}
@@ -887,7 +934,7 @@ const ChatInterface = () => {
                       )}
                       {sysPreviewOpen && Boolean(systemPrompt.trim()) && (
                         <div
-                          className={`mt-3 w-full max-w-[520px] rounded-xl border px-4 py-3 text-left text-xs leading-6 ${classes.panel} ${classes.hairline} ${classes.mutedText}`}
+                          className={`mt-3 w-full max-w-[520px] rounded-[10px] border px-4 py-3 text-left text-xs leading-6 ${classes.panel} ${classes.hairline} ${classes.mutedText}`}
                         >
                           <div className="whitespace-pre-wrap break-words">{systemPrompt.trim()}</div>
                           <div className="mt-2 flex justify-end">
@@ -895,7 +942,7 @@ const ChatInterface = () => {
                               type="button"
                               onClick={() => setIsSystemPromptOpen(true)}
                               className={`underline underline-offset-4 transition-colors ${
-                                isDark ? 'hover:text-[#f4f3ef]' : 'hover:text-[#181816]'
+                                isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]'
                               } ${classes.focusRing}`}
                             >
                               {t('edit')}
@@ -906,37 +953,69 @@ const ChatInterface = () => {
                     </div>
                   </div>
                 )}
-                {messages.map((message, index) => (
-                  <ChatMessage
-                    key={message.id}
-                    messageId={message.id}
-                    message={message.text}
-                    reasoning={message.reasoning}
-                    thinkingMs={message.thinkingMs}
-                    model={message.model}
-                    errorMessage={message.errorMessage}
-                    isUser={message.isUser}
-                    isError={message.isError}
-                    isStreaming={isStreaming}
-                    isTyping={!message.isUser && index === messages.length - 1 && isStreaming}
-                    isLast={index === messages.length - 1}
-                    canContinue={canContinue}
-                    images={message.images}
-                    attachments={message.attachments}
-                    usage={message.usage}
-                    versionCount={message.isUser ? 1 : getMessageVersions(message).length}
-                    activeVersionIndex={message.isUser ? 0 : getActiveVersionIndex(message)}
-                    onSelectVersion={switchVersion}
-                    onBranch={handleBranchFromMessage}
-                    onRegenerate={regenerate}
-                    onContinue={continueGeneration}
-                    onEdit={editAndResend}
-                    onDelete={deleteMessage}
-                    onOpenSettings={() => setIsSettingsOpen(true)}
-                    onNewChat={() => navigate('/new')}
-                    activeArtifactId={activeArtifactId}
-                    onOpenArtifact={openArtifact}
+                {compressionState.contextSummary && compressedBoundaryIdx < 0 && messages.length > 0 && (
+                  <ContextSummaryBar
+                    contextSummary={compressionState.contextSummary}
+                    compressedCount={compressionState.compressedCount}
+                    savedTokens={contextStats?.savedTokens || 0}
+                    canCompress={canCompress}
+                    boundaryMissing={Boolean(contextStats?.boundaryMissing)}
+                    isCompressing={isCompressing}
+                    disabled={isStreaming}
+                    onCompressMore={() => compressContext()}
+                    onUpdateSummary={handleUpdateSummaryText}
+                    onClearSummary={handleClearSummary}
                   />
+                )}
+                {messages.map((message, index) => (
+                  <div key={message.id}>
+                    <ChatMessage
+                      messageId={message.id}
+                      message={message.text}
+                      reasoning={message.reasoning}
+                      thinkingMs={message.thinkingMs}
+                      model={message.model}
+                      showModelLabel={hasMultipleModels && !message.isUser && Boolean(message.model)}
+                      errorMessage={message.errorMessage}
+                      isUser={message.isUser}
+                      isError={message.isError}
+                      isStreaming={isStreaming}
+                      isTyping={!message.isUser && index === messages.length - 1 && isStreaming}
+                      isLast={index === messages.length - 1}
+                      canContinue={canContinue}
+                      canCompress={canCompress && !contextStats?.boundaryMissing}
+                      isCompressing={isCompressing}
+                      onCompressAndRetry={handleCompressAndRetry}
+                      images={message.images}
+                      attachments={message.attachments}
+                      usage={message.usage}
+                      versionCount={message.isUser ? 1 : getMessageVersions(message).length}
+                      activeVersionIndex={message.isUser ? 0 : getActiveVersionIndex(message)}
+                      onSelectVersion={switchVersion}
+                      onBranch={handleBranchFromMessage}
+                      onRegenerate={regenerate}
+                      onContinue={continueGeneration}
+                      onEdit={editAndResend}
+                      onDelete={deleteMessage}
+                      onOpenSettings={() => setIsSettingsOpen(true)}
+                      onNewChat={() => navigate('/new')}
+                      activeArtifactId={activeArtifactId}
+                      onOpenArtifact={openArtifact}
+                    />
+                    {compressedBoundaryIdx === index && compressionState.contextSummary && (
+                      <ContextSummaryBar
+                        contextSummary={compressionState.contextSummary}
+                        compressedCount={compressionState.compressedCount}
+                        savedTokens={contextStats?.savedTokens || 0}
+                        canCompress={canCompress}
+                        isCompressing={isCompressing}
+                        disabled={isStreaming}
+                        onCompressMore={() => compressContext()}
+                        onUpdateSummary={handleUpdateSummaryText}
+                        onClearSummary={handleClearSummary}
+                      />
+                    )}
+                  </div>
                 ))}
                 <div ref={messagesEndRef} />
               </div>
@@ -959,10 +1038,10 @@ const ChatInterface = () => {
           </div>
           {isDraggingFiles && (
             <div
-              className={`pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed backdrop-blur-[1px] ${
+              className={`pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-[14px] border-2 border-dashed ${
                 isDark
-                  ? 'border-[#8ab4f8] bg-[#8ab4f8]/10 text-[#8ab4f8]'
-                  : 'border-[#2659b8] bg-[#2659b8]/10 text-[#2659b8]'
+                  ? 'border-[#82ba97] bg-[#191816]/88 text-[#82ba97]'
+                  : 'border-[#2b5c42] bg-[#f7f5f0]/88 text-[#2b5c42]'
               }`}
             >
               <Upload size={26} strokeWidth={1.6} />
@@ -975,7 +1054,7 @@ const ChatInterface = () => {
               setInput={setInput}
               handleSubmit={handleSubmit}
               isStreaming={isStreaming}
-              isSubmitting={isSubmitting || (Boolean(sessionId) && !initialLoaded)}
+              isSubmitting={isSubmitting || isCompressing || (Boolean(sessionId) && !initialLoaded)}
               pendingImages={pendingImages}
               pendingFiles={pendingFiles}
               onAddFiles={addFiles}
@@ -984,6 +1063,9 @@ const ChatInterface = () => {
               isReadingFiles={isReadingFiles}
               visionWarning={pendingImages.length > 0 && !isLikelyVisionModel(currentModel)}
               contextStats={contextStats}
+              canCompress={canCompress && !contextStats?.boundaryMissing}
+              isCompressing={isCompressing}
+              onCompressContext={() => compressContext()}
               showSystemPrompt={true}
               hasSystemPrompt={Boolean(systemPrompt)}
               onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}

@@ -1,10 +1,15 @@
-import { useState, useEffect, useRef, useCallback, useReducer, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useReducer, useMemo } from 'react';
 import { message as antdMessage } from 'antd';
 import { v4 as uuidv4 } from 'uuid';
-import { generateChatCompletion, generateTitle } from '../apis/chat';
+import {
+  captureChatTarget,
+  generateChatCompletion,
+  generateTitle,
+} from '../apis/chat';
 import {
   saveMessageToDB,
   loadMessagesBySessionPaged,
+  loadAllMessagesForSession,
   updateSessionTitle,
   touchSession,
   deleteMessageFromDB,
@@ -13,9 +18,15 @@ import {
   getSessionById,
 } from '../store/db';
 import { getConfig, useLlmConfig } from '../store/llmConfig';
-import { trimConversationWithStats, estimateTokens } from '../utils/context';
+import { estimateTokens } from '../utils/context';
+import {
+  buildCompressionSlice,
+  composeContextWithSummary,
+  shouldInvalidateSummary,
+} from '../utils/contextCompression';
 import { buildUserContent } from '../utils/attachments';
 import i18n from '../locales/i18n';
+import { EMPTY_COMPRESSION, readSummary, updateSessionSummary } from './sessionSummary';
 
 // 消息落库的兜底封装：写入失败（最常见是 base64 图片撑爆存储配额）时
 // 提示用户但不抛出——本地持久化失败不应该中断正在进行的对话流
@@ -272,17 +283,38 @@ export const isStaleSessionRequest = ({
   requestSessionId,
 }) => cancelled || currentVersion !== requestVersion || currentSessionId !== requestSessionId;
 
-export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt = '') => {
+export const useChat = (currentModel, sessionId, onSessionTouched) => {
+  const [systemPrompt, setSystemPrompt] = useState('');
+  const [compressionState, setCompressionState] = useState(EMPTY_COMPRESSION);
   const [messages, dispatchMessages] = useReducer(messagesReducer, []);
   const llmConfig = useLlmConfig();
   const [input, setInput] = useState('');
+  const [lang, setLang] = useState(() => i18n.language || 'zh');
+  useEffect(() => {
+    if (typeof i18n.on !== 'function') return undefined;
+    const onLanguageChanged = (lng) => setLang(lng || 'zh');
+    i18n.on('languageChanged', onLanguageChanged);
+    return () => {
+      i18n.off?.('languageChanged', onLanguageChanged);
+    };
+  }, []);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isCompressing, setIsCompressing] = useState(false);
   // 上一次生成被用户手动停止且已有部分内容时为 true，此时展示"继续生成"入口
   const [canContinue, setCanContinue] = useState(false);
   const messagesEndRef = useRef(null);
   const sessionIdRef = useRef(sessionId);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  const compressionRef = useRef(EMPTY_COMPRESSION);
+  const applySummary = useCallback((next) => {
+    compressionRef.current = next;
+    setCompressionState(next);
+  }, []);
   // 新建会话首次发消息时，直接在内存里持有消息，跳过 DB 重读
-  const skipNextLoadRef = useRef(false);
+  const skipNextLoadRef = useRef(null);
   // 记录当前这个 hook 实例正在追踪的流式请求：{ messageId, sessionId, controller, getContent }
   // 这是"有没有请求在飞、属于哪个会话"的唯一数据来源
   const streamingRef = useRef(null);
@@ -318,15 +350,52 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
   const loadingMoreRef = useRef(false);
   const actionInFlightRef = useRef(false);
 
-  useEffect(() => {
+  // 取消已经离开的会话的摘要请求，A → B → A 时也不能复用旧结果。
+  const summaryRequestRef = useRef(null);
+  useLayoutEffect(() => {
     sessionIdRef.current = sessionId;
+    setIsCompressing(false);
+    return () => {
+      if (summaryRequestRef.current) {
+        summaryRequestRef.current.abort();
+        summaryRequestRef.current = null;
+        actionInFlightRef.current = false;
+      }
+    };
   }, [sessionId]);
+
+  // 写入失败的消息仍留在屏幕上。此时不能用存储快照压缩或自动重载覆盖它。
+  const unsavedIdsRef = useRef(new Set());
+  const persistVisibleMessage = useCallback(async (message, id) => {
+    const saved = await persistMessage(message, id);
+    if (sessionIdRef.current === id) {
+      if (saved) unsavedIdsRef.current.delete(message.id);
+      else unsavedIdsRef.current.add(message.id);
+    }
+    return saved;
+  }, []);
+
+  // SSE 回调不会等待异步落库。按会话串行保存回复，读快照和修改消息前等写入完成。
+  const replyWritesRef = useRef(new Map());
+  const saveReply = useCallback((reply, id) => {
+    const writes = replyWritesRef.current;
+    const previous = writes.get(id) || Promise.resolve();
+    const write = previous.then(() => persistVisibleMessage(reply, id));
+    writes.set(id, write);
+    if (sessionIdRef.current === id && compressionRef.current.compressedUntilId === reply.id) {
+      applySummary(EMPTY_COMPRESSION);
+    }
+    return write.finally(() => {
+      if (writes.get(id) === write) writes.delete(id);
+    });
+  }, [applySummary, persistVisibleMessage]);
 
   // 中止一个流式请求，并把它已经生成的部分内容（含思考过程）保存下来。
   // 不管是用户主动点"停止"、切换到了别的会话，还是组件被卸载，统一走这一个函数，
   // 保证"离开一个还在生成中的会话"时的行为是一致、可预期的，不会丢内容。
   const abortAndPersistPending = useCallback((pending) => {
     if (!pending) return;
+    pending.flush?.();
     pending.controller?.abort();
     const partialText = pending.getContent();
     const partialReasoning = pending.getReasoning?.() || '';
@@ -354,7 +423,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       const syncedVersions = baseVersions
         ? baseVersions.map((v, i) => (i === versionIdx ? partialSnapshot : v))
         : null;
-      saveMessageToDB(
+      saveReply(
         {
           id: pending.messageId,
           text: partialText,
@@ -372,7 +441,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         .then(() => onSessionTouchedRef.current?.())
         .catch((error) => console.error('Error saving partial message:', error));
     }
-  }, []);
+  }, [saveReply]);
 
   // 是否跟随滚动到底部：用户在生成中主动向上滚动阅读时置 false，
   // 回到底部附近后恢复 true（由 ChatInterface 的滚动监听维护）
@@ -398,8 +467,13 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     const version = ++loadVersionRef.current;
     loadingMoreRef.current = false;
     let cancelled = false;
+    const skipLoad = sessionId && skipNextLoadRef.current === sessionId;
+    skipNextLoadRef.current = null;
+    if (!skipLoad) unsavedIdsRef.current.clear();
 
     if (!sessionId) {
+      setSystemPrompt('');
+      applySummary(EMPTY_COMPRESSION);
       dispatchMessages({ type: 'CLEAR_HISTORY' });
       setHasMore(false);
       setIsLoadingMore(false);
@@ -410,8 +484,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       };
     }
     // 新建会话首次发送时已在内存中持有消息，跳过 DB 重读避免竞态
-    if (skipNextLoadRef.current) {
-      skipNextLoadRef.current = false;
+    if (skipLoad) {
       setHasMore(false);
       setIsLoadingMore(false);
       setLoadError(null);
@@ -420,6 +493,8 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         cancelled = true;
       };
     }
+    setSystemPrompt('');
+    applySummary(EMPTY_COMPRESSION);
     setInitialLoaded(false);
     setLoadError(null);
     // 先清空上一个会话残留的消息，避免切换/刷新时短暂显示错误内容；
@@ -430,8 +505,49 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     const load = async () => {
       setIsLoadingMore(true);
       try {
+        await replyWritesRef.current.get(targetSessionId);
+        if (cancelled) return;
         const PAGE_SIZE = 30;
-        const history = await loadMessagesBySessionPaged(targetSessionId, PAGE_SIZE, 0);
+        const BOUNDARY_PAGE_SIZE = 200;
+        const [sessionMeta, firstPage] = await Promise.all([
+          getSessionById(targetSessionId),
+          loadMessagesBySessionPaged(targetSessionId, PAGE_SIZE, 0),
+        ]);
+        if (!sessionMeta) throw new Error(i18n.t('loadHistoryFailed'));
+        let history = firstPage;
+        let gotFullPage = history.length === PAGE_SIZE;
+
+        // 边界在首屏之前时，按服务端允许的最大页长向上定位，不在第 600 条截断。
+        const boundaryId = sessionMeta?.contextSummary ? sessionMeta?.compressedUntilId || '' : '';
+        while (
+          boundaryId &&
+          gotFullPage &&
+          !history.some((m) => m && m.id === boundaryId)
+        ) {
+          if (
+            isStaleSessionRequest({
+              cancelled,
+              currentVersion: loadVersionRef.current,
+              requestVersion: version,
+              currentSessionId: sessionIdRef.current,
+              requestSessionId: targetSessionId,
+            })
+          ) {
+            return;
+          }
+          const older = await loadMessagesBySessionPaged(
+            targetSessionId,
+            BOUNDARY_PAGE_SIZE,
+            history.length
+          );
+          if (!older.length) {
+            gotFullPage = false;
+            break;
+          }
+          history = [...older, ...history];
+          gotFullPage = older.length === BOUNDARY_PAGE_SIZE;
+        }
+
         if (
           isStaleSessionRequest({
             cancelled,
@@ -443,8 +559,10 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         ) {
           return;
         }
+        applySummary(readSummary(sessionMeta));
+        setSystemPrompt(sessionMeta.systemPrompt || '');
         dispatchMessages({ type: 'SET_MESSAGES', payload: history });
-        setHasMore(history.length === PAGE_SIZE);
+        setHasMore(gotFullPage);
         // 最后一条是被中断的 AI 半成品回复 → 恢复"继续生成"入口
         const last = history[history.length - 1];
         if (last && !last.isUser && last.interrupted && last.text) {
@@ -482,7 +600,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     return () => {
       cancelled = true;
     };
-  }, [sessionId, reloadSeq]);
+  }, [sessionId, reloadSeq, applySummary]);
 
   // 加载更多历史消息
   // 返回值：本次实际加载到的历史消息条数（0 表示没有更多/未加载到新内容）
@@ -560,9 +678,10 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       baseVersions = null,
       activeVersionIndex = null,
       previousVersionIndex = null,
-      modelOverride = '',
-      profileIdOverride = undefined,
+      target = captureChatTarget(currentModel),
       titlePrompt = null,
+      rawMessagesOverride = null,
+      compressionOverride = null,
     }) => {
       // 兜底：理论上不应该出现"上一个请求还没清理掉就开始新请求"，万一发生先结束它
       if (streamingRef.current) {
@@ -574,7 +693,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       setIsStreaming(true);
       setCanContinue(false);
 
-      const effectiveModel = modelOverride || currentModel;
+      const effectiveModel = target.model;
       let aiMessageContent = existingText;
       let aiReasoningContent = existingReasoning;
       let aiErrorMessage = '';
@@ -598,10 +717,21 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         reasoningEffort,
         contextTokens,
       } = getConfig();
-      const trimStats = trimConversationWithStats(
-        withSystemPrompt(conversation, systemPromptRef.current),
-        contextTokens
-      );
+      const savedCompression = compressionOverride || compressionRef.current;
+      // 分支或删除尾部消息后，正在重写的回复可能正好是原摘要的最后一条。
+      const activeCompression = savedCompression.compressedUntilId === aiMessageId
+        ? EMPTY_COMPRESSION
+        : savedCompression;
+      const trimStats = composeContextWithSummary({
+        systemPrompt: systemPromptRef.current,
+        contextSummary: activeCompression.contextSummary,
+        compressedUntilId: activeCompression.compressedUntilId,
+        compressedCount: activeCompression.compressedCount,
+        rawMessages: rawMessagesOverride ?? messagesRef.current,
+        conversation,
+        maxTokens: contextTokens,
+        lang: i18n.language,
+      });
       streamingRef.current = {
         messageId: aiMessageId,
         sessionId: activeSessionId,
@@ -618,7 +748,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       };
       // 判断"这次回调是否还对应着 hook 当前在追踪的请求"——
       // 避免一个已经被切走/取消的旧请求在竞态情况下反过来覆盖新请求的状态
-      const isCurrent = () => streamingRef.current?.messageId === aiMessageId;
+      const isCurrent = () => streamingRef.current?.controller === abortController;
 
       // 节流批量写入 state：模型/演示 provider 是逐字符或逐 token 回调的，
       // 如果每个字符都单独 dispatch 一次，Markdown 渲染层（react-markdown）会在
@@ -630,6 +760,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       let pendingReasoningChunk = '';
       let flushTimer = null;
       const flushPending = () => {
+        if (flushTimer) clearTimeout(flushTimer);
         flushTimer = null;
         if (pendingReasoningChunk) {
           const toFlush = pendingReasoningChunk;
@@ -642,6 +773,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           dispatchMessages({ type: 'UPDATE_MESSAGE', id: aiMessageId, payload: toFlush });
         }
       };
+      streamingRef.current.flush = flushPending;
       const scheduleFlush = () => {
         if (flushTimer) return;
         flushTimer = setTimeout(flushPending, 50);
@@ -666,29 +798,25 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         await generateChatCompletion(
           {
             stream: true,
-            model: effectiveModel,
+            ...target,
             messages: trimStats.messages,
             options: { temperature, topP, maxTokens, reasoningEffort },
             think,
-            ...(profileIdOverride !== undefined ? { profileId: profileIdOverride } : {}),
             session_id: activeSessionId,
             chat_id: activeSessionId,
             id: uuidv4(),
           },
           async (chunk, meta) => {
+            if (!isCurrent()) return;
             if (chunk === '[DONE]') {
               // 请求正常结束，看门狗不用再守了（不重启，直接清掉）
               clearTimeout(stallTimer);
 
               // 结束前把节流缓冲区里还没落地的最后一小段内容 flush 掉，避免丢字
-              if (flushTimer) clearTimeout(flushTimer);
               flushPending();
 
-              const wasCurrent = isCurrent();
-              if (wasCurrent) {
-                setIsStreaming(false);
-                streamingRef.current = null;
-              }
+              setIsStreaming(false);
+              streamingRef.current = null;
 
               const durationMs = Date.now() - startedAt;
               const estOut = estimateTokens(aiMessageContent);
@@ -731,7 +859,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
 
               // 流式生成中途出错且已有部分正文：允许用户点「继续生成」接续写完
               const hasPartialAfterError = hadError && Boolean(aiMessageContent.trim());
-              if (hasPartialAfterError && wasCurrent) {
+              if (hasPartialAfterError) {
                 setCanContinue(true);
               }
 
@@ -756,7 +884,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
                 : null;
 
               // interrupted: 中途报错保留的半成品标记为 true，正常完成时显式清为 false
-              await persistMessage(
+              await saveReply(
                 {
                   id: aiMessageId,
                   text: aiMessageContent,
@@ -781,7 +909,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
               if (titlePrompt) {
                 try {
                   const titleResponse = await generateTitle({
-                    model: effectiveModel,
+                    ...target,
                     prompt: titlePrompt,
                     chat_id: activeSessionId,
                   });
@@ -808,7 +936,6 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
               clearTimeout(stallTimer);
 
               // 错误前先把已缓冲的正常内容 flush 掉，保证两者不会被合并进同一次 dispatch
-              if (flushTimer) clearTimeout(flushTimer);
               flushPending();
 
               hadError = true;
@@ -843,24 +970,19 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           abortController.signal
         );
       } catch (error) {
-        // 请求已经以异常告终（包括看门狗触发的超时中止），不再需要看门狗
-        clearTimeout(stallTimer);
-
-        // 无论是被中止还是意外抛错，都把缓冲区里还没上屏的内容 flush 掉，
-        // 避免"停止生成"那一刻恰好卡在节流窗口内，界面短暂丢失最后几个字
-        if (flushTimer) clearTimeout(flushTimer);
-        flushPending();
-
         if (error.name !== 'AbortError') {
           console.error('Error generating chat completion:', error);
         }
+      } finally {
+        clearTimeout(stallTimer);
         if (isCurrent()) {
+          flushPending();
           setIsStreaming(false);
           streamingRef.current = null;
         }
       }
     },
-    [currentModel, abortAndPersistPending]
+    [currentModel, abortAndPersistPending, saveReply]
   );
 
   const handleChatCompletion = useCallback(
@@ -870,7 +992,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       try {
         // directSessionId：新建会话时由外部直接传入，避免等待 React state 更新
         if (directSessionId) {
-          skipNextLoadRef.current = true; // 告知 load effect 跳过本次 DB 重读
+          skipNextLoadRef.current = directSessionId;
           sessionIdRef.current = directSessionId; // 立即更新 ref，无需等 useEffect
           loadVersionRef.current += 1; // 使之前任何在途旧会话加载失效
         }
@@ -878,6 +1000,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         if (!activeSessionId) return;
 
         // extras.images / extras.attachments：随消息持久化，展示与后续重发都用得到
+        const target = extras.target || captureChatTarget(currentModel);
         const nowMs = Date.now();
         const userMessage = {
           id: uuidv4(),
@@ -891,14 +1014,16 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           id: uuidv4(),
           text: '',
           isUser: false,
-          model: currentModel,
+          model: target.model,
           timestamp: new Date(nowMs + 1).toISOString(),
         };
 
         dispatchMessages({ type: 'ADD_MESSAGE', payload: userMessage });
         dispatchMessages({ type: 'ADD_MESSAGE', payload: aiMessage });
-        setInput('');
-        await persistMessage(userMessage, activeSessionId);
+        // 等待建会话或自动摘要期间用户仍可继续编辑草稿。
+        setInput((draft) => (draft === input ? '' : draft));
+        extras.onAccepted?.();
+        await persistVisibleMessage(userMessage, activeSessionId);
 
         if (sessionIdRef.current !== activeSessionId) return;
 
@@ -907,6 +1032,9 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           aiMessageId: aiMessage.id,
           activeSessionId,
           existingTimestamp: aiMessage.timestamp,
+          target,
+          rawMessagesOverride: extras.rawMessagesOverride ?? null,
+          compressionOverride: extras.compressionOverride ?? null,
           // 首轮对话（会话里只有这一条用户消息）结束后自动生成标题
           titlePrompt: conversation.length === 1 ? input : null,
         });
@@ -914,7 +1042,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         actionInFlightRef.current = false;
       }
     },
-    [runCompletion, currentModel]
+    [runCompletion, currentModel, persistVisibleMessage]
   );
 
   // 重新生成最后一条 AI 回复（支持指定模型/服务商重试，保留历史版本供 < 1/N > 切换）
@@ -924,15 +1052,12 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       const activeSessionId = sessionIdRef.current;
       if (!activeSessionId || messages.length === 0) return;
 
-      const modelOverride =
-        options && typeof options === 'object' && typeof options.model === 'string'
-          ? options.model
-          : '';
-      const profileIdOverride =
-        options && typeof options === 'object' && options.profileId !== undefined
-          ? options.profileId
-          : undefined;
-      const targetModel = modelOverride || currentModel;
+      const target = options?.target || captureChatTarget(options?.model || currentModel, options?.profileId);
+      const compressionOverride =
+        options && typeof options === 'object' && options.compressionOverride
+          ? options.compressionOverride
+          : null;
+      const targetModel = target.model;
 
       actionInFlightRef.current = true;
       try {
@@ -983,8 +1108,9 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           baseVersions,
           activeVersionIndex,
           previousVersionIndex,
-          modelOverride: targetModel,
-          profileIdOverride,
+          target,
+          rawMessagesOverride: contextMessages,
+          ...(compressionOverride ? { compressionOverride } : {}),
         });
       } finally {
         actionInFlightRef.current = false;
@@ -1002,16 +1128,27 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       const target = messages.find((m) => m.id === messageId);
       if (!target || target.isUser) return;
       const updated = selectMessageVersion(target, nextIndex);
-      if (updated === target) return;
+      if (updated === target || getActiveVersionIndex(updated) === getActiveVersionIndex(target)) return;
 
-      dispatchMessages({ type: 'SELECT_VERSION', id: messageId, index: nextIndex });
-      const last = messages[messages.length - 1];
-      if (last && last.id === messageId) {
-        setCanContinue(Boolean(updated.interrupted && updated.text));
+      const version = loadVersionRef.current;
+      actionInFlightRef.current = true;
+      try {
+        await replyWritesRef.current.get(activeSessionId);
+        if (version !== loadVersionRef.current || activeSessionId !== sessionIdRef.current) return;
+        if (!(await persistMessage(updated, activeSessionId))) return;
+        if (version !== loadVersionRef.current || activeSessionId !== sessionIdRef.current) return;
+        if (shouldInvalidateSummary(messages, messageId, compressionRef.current.compressedUntilId)) {
+          applySummary(EMPTY_COMPRESSION);
+        }
+        dispatchMessages({ type: 'SELECT_VERSION', id: messageId, index: nextIndex });
+        if (messages.at(-1)?.id === messageId) {
+          setCanContinue(Boolean(updated.interrupted && updated.text));
+        }
+      } finally {
+        actionInFlightRef.current = false;
       }
-      await persistMessage(updated, activeSessionId);
     },
-    [messages, isStreaming]
+    [messages, isStreaming, applySummary]
   );
 
   // 从任意消息处创建分支新对话（复制 0..idx 到新会话）
@@ -1020,29 +1157,48 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
       if (isStreaming || actionInFlightRef.current || streamingRef.current) return null;
       const activeSessionId = sessionIdRef.current;
       if (!activeSessionId) return null;
-      const idx = messages.findIndex((m) => m.id === messageId);
-      if (idx === -1) return null;
+      const version = loadVersionRef.current;
+      actionInFlightRef.current = true;
       try {
-        const source = await getSessionById(activeSessionId).catch(() => null);
+        await replyWritesRef.current.get(activeSessionId);
+        const [source, history] = await Promise.all([
+          getSessionById(activeSessionId),
+          loadAllMessagesForSession(activeSessionId),
+        ]);
+        if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return null;
+        const idx = history.findIndex((m) => m.id === messageId);
+        if (!source || idx === -1) throw new Error(i18n.t('loadHistoryFailed'));
         const baseTitle = source?.title || i18n.t('newChatTitle');
         const suffix = i18n.t('branchTitleSuffix');
         const branchTitle = baseTitle.endsWith(suffix) ? baseTitle : `${baseTitle}${suffix}`;
+        const comp = readSummary(source);
+        const validAll = history.filter((m) => m && !m.isError);
+        const boundaryIdx = comp.compressedUntilId
+          ? validAll.findIndex((m) => m.id === comp.compressedUntilId)
+          : -1;
+        const targetValidIdx = validAll.findIndex((m) => m.id === messageId);
+        const keepSummary = Boolean(
+          comp.contextSummary && boundaryIdx >= 0 && targetValidIdx >= boundaryIdx
+        );
         const { session } = await duplicateSessionBranch({
           sourceSessionId: activeSessionId,
-          messages: messages.slice(0, idx + 1),
+          messages: history.slice(0, idx + 1),
           title: branchTitle,
           model: currentModel,
           systemPrompt: systemPromptRef.current,
+          compressionState: keepSummary ? comp : null,
         });
         onSessionTouchedRef.current?.();
-        return session;
+        return version === loadVersionRef.current ? session : null;
       } catch (error) {
         console.error('Error branching session:', error);
         antdMessage.error(i18n.t('actionFailed', { msg: error.message || i18n.t('somethingWentWrong') }));
         return null;
+      } finally {
+        actionInFlightRef.current = false;
       }
     },
-    [messages, isStreaming, currentModel]
+    [isStreaming, currentModel]
   );
 
   // 编辑一条已发送的用户消息并分叉重发：
@@ -1058,6 +1214,10 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
 
       actionInFlightRef.current = true;
       try {
+        const target = captureChatTarget(currentModel);
+        const version = loadVersionRef.current;
+        await replyWritesRef.current.get(activeSessionId);
+        if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return;
         const edited = messages[idx];
         const idsAfter = messages.slice(idx + 1).map((msg) => msg.id);
         try {
@@ -1071,7 +1231,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           antdMessage.error(i18n.t('editMessageFailed'));
           return;
         }
-        if (sessionIdRef.current !== activeSessionId) return;
+        if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return;
 
         dispatchMessages({ type: 'TRUNCATE_AFTER', id: messageId });
         dispatchMessages({ type: 'SET_TEXT', id: messageId, payload: newText });
@@ -1085,6 +1245,16 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         };
         dispatchMessages({ type: 'ADD_MESSAGE', payload: aiMessage });
 
+        const comp = compressionRef.current || EMPTY_COMPRESSION;
+        const invalidateSummary = shouldInvalidateSummary(
+          messages,
+          messageId,
+          comp.compressedUntilId
+        );
+        if (invalidateSummary) {
+          applySummary(EMPTY_COMPRESSION);
+        }
+
         const conversation = [
           ...toConversation(messages.slice(0, idx)),
           { role: 'user', content: buildUserContent(newText, edited.images, edited.attachments) },
@@ -1094,6 +1264,9 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
           aiMessageId: aiMessage.id,
           activeSessionId,
           existingTimestamp: aiMessage.timestamp,
+          target,
+          rawMessagesOverride: messages.slice(0, idx),
+          ...(invalidateSummary ? { compressionOverride: EMPTY_COMPRESSION } : {}),
           // 编辑的是会话第一条消息时，重新生成标题
           titlePrompt: idx === 0 ? newText : null,
         });
@@ -1101,7 +1274,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         actionInFlightRef.current = false;
       }
     },
-    [messages, isStreaming, runCompletion, currentModel]
+    [messages, isStreaming, runCompletion, currentModel, applySummary]
   );
 
   // 继续生成：上次被手动停止后，让模型从中断处接着写。
@@ -1128,7 +1301,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
         existingTimestamp: last.timestamp || null,
         baseVersions: nextVersions,
         activeVersionIndex: activeIdx,
-        modelOverride: last.model || currentModel,
+        target: captureChatTarget(currentModel),
       });
     } finally {
       actionInFlightRef.current = false;
@@ -1138,16 +1311,100 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
   // 删除单条消息（内存 + DB）。生成中不允许删除，避免与流式写入竞态
   const deleteMessage = useCallback(
     async (messageId) => {
-      if (isStreaming) return;
+      if (isStreaming || actionInFlightRef.current || streamingRef.current) return;
+      const activeSessionId = sessionIdRef.current;
+      if (!activeSessionId) return;
+      const version = loadVersionRef.current;
+      actionInFlightRef.current = true;
       try {
-        await deleteMessageFromDB(messageId, sessionIdRef.current);
+        const comp = compressionRef.current || EMPTY_COMPRESSION;
+        const invalidateSummary = shouldInvalidateSummary(
+          messagesRef.current,
+          messageId,
+          comp.compressedUntilId
+        );
+        await replyWritesRef.current.get(activeSessionId);
+        if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return;
+        await deleteMessageFromDB(messageId, activeSessionId);
+        if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return;
         dispatchMessages({ type: 'REMOVE_MESSAGE', id: messageId });
+        if (invalidateSummary) {
+          applySummary(EMPTY_COMPRESSION);
+        }
       } catch (error) {
+        if (sessionIdRef.current !== activeSessionId) return;
         console.error('Error deleting message:', error);
         antdMessage.error(i18n.t('actionFailed', { msg: error.message || i18n.t('somethingWentWrong') }));
+      } finally {
+        actionInFlightRef.current = false;
       }
     },
-    [isStreaming]
+    [isStreaming, applySummary]
+  );
+
+  // 手动编辑、移除和自动生成共用一个写入口。只有普通生成失败才允许降级裁剪。
+  const compressContext = useCallback(
+    async ({ useLocal = false, silent = false, target = captureChatTarget(currentModel), editedText } = {}) => {
+      const activeSessionId = sessionIdRef.current;
+      if (!activeSessionId || actionInFlightRef.current || streamingRef.current || isStreaming) {
+        return { cancelled: true };
+      }
+      const controller = new AbortController();
+      summaryRequestRef.current = controller;
+      actionInFlightRef.current = true;
+      setIsCompressing(true);
+      try {
+        await replyWritesRef.current.get(activeSessionId);
+        if (controller.signal.aborted) return { cancelled: true };
+        if (messagesRef.current.some((message) => unsavedIdsRef.current.has(message.id))) {
+          if (!silent) antdMessage.warning(i18n.t('compressUnsaved'));
+          return {};
+        }
+        const result = await updateSessionSummary({
+          sessionId: activeSessionId,
+          current: compressionRef.current,
+          loadedMessages: messagesRef.current,
+          target,
+          signal: controller.signal,
+          contextTokens: getConfig().contextTokens,
+          useLocal,
+          editedText,
+        });
+        if (controller.signal.aborted) return { cancelled: true };
+        if (!result) {
+          if (!silent) antdMessage.info(i18n.t('compressNothing'));
+          return {};
+        }
+        applySummary(result.next);
+        if (editedText === '') {
+          antdMessage.success(i18n.t('contextRestored'));
+        } else if (editedText === undefined) {
+          antdMessage.success(i18n.t(silent ? 'autoCompressTriggered' : 'compressSuccess', {
+            n: result.addedCount,
+          }));
+        }
+        return result;
+      } catch (error) {
+        if (controller.signal.aborted) return { cancelled: true };
+        if (error.status === 409 || error.response?.status === 409) {
+          antdMessage.warning(i18n.t('compressHistoryChanged'));
+          retryLoadMessages();
+          return { cancelled: true };
+        }
+        if (!silent) {
+          antdMessage.error(editedText !== undefined ? i18n.t('compressSaveFailed') :
+            i18n.t('compressFailed', { msg: error?.message || i18n.t('somethingWentWrong') }));
+        }
+        return {};
+      } finally {
+        if (summaryRequestRef.current === controller) {
+          summaryRequestRef.current = null;
+          actionInFlightRef.current = false;
+          setIsCompressing(false);
+        }
+      }
+    },
+    [currentModel, isStreaming, applySummary, retryLoadMessages]
   );
 
   const cancelChatCompletion = useCallback(() => {
@@ -1178,16 +1435,48 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     abortAndPersistPending(pending);
   }, [abortAndPersistPending]);
 
+  const activeComp = compressionState;
+  const compressionSlice = useMemo(
+    () =>
+      buildCompressionSlice(messages, {
+        compressedUntilId: activeComp.compressedUntilId,
+      }),
+    [messages, activeComp.compressedUntilId]
+  );
+
   const contextStats = useMemo(() => {
-    const conv = withSystemPrompt(toConversation(messages), systemPrompt);
-    return trimConversationWithStats(conv, llmConfig.contextTokens);
-  }, [messages, systemPrompt, llmConfig.contextTokens]);
+    const conv = toConversation(messages);
+    return composeContextWithSummary({
+      systemPrompt,
+      contextSummary: activeComp.contextSummary,
+      compressedUntilId: activeComp.compressedUntilId,
+      compressedCount: activeComp.compressedCount,
+      rawMessages: messages,
+      conversation: conv,
+      maxTokens: llmConfig.contextTokens,
+      lang,
+    });
+  }, [
+    messages,
+    systemPrompt,
+    activeComp.contextSummary,
+    activeComp.compressedUntilId,
+    activeComp.compressedCount,
+    llmConfig.contextTokens,
+    lang,
+  ]);
 
   return {
+    systemPrompt,
+    setSystemPrompt,
+    compressionState,
     messages,
     input,
     setInput,
     isStreaming,
+    isCompressing,
+    canCompress: compressionSlice.hasCompressible,
+    compressContext,
     handleChatCompletion,
     messagesEndRef,
     cancelChatCompletion,
@@ -1196,7 +1485,7 @@ export const useChat = (currentModel, sessionId, onSessionTouched, systemPrompt 
     loadMoreMessages,
     loadError,
     retryLoadMessages,
-    initialLoaded,
+    initialLoaded: initialLoaded && !loadError,
     // 消息级交互
     canContinue,
     regenerate,

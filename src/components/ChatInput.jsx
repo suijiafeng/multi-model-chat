@@ -12,6 +12,7 @@ import {
   Lightbulb,
   ChevronDown,
   Check,
+  Minimize2,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
@@ -34,6 +35,10 @@ const ChatInput = ({
   isReadingFiles = false,
   visionWarning = false,
   contextStats = null,
+  // 上下文压缩入口
+  canCompress = false,
+  isCompressing = false,
+  onCompressContext,
   // 每会话系统提示词入口（支持 /new 与已持久化的会话）
   showSystemPrompt = false,
   hasSystemPrompt = false,
@@ -153,10 +158,10 @@ const ChatInput = ({
         </div>
       )}
       <div
-        className={`rounded-[24px] px-3 py-2 transition-shadow ${classes.elevated} ${classes.themeTransition} ${
+        className={`rounded-[18px] border px-3 py-2 transition-[border-color,box-shadow,background-color] duration-150 ease-out ${classes.elevated} ${classes.border} ${
           isDark
-            ? 'shadow-[0_4px_16px_rgba(0,0,0,0.28),0_0_0_0.5px_rgba(244,243,239,0.11)] focus-within:shadow-[0_4px_18px_rgba(0,0,0,0.34),0_0_0_1px_rgba(138,180,248,0.55)]'
-            : 'shadow-[0_2px_8px_rgba(24,24,22,0.05),0_0_0_0.5px_rgba(24,24,22,0.10)] focus-within:shadow-[0_4px_14px_rgba(24,24,22,0.08),0_0_0_1px_rgba(38,89,184,0.45)]'
+            ? 'shadow-[0_6px_18px_-8px_rgba(0,0,0,0.45)] focus-within:border-[#82ba97]/70'
+            : 'shadow-[0_4px_14px_-8px_rgba(31,29,26,0.12)] focus-within:border-[#2b5c42]/65'
         }`}
       >
         {/* 附件预览区 */}
@@ -226,7 +231,7 @@ const ChatInput = ({
                 handleSubmit(e);
               }}
               className={`block w-full resize-none overflow-hidden bg-transparent text-[16px] sm:text-[15px] leading-6 outline-none ${classes.text} ${
-                isDark ? 'placeholder:text-[#7d7b74]' : 'placeholder:text-[#87857e]'
+                isDark ? 'placeholder:text-[#857f74]' : 'placeholder:text-[#787166]'
               }`}
               placeholder={t('enterMessage')}
             />
@@ -253,7 +258,7 @@ const ChatInput = ({
                   title={t('moreActions')}
                   aria-label={t('moreActions')}
                   aria-expanded={isPlusMenuOpen}
-                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-out ${classes.focusRing} ${
+                  className={`inline-flex h-8 w-8 max-sm:h-10 max-sm:w-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-out ${classes.focusRing} ${
                     hasSystemPrompt
                       ? classes.accentSoft
                       : `${classes.buttonText} ${classes.buttonHover}`
@@ -267,7 +272,7 @@ const ChatInput = ({
                 </button>
                 {isPlusMenuOpen && (
                   <div
-                    className={`absolute bottom-full left-0 mb-2.5 z-30 w-48 rounded-2xl p-1.5 ${classes.menu}`}
+                    className={`absolute bottom-full left-0 mb-2.5 z-30 w-52 rounded-[14px] p-1.5 ${classes.menu}`}
                   >
                     <button
                       type="button"
@@ -275,7 +280,7 @@ const ChatInput = ({
                         setIsPlusMenuOpen(false);
                         fileInputRef.current?.click();
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out ${classes.text} ${classes.buttonHover}`}
+                      className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out ${classes.text} ${classes.buttonHover}`}
                     >
                       <Paperclip size={15} strokeWidth={1.6} className={classes.mutedText} />
                       <span>{t('addFiles')}</span>
@@ -287,7 +292,7 @@ const ChatInput = ({
                           setIsPlusMenuOpen(false);
                           onOpenSystemPrompt?.();
                         }}
-                        className={`flex w-full items-center gap-2.5 rounded-[10px] min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out ${
+                        className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out ${
                           hasSystemPrompt
                             ? classes.accentSoft
                             : `${classes.text} ${classes.buttonHover}`
@@ -295,6 +300,20 @@ const ChatInput = ({
                       >
                         <NotebookPen size={15} strokeWidth={1.6} className={hasSystemPrompt ? '' : classes.mutedText} />
                         <span>{t('systemPrompt')}</span>
+                      </button>
+                    )}
+                    {onCompressContext && (
+                      <button
+                        type="button"
+                        disabled={!canCompress || isCompressing || isStreaming}
+                        onClick={() => {
+                          setIsPlusMenuOpen(false);
+                          onCompressContext();
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out disabled:opacity-40 disabled:cursor-not-allowed ${classes.text} ${classes.buttonHover}`}
+                      >
+                        <Minimize2 size={15} strokeWidth={1.6} className={classes.mutedText} />
+                        <span>{t('compressContext')}</span>
                       </button>
                     )}
                   </div>
@@ -309,7 +328,7 @@ const ChatInput = ({
                     onClick={onToggleThink}
                     aria-pressed={thinkEnabled}
                     title={thinkEnabled ? t('thinkDisable') : t('thinkEnable')}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${
+                    className={`inline-flex h-8 max-sm:h-10 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${
                       thinkEnabled
                         ? classes.accentSoft
                         : `${classes.buttonText} ${classes.buttonHover}`
@@ -325,7 +344,7 @@ const ChatInput = ({
                         onClick={() => setIsEffortMenuOpen((prev) => !prev)}
                         aria-expanded={isEffortMenuOpen}
                         title={t('set.reasoningEffort')}
-                        className={`ml-0.5 inline-flex h-8 items-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
+                        className={`ml-0.5 inline-flex h-8 max-sm:h-10 items-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
                       >
                         <span>{currentEffortLabel}</span>
                         <ChevronDown
@@ -336,7 +355,7 @@ const ChatInput = ({
                       </button>
                       {isEffortMenuOpen && (
                         <div
-                          className={`absolute bottom-full left-0 mb-2.5 z-30 w-28 rounded-2xl p-1.5 ${classes.menu}`}
+                          className={`absolute bottom-full left-0 mb-2.5 z-30 w-28 rounded-[14px] p-1.5 ${classes.menu}`}
                         >
                           {effortOptions.map((opt) => (
                             <button
@@ -346,7 +365,7 @@ const ChatInput = ({
                                 onChangeReasoningEffort(opt.value);
                                 setIsEffortMenuOpen(false);
                               }}
-                              className={`flex w-full items-center justify-between rounded-[10px] min-h-8 px-2.5 text-xs transition-colors duration-150 ${
+                              className={`flex w-full items-center justify-between rounded-[8px] min-h-9 sm:min-h-8 px-2.5 text-xs transition-colors duration-150 ${
                                 reasoningEffort === opt.value
                                   ? `${classes.accentSoft} font-medium`
                                   : `${classes.text} ${classes.buttonHover}`
@@ -369,10 +388,10 @@ const ChatInput = ({
                   type="button"
                   onClick={onOpenSystemPrompt}
                   title={t('systemPrompt')}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.subtle} ${classes.mutedText} ${classes.buttonHover}`}
+                  className={`inline-flex h-8 max-sm:h-10 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.subtle} ${classes.mutedText} ${classes.buttonHover}`}
                 >
                   <span
-                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${isDark ? 'bg-[#8ab4f8]' : 'bg-[#2659b8]'}`}
+                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${classes.accentDot}`}
                     aria-hidden="true"
                   />
                   <span className="max-w-[96px] truncate">{t('systemPromptShort')}</span>
@@ -385,12 +404,12 @@ const ChatInput = ({
               aria-label={isStreaming ? t('stopGen') : t('sendMsg')}
               title={isStreaming ? `${t('stopGen')} (Esc)` : `${t('sendMsg')} (Enter)`}
               disabled={!isStreaming && (isSubmitting || (!input.trim() && !hasAttachments))}
-              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all duration-150 ease-out active:scale-95 disabled:cursor-not-allowed disabled:active:scale-100 ${classes.focusRing} ${
+              className={`inline-flex h-8 w-8 max-sm:h-10 max-sm:w-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-out active:scale-95 disabled:cursor-not-allowed disabled:active:scale-100 ${classes.focusRing} ${
                 canSend
                   ? classes.accentBtn
                   : isDark
-                    ? 'bg-[#252522] text-[#7d7b74]'
-                    : 'bg-[#efeee9] text-[#87857e]'
+                    ? 'bg-[#22201d] text-[#857f74]'
+                    : 'bg-[#e9e3d8] text-[#787166]'
               }`}
             >
               {isStreaming ? (
@@ -402,27 +421,70 @@ const ChatInput = ({
           </div>
         </div>
       </div>
-      {/* 上下文预算提醒：仅在占用 >= 75% 或已裁剪较早消息时出现，保持日常输入区纯粹 */}
+      {/* 上下文用量条：占用 >= 50%、已压缩、已裁剪或存在可压缩消息时出现，支持一键压缩 */}
       {contextStats &&
         contextStats.totalTokens > 0 &&
-        (contextStats.droppedCount > 0 || contextStats.ratio >= 0.75) && (
-          <div
-            className={`mt-1.5 text-center text-xs tabular-nums ${
-              contextStats.droppedCount > 0
-                ? isDark
-                  ? 'text-amber-300/90'
-                  : 'text-amber-700'
-                : classes.mutedText
-            }`}
-          >
-            {t('contextUsage', {
-              used: contextStats.keptTokens.toLocaleString(),
-              budget: contextStats.budget.toLocaleString(),
-            })}
-            {contextStats.droppedCount > 0 && (
-              <span className="ml-1">
-                {t('contextTrimmed', { n: contextStats.droppedCount })}
+        (contextStats.droppedCount > 0 ||
+          contextStats.isCompressed ||
+          contextStats.ratio >= 0.5 ||
+          (canCompress && !embedded)) && (
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs">
+            <div className="inline-flex items-center gap-2 min-w-0">
+              <div
+                aria-hidden="true"
+                className={`h-[3px] w-14 rounded-full overflow-hidden shrink-0 ${classes.subtle}`}
+              >
+                <div
+                  className={`h-full rounded-full transition-[width] duration-200 ${
+                    contextStats.droppedCount > 0
+                      ? isDark
+                        ? 'bg-[#e2b969]'
+                        : 'bg-[#8a5b14]'
+                      : contextStats.ratio >= 0.8
+                        ? isDark
+                          ? 'bg-[#e2b969]'
+                          : 'bg-[#8a5b14]'
+                        : classes.accentDot
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(4, Math.round(contextStats.ratio * 100)))}%` }}
+                />
+              </div>
+              <span
+                className={`font-mono tabular-nums ${
+                  contextStats.droppedCount > 0
+                    ? isDark
+                      ? 'text-[#e2b969]'
+                      : 'text-[#8a5b14]'
+                    : classes.mutedText
+                }`}
+              >
+                {contextStats.keptTokens.toLocaleString()} / {contextStats.budget.toLocaleString()}
               </span>
+              {contextStats.isCompressed && (
+                <span className={classes.accentText}>
+                  {t('contextCompressedShort', { n: contextStats.compressedCount })}
+                </span>
+              )}
+              {contextStats.droppedCount > 0 && (
+                <span className={isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}>
+                  {t('contextTrimmed', { n: contextStats.droppedCount })}
+                </span>
+              )}
+            </div>
+            {canCompress && onCompressContext && (
+              <button
+                type="button"
+                disabled={isCompressing || isStreaming}
+                onClick={() => onCompressContext()}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 max-sm:min-h-[40px] max-sm:px-3.5 text-xs font-medium transition-colors disabled:opacity-45 ${classes.accentSoft} ${classes.focusRing}`}
+              >
+                {isCompressing ? (
+                  <Loader2 size={11} strokeWidth={1.7} className="animate-spin" />
+                ) : (
+                  <Minimize2 size={11} strokeWidth={1.7} />
+                )}
+                <span>{isCompressing ? t('compressing') : t('compressContext')}</span>
+              </button>
             )}
           </div>
         )}
@@ -441,7 +503,7 @@ const ChatInput = ({
     <div
       className={`relative shrink-0 z-20 px-3 pt-1 md:px-8 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${classes.themeTransition}`}
       style={{
-        background: 'linear-gradient(to top, var(--page-bg, #fcfcfb) 72%, transparent)',
+        background: 'linear-gradient(to top, var(--page-bg, #f7f5f0) 74%, transparent)',
       }}
     >
       {composerBox}
