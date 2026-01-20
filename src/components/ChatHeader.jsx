@@ -18,7 +18,7 @@ const ChatHeader = ({
 
   return (
     <div
-      className={`h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 ${classes.bg} ${classes.themeTransition}`}
+      className={`chat-toolbar relative z-30 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 ${classes.bg} ${classes.themeTransition}`}
     >
       <div className="flex items-center gap-1 min-w-0">
         <button
@@ -56,11 +56,11 @@ const ChatHeader = ({
             }`}
           >
             <PanelRight size={16} strokeWidth={1.6} />
-            <span className="hidden sm:inline">{t('artifactPanelLabel')}</span>
+            <span className="chat-toolbar-detail hidden sm:inline">{t('artifactPanelLabel')}</span>
             <span className="font-mono tabular-nums text-xs">{artifactCount}</span>
           </button>
         )}
-        <NavHeader />
+        <NavHeader collapsible={artifactCount > 0} />
       </div>
     </div>
   );

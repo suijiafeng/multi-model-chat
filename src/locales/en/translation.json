@@ -110,6 +110,7 @@
   "exportFailed": "Export failed: {{msg}}",
   "newChatTitle": "New chat",
   "moreActions": "More actions",
+  "displayOptions": "Language and theme",
   "profile": "Profile & Settings",
   "nickname": "Nickname",
   "nicknameRequired": "Nickname cannot be empty",

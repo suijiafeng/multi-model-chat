@@ -211,9 +211,6 @@ const ChatInterface = () => {
     dismissedArtifactsRef.current.delete(artifact.id);
     setManualArtifact(artifact);
     setActiveArtifactId(artifact.id);
-    if (typeof window !== 'undefined' && window.innerWidth >= 1024 && window.innerWidth < 1440) {
-      setIsSidebarOpen(false);
-    }
   }, []);
 
   const closeArtifactPanel = useCallback(() => {
@@ -222,6 +219,7 @@ const ChatInterface = () => {
     }
     setActiveArtifactId(null);
     setManualArtifact(null);
+    setIsArtifactWide(false);
   }, [activeArtifactId]);
 
   const toggleArtifactPanel = useCallback(() => {
@@ -248,7 +246,6 @@ const ChatInterface = () => {
     autoOpenedArtifactsRef.current.add(target.id);
     setActiveArtifactId(target.id);
     setManualArtifact(target);
-    if (window.innerWidth < 1440) setIsSidebarOpen(false);
   }, [messages, isStreaming]);
 
   // 待发送附件：图片（vision 输入）与文件（文本提取注入上下文）
@@ -469,6 +466,9 @@ const ChatInterface = () => {
     !showLoadError && initialLoaded && !isLoadingMore && messages.length === 0 && !isStreaming;
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(null);
+  const [sidebarAsDrawer, setSidebarAsDrawer] = useState(false);
+  const previewOpen = Boolean(activeArtifact);
+  const drawerOpen = sidebarAsDrawer && isSidebarOpen;
 
   // 屏幕阅读器播报：不给流式区域挂 aria-live（每个字符都会触发一次播报，
   // 体验灾难），改为生成结束时在隐藏的 live region 播报一次完成事件
@@ -483,48 +483,26 @@ const ChatInterface = () => {
     prevStreamingRef.current = isStreaming;
   }, [isStreaming, t]);
 
-  // 桌面端的收起/展开是用户的持久偏好，存 localStorage；
-  // 移动端始终是临时抽屉（关闭态默认），不与桌面偏好混用
-  const toggleSidebar = useCallback(() => {
-    setIsSidebarOpen((prev) => {
-      const next = !prev;
-      if (window.innerWidth >= 1024) {
-        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!next));
-      }
-      return next;
-    });
-  }, []);
-
-  const openSidebar = useCallback(() => {
-    setIsSidebarOpen(true);
-    if (window.innerWidth >= 1024) {
-      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, 'false');
-    }
-  }, []);
+  // 分屏放不下三栏时，历史记录临时变为抽屉，不覆盖用户的桌面偏好。
+  const setSidebarVisible = useCallback((open) => {
+    setIsSidebarOpen(open);
+    if (!sidebarAsDrawer) localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!open));
+  }, [sidebarAsDrawer]);
+  const toggleSidebar = useCallback(() => setSidebarVisible(!isSidebarOpen), [isSidebarOpen, setSidebarVisible]);
+  const openSidebar = useCallback(() => setSidebarVisible(true), [setSidebarVisible]);
+  const closeSidebar = useCallback(() => setSidebarVisible(false), [setSidebarVisible]);
 
   useLayoutEffect(() => {
-    // 仅在首次挂载或跨过 1024px 断点时切换侧边栏默认态：
-    // 移动端软键盘弹出触发的纯高度 resize（或同档位窗口微调）不会意外关闭抽屉或重新展开侧边栏
-    let lastIsDesktop = window.innerWidth >= 1024;
-    const applyForDesktopState = (isDesktop) => {
-      if (isDesktop) {
-        const collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
-        setIsSidebarOpen(!collapsed);
-      } else {
-        setIsSidebarOpen(false);
-      }
+    const dock = window.matchMedia(previewOpen ? '(min-width: 1440px)' : '(min-width: 1024px)');
+    const applyLayout = () => {
+      const drawer = !dock.matches || (previewOpen && isArtifactWide);
+      setSidebarAsDrawer(drawer);
+      setIsSidebarOpen(!drawer && localStorage.getItem(SIDEBAR_COLLAPSED_KEY) !== 'true');
     };
-    applyForDesktopState(lastIsDesktop);
-    const handleResize = () => {
-      const nextIsDesktop = window.innerWidth >= 1024;
-      if (nextIsDesktop !== lastIsDesktop) {
-        lastIsDesktop = nextIsDesktop;
-        applyForDesktopState(nextIsDesktop);
-      }
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+    applyLayout();
+    dock.addEventListener('change', applyLayout);
+    return () => dock.removeEventListener('change', applyLayout);
+  }, [previewOpen, isArtifactWide]);
 
   // 全局快捷键：Cmd/Ctrl+Shift+S 切换侧边栏，Esc 在无弹窗/菜单时停止流式生成
   useEffect(() => {
@@ -538,6 +516,7 @@ const ChatInterface = () => {
         e.key === 'Escape' &&
         !e.defaultPrevented &&
         isStreaming &&
+        !drawerOpen &&
         !activeArtifact &&
         !isSystemPromptOpen &&
         !isSettingsOpen &&
@@ -548,7 +527,7 @@ const ChatInterface = () => {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [toggleSidebar, isStreaming, activeArtifact, isSystemPromptOpen, isSettingsOpen, cancelChatCompletion]);
+  }, [toggleSidebar, isStreaming, activeArtifact, drawerOpen, isSystemPromptOpen, isSettingsOpen, cancelChatCompletion]);
 
   const scrollContainerRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -746,24 +725,24 @@ const ChatInterface = () => {
 
   return (
     <div className={`flex app-full-height ${classes.bg} ${classes.text} ${classes.themeTransition}`}>
-      {/* 移动端侧边栏遮罩：突出侧边栏本身，点击空白处收起（桌面端侧边栏为常驻布局，不需要） */}
-      {isSidebarOpen && (
+      {drawerOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
-          onClick={toggleSidebar}
+          className="fixed inset-0 z-[60] bg-black/40"
+          onClick={closeSidebar}
           aria-hidden="true"
         />
       )}
       <Sidebar
         isOpen={isSidebarOpen}
-        onClose={toggleSidebar}
+        asDrawer={sidebarAsDrawer}
+        onClose={closeSidebar}
         onOpen={openSidebar}
         refreshKey={sidebarRefreshKey}
       />
       <div aria-live="polite" role="status" className="sr-only">
         {srAnnouncement}
       </div>
-      <div className="relative flex-1 flex flex-col overflow-hidden min-w-0">
+      <div inert={drawerOpen ? '' : undefined} className="relative flex-1 flex flex-col overflow-hidden min-w-0">
         <ChatHeader
           toggleSidebar={toggleSidebar}
           isSidebarOpen={isSidebarOpen}
@@ -1094,6 +1073,7 @@ const ChatInterface = () => {
             if (target) openArtifact(target);
           }}
           onClose={closeArtifactPanel}
+          drawerOpen={drawerOpen}
           isWide={isArtifactWide}
           onToggleWide={() => setIsArtifactWide((w) => !w)}
         />

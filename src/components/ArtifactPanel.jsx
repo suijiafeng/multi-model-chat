@@ -130,6 +130,7 @@ const ArtifactPanel = ({
   artifacts = [],
   onSelectArtifact,
   onClose,
+  drawerOpen = false,
   isWide = false,
   onToggleWide,
 }) => {
@@ -199,7 +200,7 @@ const ArtifactPanel = ({
       if (
         e.key === 'Escape' &&
         !e.defaultPrevented &&
-        !switcherOpen &&
+        !switcherOpen && !drawerOpen &&
         !document.querySelector('.ant-modal-wrap:not([style*="display: none"])')
       ) {
         e.preventDefault();
@@ -208,7 +209,7 @@ const ArtifactPanel = ({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose, switcherOpen]);
+  }, [onClose, switcherOpen, drawerOpen]);
 
   if (!artifact) return null;
 
@@ -309,8 +310,9 @@ const ArtifactPanel = ({
   return (
     <aside
       aria-label={artifact.title}
+      inert={drawerOpen ? '' : undefined}
       className={`fixed inset-0 h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] z-50 flex flex-col lg:relative lg:inset-auto lg:h-auto lg:pt-0 lg:pb-0 lg:z-20 lg:border-l shrink-0 ${
-        isWide ? 'lg:w-[66%] lg:max-w-[1080px]' : 'lg:w-[46%] xl:w-[48%] lg:min-w-[380px] lg:max-w-[780px]'
+        isWide ? 'lg:w-[66%] lg:max-w-[min(1080px,calc(100%_-_440px))]' : 'lg:w-[46%] xl:w-[48%] lg:min-w-[380px] lg:max-w-[780px]'
       } ${classes.bg} ${classes.hairline} ${classes.themeTransition}`}
     >
       {/* 顶部工具栏：与 ChatHeader 等高（h-14）保持空间基准一致 */}

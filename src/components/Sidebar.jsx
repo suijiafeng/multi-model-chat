@@ -70,7 +70,7 @@ const renderHighlightedText = (text, query, isDark) => {
   );
 };
 
-const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
+const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
   // 个人设置弹窗（昵称/数据管理）
@@ -93,6 +93,7 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
   const userMenuRef = useRef(null);
   const sessionMenuRef = useRef(null);
   const searchInputRef = useRef(null);
+  const closeButtonRef = useRef(null);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -244,15 +245,15 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
 
   const handleNewChat = useCallback(() => {
     navigate('/new');
-    if (window.innerWidth < 1024) onClose();
-  }, [navigate, onClose]);
+    if (asDrawer) onClose();
+  }, [navigate, asDrawer, onClose]);
 
   const handleSelectSession = useCallback(
     (id) => {
       navigate(`/c/${id}`);
-      if (window.innerWidth < 1024) onClose();
+      if (asDrawer) onClose();
     },
-    [navigate, onClose]
+    [navigate, asDrawer, onClose]
   );
 
   const handleDeleteSession = useCallback(
@@ -308,43 +309,54 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
     });
   }, [navigate, t]);
 
-  // 移动端抽屉打开时按 Escape 收起（无子菜单/弹窗打开）
+  // 打开抽屉时将焦点移入，收起后回到原来的操作位置。
+  useEffect(() => {
+    if (!asDrawer || !isOpen) return;
+    const previous = document.activeElement;
+    closeButtonRef.current?.focus({ preventScroll: true });
+    return () => previous?.focus({ preventScroll: true });
+  }, [asDrawer, isOpen]);
+
+  // 手机及分屏下，Escape 只收起最上层的抽屉。
   useEffect(() => {
     if (!isOpen) return undefined;
     const onEsc = (e) => {
       if (
         e.key === 'Escape' &&
         !e.defaultPrevented &&
-        window.innerWidth < 1024 &&
+        asDrawer &&
         !openMenuSessionId &&
         !isUserMenuOpen &&
         !isSettingsOpen &&
         !isProfileOpen &&
         !document.querySelector('.ant-modal-wrap:not([style*="display: none"])')
       ) {
+        e.preventDefault();
         onClose?.();
       }
     };
     document.addEventListener('keydown', onEsc);
     return () => document.removeEventListener('keydown', onEsc);
-  }, [isOpen, openMenuSessionId, isUserMenuOpen, isSettingsOpen, isProfileOpen, onClose]);
+  }, [isOpen, asDrawer, openMenuSessionId, isUserMenuOpen, isSettingsOpen, isProfileOpen, onClose]);
 
   return (
     <aside
       role={isOpen ? 'complementary' : undefined}
       aria-label={t('recentChats')}
-      className={`fixed lg:relative top-0 left-0 flex flex-col h-full border-r ${classes.panel
-        } ${classes.text} ${classes.hairline} ${classes.themeTransition} transition-[width,background-color,border-color,color] duration-150 ease-out ${isOpen ? 'w-[260px]' : 'w-0'
-        } overflow-hidden z-50`}
+      inert={isOpen ? undefined : ''}
+      className={`${asDrawer ? 'fixed' : 'relative'} shrink-0 top-0 left-0 flex flex-col h-full ${classes.panel
+        } ${classes.text} ${classes.hairline} ${classes.themeTransition} ${isOpen ? 'w-[260px] border-r' : 'w-0'
+        } overflow-hidden ${asDrawer ? 'z-[61]' : 'z-50'}`}
     >
       <div className="w-[260px] flex-1 flex flex-col min-h-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
         <div className="h-14 px-3.5 flex justify-between items-center flex-shrink-0">
           <AppLogo name={APP_NAME} />
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label={t('closeSidebar')}
-            className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} lg:hidden`}
+            className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} ${asDrawer ? '' : 'hidden'}`}
           >
             <X size={16} strokeWidth={1.6} />
           </button>
@@ -474,7 +486,10 @@ const Sidebar = ({ isOpen, onClose, onOpen, refreshKey }) => {
                                 onBlur={commitRename}
                                 onKeyDown={(e) => {
                                   if (shouldSubmitOnEnter(e)) commitRename();
-                                  if (e.key === 'Escape') setRenamingId(null);
+                                  if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    setRenamingId(null);
+                                  }
                                 }}
                                 className={`w-full min-w-0 rounded-lg border px-2 py-1 text-[16px] sm:text-sm outline-none ${classes.input} ${classes.themeTransition}`}
                               />

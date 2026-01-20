@@ -320,7 +320,7 @@ const ModelSelector = React.memo(() => {
   }, [isOpen]);
 
   return (
-    <div className="relative min-w-0" ref={containerRef}>
+    <div className="relative min-w-0 max-w-[180px] sm:max-w-[300px]" ref={containerRef}>
       <button
         type="button"
         onClick={toggleOpen}
@@ -328,15 +328,15 @@ const ModelSelector = React.memo(() => {
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         title={resolvedProviderBadge ? `${resolvedProviderBadge} / ${currentModel}` : currentModel}
-        className={`flex h-9 max-sm:h-10 max-w-[180px] items-center gap-1.5 rounded-[8px] px-2.5 text-sm font-medium leading-5 sm:max-w-[300px] ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
+        className={`flex h-9 max-sm:h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2.5 text-sm font-medium leading-5 ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
       >
         {resolvedProviderBadge && (
-          <span className={`hidden sm:inline truncate max-w-[84px] text-xs font-normal ${classes.tertiaryText}`}>
+          <span className={`chat-toolbar-detail hidden sm:inline truncate max-w-[84px] text-xs font-normal ${classes.tertiaryText}`}>
             {resolvedProviderBadge}
           </span>
         )}
         {resolvedProviderBadge && (
-          <span className={`hidden sm:inline text-xs ${classes.tertiaryText}`} aria-hidden="true">/</span>
+          <span className={`chat-toolbar-detail hidden sm:inline text-xs ${classes.tertiaryText}`} aria-hidden="true">/</span>
         )}
         <span className="truncate text-sm">{currentModel}</span>
         <ChevronDown
