@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // mock 配置中心与 provider 注册表，隔离测试 generateTitle 的组装/兜底逻辑
 vi.mock('../store/llmConfig', () => ({
+  getConfig: vi.fn(),
   isDemoMode: vi.fn(),
   resolveProviderName: vi.fn(() => 'custom'),
 }));
@@ -13,8 +14,10 @@ vi.mock('./providers', () => ({
   },
 }));
 
-import { generateTitle } from './chat';
-import { isDemoMode } from '../store/llmConfig';
+import { captureChatTarget, generateChatCompletion, generateContextSummary, generateTitle } from './chat';
+import { getConfig, isDemoMode, resolveProviderName } from '../store/llmConfig';
+import { providerRegistry } from './providers';
+import { estimateTokens } from '../utils/context';
 
 describe('generateTitle', () => {
   beforeEach(() => {
@@ -93,5 +96,64 @@ describe('generateTitle', () => {
       expect.any(Function),
       expect.any(AbortSignal)
     );
+  });
+});
+
+describe('长历史压缩和请求路由', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isDemoMode.mockReturnValue(false);
+    resolveProviderName.mockReturnValue('backend');
+    getConfig.mockReturnValue({ backendActiveProfileId: 'a' });
+  });
+
+  it('切换服务商后，所有摘要批次、正文和标题都沿用提交时的模型和服务商', async () => {
+    const target = captureChatTarget('model-a');
+    const chunks = [];
+    completeMock.mockImplementation(async ({ messages }, callback) => {
+      chunks.push(messages[0].content);
+      getConfig.mockReturnValue({ activeProfileId: 'b' });
+      resolveProviderName.mockReturnValue('custom');
+      callback(`summary-${chunks.length}`);
+      callback('[DONE]');
+    });
+    const text = 'x'.repeat(29000) + '第一段末尾';
+    const attachment = '中'.repeat(3200) + '文件末尾';
+    const summary = await generateContextSummary({
+      ...target, contextTokens: 4000,
+      messagesToCompress: [
+        { isUser: true, text, attachments: [{ name: 'long.txt', textContent: attachment }] },
+        { isUser: false, text: '最后决定' },
+      ],
+    });
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(summary).toBe(`summary-${chunks.length}`);
+    expect(chunks.join('')).toContain('第一段末尾');
+    expect(chunks.join('')).toContain('文件末尾');
+    expect(chunks.at(-1)).toContain('最后决定');
+    chunks.forEach((prompt, index) => {
+      expect(estimateTokens(prompt) + 600).toBeLessThan(4000);
+      if (index) expect(prompt).toContain(`summary-${index}`);
+    });
+    await generateChatCompletion({ ...target, messages: [{ content: '正文' }] }, vi.fn());
+    await generateTitle({ ...target, prompt: '正文' });
+    for (const [type] of providerRegistry.getProvider.mock.calls) expect(type).toBe('backend');
+    for (const [params] of completeMock.mock.calls) {
+      expect(params).toMatchObject({ model: 'model-a', profileId: 'a' });
+    }
+  });
+
+  it('中途批次出错或取消时不返回部分摘要', async () => {
+    const params = { messagesToCompress: [{ isUser: true, text: '整'.repeat(9000) }] };
+    completeMock.mockImplementationOnce(async (_, callback) => callback('第一批结果'))
+      .mockImplementationOnce(async (_, callback) => callback('quota', { isError: true }));
+    await expect(generateContextSummary(params)).rejects.toThrow('quota');
+    const controller = new AbortController();
+    completeMock.mockImplementationOnce(async (_, callback) => {
+      callback('半截摘要');
+      controller.abort();
+    });
+    await expect(generateContextSummary({ ...params, signal: controller.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' });
   });
 });
