@@ -22,6 +22,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { ArtifactContext } from '../contexts/ArtifactContext';
 import { useLanguage } from '../hooks';
 import MarkdownRenderer from './MarkdownRenderer';
+import CodeActionsMenu from './markdown/CodeActionsMenu';
 import MermaidBlock from './markdown/MermaidBlock';
 import { lowlight } from './markdown/rehypeHighlightLite';
 import { copyText } from '../utils/clipboard';
@@ -216,6 +217,9 @@ const ArtifactPanel = ({
   const Icon = KIND_ICON[artifact.kind] || FileCode2;
   const effectiveTab = previewable ? tab : 'source';
   const showSwitcher = artifacts.length > 1;
+  const toggleWrap = () => setWrapped((v) => !v);
+  const reloadPreview = () => setReloadKey((k) => k + 1);
+  const canReload = effectiveTab === 'preview' && artifact.kind === 'html' && artifact.isComplete;
 
   const handleCopy = async () => {
     const ok = await copyText(artifact.code || '');
@@ -317,18 +321,20 @@ const ArtifactPanel = ({
     >
       {/* 顶部工具栏：与 ChatHeader 等高（h-14）保持空间基准一致 */}
       <div
-        className={`h-14 px-3 flex items-center justify-between gap-2 border-b shrink-0 ${classes.panel} ${classes.hairline}`}
+        className={`h-14 px-2 sm:px-3 flex items-center justify-between gap-1 sm:gap-2 border-b shrink-0 ${classes.panel} ${classes.hairline}`}
       >
         <div className="relative flex items-center gap-2 min-w-0 flex-1" ref={switcherRef}>
           <button
             type="button"
             disabled={!showSwitcher}
+            title={artifact.title}
+            aria-expanded={showSwitcher ? switcherOpen : undefined}
             onClick={() => showSwitcher && setSwitcherOpen((v) => !v)}
-            className={`flex items-center gap-2 min-w-0 rounded-[8px] px-2 py-1.5 text-left transition-colors ${
+            className={`flex items-center gap-1.5 sm:gap-2 min-w-0 min-h-10 sm:min-h-0 rounded-[8px] px-1 sm:px-2 py-1.5 text-left transition-colors ${
               showSwitcher ? `${classes.buttonHover} ${classes.focusRing} cursor-pointer` : 'cursor-default'
             }`}
           >
-            <Icon size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
+            <Icon size={15} strokeWidth={1.6} className={`max-[359px]:hidden shrink-0 ${classes.mutedText}`} />
             <span className={`truncate text-sm font-medium ${classes.text}`}>
               {artifact.title}
             </span>
@@ -361,7 +367,7 @@ const ArtifactPanel = ({
                       onSelectArtifact?.(item.id);
                       setSwitcherOpen(false);
                     }}
-                    className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-xs transition-colors ${
+                    className={`flex w-full max-sm:min-h-10 items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-xs transition-colors ${
                       active ? `${classes.accentSoft} font-medium` : `${classes.text} ${classes.buttonHover}`
                     }`}
                   >
@@ -377,7 +383,7 @@ const ArtifactPanel = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center sm:gap-1 shrink-0">
           {previewable && (
             <div
               role="tablist"
@@ -389,7 +395,7 @@ const ArtifactPanel = ({
                 aria-selected={effectiveTab === 'preview'}
                 aria-label={t('artifactPreview')}
                 onClick={() => setTab('preview')}
-                className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2 sm:px-2.5 text-xs font-medium transition-colors ${
+                className={`inline-flex h-10 min-w-10 sm:h-7 justify-center items-center gap-1 rounded-[6px] px-2 sm:px-2.5 text-xs font-medium transition-colors ${classes.focusRing} ${
                   effectiveTab === 'preview'
                     ? isDark
                       ? 'bg-[#252320] text-[#f3efe7]'
@@ -397,7 +403,7 @@ const ArtifactPanel = ({
                     : `${classes.mutedText} ${classes.buttonHover}`
                 }`}
               >
-                <Eye size={13} strokeWidth={1.6} />
+                <Eye size={13} strokeWidth={1.6} className="max-sm:size-4" />
                 <span className="hidden sm:inline">{t('artifactPreview')}</span>
               </button>
               <button
@@ -406,7 +412,7 @@ const ArtifactPanel = ({
                 aria-selected={effectiveTab === 'source'}
                 aria-label={t('artifactSource')}
                 onClick={() => setTab('source')}
-                className={`inline-flex h-7 items-center gap-1 rounded-[6px] px-2 sm:px-2.5 text-xs font-medium transition-colors ${
+                className={`inline-flex h-10 min-w-10 sm:h-7 justify-center items-center gap-1 rounded-[6px] px-2 sm:px-2.5 text-xs font-medium transition-colors ${classes.focusRing} ${
                   effectiveTab === 'source'
                     ? isDark
                       ? 'bg-[#252320] text-[#f3efe7]'
@@ -414,19 +420,19 @@ const ArtifactPanel = ({
                     : `${classes.mutedText} ${classes.buttonHover}`
                 }`}
               >
-                <Code2 size={13} strokeWidth={1.6} />
+                <Code2 size={13} strokeWidth={1.6} className="max-sm:size-4" />
                 <span className="hidden sm:inline">{t('artifactSource')}</span>
               </button>
             </div>
           )}
 
-          {effectiveTab === 'preview' && artifact.kind === 'html' && artifact.isComplete && (
+          {canReload && (
             <button
               type="button"
-              onClick={() => setReloadKey((k) => k + 1)}
+              onClick={reloadPreview}
               title={t('artifactReloadPreview')}
               aria-label={t('artifactReloadPreview')}
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+              className={`hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
             >
               <RotateCw size={14} strokeWidth={1.6} />
             </button>
@@ -435,7 +441,7 @@ const ArtifactPanel = ({
           {effectiveTab === 'source' && (
             <button
               type="button"
-              onClick={() => setWrapped((v) => !v)}
+              onClick={toggleWrap}
               title={wrapped ? t('codeNoWrap') : t('codeWrap')}
               aria-label={wrapped ? t('codeNoWrap') : t('codeWrap')}
               className={`hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-[8px] transition-colors ${
@@ -451,7 +457,7 @@ const ArtifactPanel = ({
             onClick={handleDownload}
             title={t('download')}
             aria-label={t('download')}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+            className={`hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
           >
             <Download size={14} strokeWidth={1.6} />
           </button>
@@ -461,10 +467,19 @@ const ArtifactPanel = ({
             onClick={handleCopy}
             title={copied ? t('codeCopied') : t('copy')}
             aria-label={copied ? t('codeCopied') : t('copy')}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+            className={`inline-flex size-10 sm:size-8 max-sm:[&>svg]:size-4 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
           >
             {copied ? <Check size={14} strokeWidth={1.6} /> : <Copy size={14} strokeWidth={1.6} />}
           </button>
+
+          <div className="flex sm:hidden">
+            <CodeActionsMenu
+              onDownload={handleDownload}
+              onToggleWrap={effectiveTab === 'source' ? toggleWrap : undefined}
+              wrapped={wrapped}
+              onReload={canReload ? reloadPreview : undefined}
+            />
+          </div>
 
           {onToggleWide && (
             <button
@@ -483,7 +498,7 @@ const ArtifactPanel = ({
             onClick={onClose}
             title={t('artifactClose')}
             aria-label={t('artifactClose')}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+            className={`inline-flex size-10 sm:size-8 items-center justify-center rounded-lg transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
           >
             <X size={16} strokeWidth={1.6} />
           </button>

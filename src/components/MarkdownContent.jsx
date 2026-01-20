@@ -7,6 +7,7 @@ import rehypeKatex from 'rehype-katex';
 import { visit } from 'unist-util-visit';
 import rehypeHighlightLite from './markdown/rehypeHighlightLite';
 import MermaidBlock from './markdown/MermaidBlock';
+import CodeActionsMenu from './markdown/CodeActionsMenu';
 import {
   ChevronDown,
   Copy,
@@ -131,8 +132,7 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
     });
   };
 
-  const handleCopy = async (e) => {
-    e.stopPropagation();
+  const handleCopy = async () => {
     const ok = await copyText(codeText);
     if (ok) {
       setCopied(true);
@@ -142,24 +142,12 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
     }
   };
 
-  const handleDownload = (e) => {
-    e.stopPropagation();
-    triggerCodeDownload(codeText, lang);
-  };
+  const actionBtn = `relative inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-[color,background-color,opacity] duration-150 max-sm:[&>svg]:size-4 ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`;
+  const revealOnHover = '[@media(hover:hover)]:sm:opacity-0 group-hover/art:opacity-100 focus-visible:opacity-100';
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={handleOpen}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          handleOpen();
-        }
-      }}
-      aria-label={`${t('artifactOpenDetail')}: ${title}`}
-      className={`group/art my-3 flex items-center gap-3 rounded-[10px] border px-3.5 py-2.5 text-left cursor-pointer transition-colors duration-150 ease-out ${classes.focusRing} ${
+      className={`group/art relative my-3 flex items-center gap-2 sm:gap-3 rounded-[10px] border px-3 sm:px-3.5 py-2.5 transition-colors duration-150 ease-out ${
         isActive
           ? isDark
             ? 'border-[#82ba97]/55 bg-[#82ba97]/12'
@@ -169,39 +157,42 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
           : 'border-[rgba(31,29,26,0.11)] bg-[#efeae1] hover:bg-[#e9e3d8] hover:border-[rgba(31,29,26,0.18)]'
       }`}
     >
-      <span
-        className={`shrink-0 ${isActive ? classes.accentText : classes.mutedText}`}
-        aria-hidden="true"
+      {/* 打开按钮覆盖整张卡片，复制和下载是独立按钮，键盘激活时不会同时打开预览。 */}
+      <button
+        type="button"
+        onClick={handleOpen}
+        aria-label={`${t('artifactOpenDetail')}: ${title}`}
+        className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 sm:gap-3 rounded-lg text-left before:absolute before:inset-0 ${classes.focusRing}`}
       >
-        {isTypingTail ? (
-          <Loader2 size={17} strokeWidth={1.7} className="animate-spin" />
-        ) : (
-          <Icon size={17} strokeWidth={1.6} />
-        )}
-      </span>
-
-      <div className="min-w-0 flex-1">
-        <div className={`truncate text-sm font-medium leading-5 ${classes.text}`}>
-          {title}
-        </div>
-        <div className={`mt-0.5 flex items-center gap-1.5 text-xs tabular-nums whitespace-nowrap overflow-hidden ${classes.mutedText}`}>
-          <span className="font-mono shrink-0">{badge}</span>
-          <span aria-hidden="true" className="shrink-0">·</span>
-          <span className="shrink-0">{isTypingTail ? t('artifactGenerating') : t('artifactLines', { n: lineCount })}</span>
-        </div>
-      </div>
+        <span
+          className={`shrink-0 ${isActive ? classes.accentText : classes.mutedText}`}
+          aria-hidden="true"
+        >
+          {isTypingTail ? (
+            <Loader2 size={17} strokeWidth={1.7} className="animate-spin" />
+          ) : (
+            <Icon size={17} strokeWidth={1.6} />
+          )}
+        </span>
+        <span className="relative min-w-0 flex-1">
+          <span className={`block truncate text-sm font-medium leading-5 ${classes.text}`}>
+            {title}
+          </span>
+          <span className={`mt-0.5 flex items-center gap-1.5 text-xs tabular-nums whitespace-nowrap overflow-hidden ${classes.mutedText}`}>
+            <span className="font-mono shrink-0">{badge}</span>
+            <span aria-hidden="true" className="shrink-0">·</span>
+            <span className="truncate">{isTypingTail ? t('artifactGenerating') : t('artifactLines', { n: lineCount })}</span>
+          </span>
+        </span>
+      </button>
 
       <div className="flex items-center gap-0.5 shrink-0">
         <button
           type="button"
-          onClick={handleDownload}
+          onClick={() => triggerCodeDownload(codeText, lang)}
           title={t('download')}
           aria-label={t('download')}
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-150 ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${
-            isActive
-              ? 'opacity-100'
-              : 'opacity-0 group-hover/art:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
-          }`}
+          className={`${actionBtn} ${isActive ? '' : revealOnHover}`}
         >
           <Download size={14} strokeWidth={1.6} />
         </button>
@@ -210,16 +201,12 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
           onClick={handleCopy}
           title={copied ? t('codeCopied') : t('copy')}
           aria-label={copied ? t('codeCopied') : t('copy')}
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-150 ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${
-            isActive || copied
-              ? 'opacity-100'
-              : 'opacity-0 group-hover/art:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
-          }`}
+          className={`${actionBtn} ${isActive || copied ? '' : revealOnHover}`}
         >
           {copied ? <Check size={14} strokeWidth={1.6} /> : <Copy size={14} strokeWidth={1.6} />}
         </button>
         <span
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-[8px] ${
+          className={`pointer-events-none inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-[8px] ${
             isActive ? classes.accentText : classes.mutedText
           }`}
           aria-hidden="true"
@@ -235,7 +222,7 @@ ArtifactCard.displayName = 'ArtifactCard';
 
 // 带复制、下载、右侧小窗打开与软换行切换的代码块组件
 const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTypingTail = false, children }) => {
-  const { isDark } = useTheme();
+  const { isDark, classes } = useTheme();
   const { t } = useLanguage();
   const { openArtifact, messageId } = useArtifactContext();
   const [copied, setCopied] = useState(false);
@@ -249,6 +236,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
     ? 'bg-[#1c1a18] text-[#aba59a] border-[rgba(243,239,231,0.07)]'
     : 'bg-[#e5dfd3] text-[#59544c] border-[rgba(31,29,26,0.08)]';
   const chromeBtn = isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]';
+  const toolBtn = `h-10 min-w-10 sm:h-8 sm:min-w-6 items-center justify-center gap-1 rounded-lg px-1 transition-colors duration-150 ease-out max-sm:[&>svg]:size-4 ${classes.buttonHover} ${classes.focusRing}`;
 
   const lineCount = codeText.split('\n').length;
   const collapsible = lineCount > CODE_COLLAPSE_LINES;
@@ -265,6 +253,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
   };
 
   const handleDownload = () => triggerCodeDownload(codeText, lang);
+  const toggleWrap = () => setWrapped((v) => !v);
 
   const handleOpenPanel = () => {
     const kind = getArtifactKind(lang);
@@ -285,16 +274,16 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
 
   return (
     <div className={`my-4 min-w-0 max-w-full rounded-xl border font-mono text-sm ${surface}`}>
-      <div className={`sticky top-0 z-[2] flex items-center justify-between rounded-t-xl border-b px-3.5 py-2 text-xs select-none ${chrome}`}>
-        <span className="font-medium tracking-normal">{lang || 'text'}</span>
-        <div className="flex items-center gap-3">
+      <div className={`sticky top-0 z-[2] flex items-center justify-between gap-2 rounded-t-xl border-b pl-3.5 pr-1.5 sm:pr-2.5 py-0.5 text-xs select-none ${chrome}`}>
+        <span className="min-w-0 truncate font-medium tracking-normal" title={lang || 'text'}>{lang || 'text'}</span>
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1 whitespace-nowrap">
           {openArtifact && (
             <button
               type="button"
               onClick={handleOpenPanel}
               title={t('artifactOpenInPanel')}
               aria-label={t('artifactOpenInPanel')}
-              className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+              className={`inline-flex ${toolBtn}`}
             >
               <PanelRightOpen size={13} strokeWidth={1.6} />
               <span className="hidden sm:inline">{t('artifactPreview')}</span>
@@ -302,8 +291,8 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
           )}
           <button
             type="button"
-            onClick={() => setWrapped((v) => !v)}
-            className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+            onClick={toggleWrap}
+            className={`hidden sm:inline-flex ${toolBtn}`}
           >
             <WrapText size={13} strokeWidth={1.6} />
             <span>{wrapped ? t('codeNoWrap') : t('codeWrap')}</span>
@@ -313,18 +302,21 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
             onClick={handleDownload}
             title={t('download')}
             aria-label={t('download')}
-            className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+            className={`hidden sm:inline-flex ${toolBtn}`}
           >
             <Download size={13} strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={handleCopy}
-            className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+            className={`inline-flex ${toolBtn}`}
           >
             {copied ? <Check size={13} strokeWidth={1.6} /> : <Copy size={13} strokeWidth={1.6} />}
             <span>{copied ? t('codeCopied') : t('copy')}</span>
           </button>
+          <div className="sm:hidden">
+            <CodeActionsMenu onDownload={handleDownload} onToggleWrap={toggleWrap} wrapped={wrapped} />
+          </div>
         </div>
       </div>
       <div
@@ -352,7 +344,8 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className={`flex w-full items-center justify-center gap-1 rounded-b-xl border-t px-3 py-1.5 text-xs transition-colors duration-150 ease-out select-none tabular-nums ${chrome} ${chromeBtn}`}
+          aria-expanded={expanded}
+          className={`flex max-sm:min-h-10 w-full items-center justify-center gap-1 rounded-b-xl border-t px-3 py-1.5 text-xs transition-colors duration-150 ease-out select-none tabular-nums ${chrome} ${chromeBtn} ${classes.focusRing}`}
         >
           {collapsed ? t('codeExpand', { n: lineCount }) : t('codeCollapse')}
           <ChevronDown
