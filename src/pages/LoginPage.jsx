@@ -186,10 +186,10 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
         <NavHeader />
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-5 py-10 sm:py-14 md:px-10">
-        <div className="w-full max-w-[920px] grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-10 lg:gap-16 items-center">
+      <main className={`flex-1 flex justify-center lg:items-center lg:px-10 lg:py-14 ${view === 'landing' ? 'items-center px-5 py-10' : 'items-start px-4 py-4 sm:py-8'}`}>
+        <div className="w-full max-w-[920px] grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-10 lg:gap-16 items-center justify-items-center lg:justify-items-stretch">
           {/* 左侧：克制的编辑式产品说明（无虚假数据、无花哨渐变） */}
-          <section className="space-y-6">
+          <section className={`space-y-6 ${view === 'landing' ? '' : 'hidden lg:block'}`}>
             <h1 className="font-editorial-serif text-[32px] leading-[1.2] sm:text-[40px] lg:text-[44px] tracking-[-0.02em] text-balance">
               {t('landingHeadline')}
             </h1>
@@ -211,7 +211,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
 
           {/* 右侧：清晰的操作入口面板 */}
           <section
-            className={`w-full max-w-[400px] lg:max-w-none rounded-[16px] border p-6 sm:p-7 ${classes.elevated} ${classes.border} ${
+            className={`w-full max-w-[400px] lg:max-w-none rounded-[16px] border ${view === 'landing' ? 'p-6' : 'p-4'} sm:p-7 ${classes.elevated} ${classes.border} ${
               isDark
                 ? 'shadow-[0_14px_34px_-12px_rgba(0,0,0,0.48)]'
                 : 'shadow-[0_12px_28px_-14px_rgba(31,29,26,0.12)]'
@@ -262,7 +262,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
                   <button
                     type="button"
                     onClick={() => setView('landing')}
-                    className={`self-start mb-4 inline-flex items-center gap-1.5 rounded-[8px] px-2 py-1 -ml-2 text-xs font-medium transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                    className={`self-start mb-2 sm:mb-4 inline-flex min-h-10 sm:min-h-0 items-center gap-1.5 rounded-[8px] px-2 py-1 -ml-2 text-xs font-medium transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
                   >
                     <ArrowLeft size={14} strokeWidth={1.6} />
                     <span>{t('backToEntry')}</span>
@@ -282,7 +282,7 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
                     )}
                   </div>
 
-                  <div className="flex flex-col mt-5 gap-3.5 mb-5">
+                  <div className="flex flex-col my-4 gap-3 sm:my-5 sm:gap-3.5 [@media(max-height:620px)]:my-3 [@media(max-height:620px)]:gap-2">
                     {mode === 'signup' && (
                       <div>
                         <label className={`block text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>
@@ -322,9 +322,10 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
                     </div>
 
                     <div>
-                      <label className={`block text-xs font-medium text-left mb-1.5 ${classes.mutedText}`}>
-                        {t('Password')}
-                      </label>
+                      <div className={`flex items-center justify-between gap-2 mb-1.5 text-xs ${classes.mutedText}`}>
+                        <label className="font-medium">{t('Password')}</label>
+                        {mode === 'signup' && !errors.password && <span>{t('passwordHint')}</span>}
+                      </div>
                       <PasswordInput
                         value={password}
                         onChange={bind(setPassword, 'password')}
@@ -335,9 +336,6 @@ const LoginSignupForm = ({ WEBUI_NAME }) => {
                         t={t}
                       />
                       <FieldError message={errors.password} />
-                      {mode === 'signup' && !errors.password && (
-                        <div className={`mt-1.5 text-xs ${classes.mutedText}`}>{t('passwordHint')}</div>
-                      )}
                     </div>
 
                     {mode === 'signup' && (
