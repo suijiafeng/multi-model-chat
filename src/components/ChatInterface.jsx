@@ -97,7 +97,7 @@ const ChatInterface = () => {
     setIsArtifactWide(false);
     dismissedArtifactsRef.current.clear();
     autoOpenedArtifactsRef.current.clear();
-    if (!sessionId) {
+    if (!sessionId && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
       setComposerFocusSignal((n) => n + 1);
     }
   }, [sessionId]);

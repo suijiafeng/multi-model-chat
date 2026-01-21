@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
   Square,
@@ -18,6 +18,90 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { IMAGE_ACCEPT, FILE_ACCEPT, formatFileSize } from '../utils/attachments';
 import { shouldSubmitOnEnter } from '../utils/ime';
+
+// 空白页向下展开，对话页向上展开。软键盘改变可见范围时，菜单仍贴着整个输入框。
+const useComposerMenu = (embedded, textareaRef) => {
+  const [menu, setMenu] = useState(null);
+  const composerRef = useRef(null);
+  const panelRef = useRef(null);
+  const triggerRef = useRef(null);
+  const returnFocusRef = useRef(null);
+  const keyboardOpenRef = useRef(false);
+
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    // 不改写 textarea 的值或选区，继续在原来的光标位置编辑。
+    returnFocusRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const toggleMenu = (name, event) => {
+    if (name === menu) return closeMenu();
+    triggerRef.current = event.currentTarget;
+    keyboardOpenRef.current = event.detail === 0;
+    returnFocusRef.current =
+      document.activeElement === textareaRef.current ? textareaRef.current : event.currentTarget;
+    setMenu(name);
+  };
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const composer = composerRef.current;
+    const trigger = triggerRef.current;
+    if (!menu || !panel || !composer || !trigger) return;
+
+    const viewport = window.visualViewport;
+    const position = () => {
+      const box = composer.getBoundingClientRect();
+      const gap = 8;
+      const top = (viewport?.offsetTop ?? 0) + gap;
+      const bottom = top + (viewport?.height ?? window.innerHeight) - 2 * gap;
+      const above = box.top - gap - top;
+      const below = bottom - box.bottom - gap;
+      const down = embedded ? below >= 80 || below >= above : above < 80 && below > above;
+      const space = down ? below : above;
+      // 横屏且两侧连一项都放不下时，靠可见区域底部展开，菜单内部可滚动。
+      panel.style.maxHeight = `${space < 56 ? bottom - top : space}px`;
+      const y = space < 56 ? bottom - panel.offsetHeight : down ? box.bottom + gap : box.top - gap - panel.offsetHeight;
+      const left = (viewport?.offsetLeft ?? 0) + gap;
+      const right = left + (viewport?.width ?? window.innerWidth) - 2 * gap;
+      panel.style.top = `${y}px`;
+      panel.style.left = `${Math.max(left, Math.min(trigger.getBoundingClientRect().left, right - panel.offsetWidth))}px`;
+    };
+    const dismissOutside = (event) => {
+      if (!panel.contains(event.target) && !trigger.contains(event.target)) setMenu(null);
+    };
+    const handleEscape = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+    };
+    position();
+    const selected = panel.querySelector('[aria-pressed="true"]') || panel.querySelector('button');
+    (keyboardOpenRef.current ? selected : panel)?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(position);
+    observer.observe(composer);
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    viewport?.addEventListener('resize', position);
+    viewport?.addEventListener('scroll', position);
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('focusin', dismissOutside);
+    document.addEventListener('keydown', handleEscape, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+      viewport?.removeEventListener('resize', position);
+      viewport?.removeEventListener('scroll', position);
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('focusin', dismissOutside);
+      document.removeEventListener('keydown', handleEscape, true);
+    };
+  }, [menu, embedded, closeMenu]);
+
+  return { menu, composerRef, panelRef, toggleMenu, closeMenu };
+};
 
 const ChatInput = ({
   input,
@@ -48,62 +132,24 @@ const ChatInput = ({
   reasoningEffort = 'medium',
   onToggleThink,
   onChangeReasoningEffort,
-  // 切换会话或点击预填模板时触发桌面端自动聚焦
+  // 桌面进入新对话或点击预填模板时聚焦
   focusSignal = 0,
 }) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
-  // + 按钮弹出菜单：附件与系统提示词入口统一收纳在这里
-  const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
-  const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
-  const plusMenuRef = useRef(null);
-  const effortMenuRef = useRef(null);
+  const { menu, composerRef, panelRef, toggleMenu, closeMenu } = useComposerMenu(embedded, textareaRef);
+  const isPlusMenuOpen = menu === 'plus';
+  const isEffortMenuOpen = menu === 'effort';
+  const previousFocusSignal = useRef(focusSignal);
 
-  useEffect(() => {
-    if (!isPlusMenuOpen) return undefined;
-    const onPointerDown = (e) => {
-      if (!plusMenuRef.current?.contains(e.target)) setIsPlusMenuOpen(false);
-    };
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsPlusMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isPlusMenuOpen]);
-
-  useEffect(() => {
-    if (!isEffortMenuOpen) return undefined;
-    const onPointerDown = (e) => {
-      if (!effortMenuRef.current?.contains(e.target)) setIsEffortMenuOpen(false);
-    };
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsEffortMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isEffortMenuOpen]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // 手机仅响应新发出的模板信号，首条消息发出后重挂载不再次弹出键盘。
+    const newSignal = previousFocusSignal.current !== focusSignal;
+    previousFocusSignal.current = focusSignal;
     if (!focusSignal) return;
-    if (!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+    if (!newSignal && !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
     const el = textareaRef.current;
     if (!el) return;
     el.focus();
@@ -158,6 +204,7 @@ const ChatInput = ({
         </div>
       )}
       <div
+        ref={composerRef}
         className={`rounded-[18px] border px-3 py-2 transition-[border-color,box-shadow,background-color] duration-150 ease-out ${classes.elevated} ${classes.border} ${
           isDark
             ? 'shadow-[0_6px_18px_-8px_rgba(0,0,0,0.45)] focus-within:border-[#82ba97]/70'
@@ -251,10 +298,11 @@ const ChatInput = ({
                 }}
               />
               {/* + 弹出菜单：附件上传与系统提示词入口 */}
-              <div className="relative" ref={plusMenuRef}>
+              <div>
                 <button
                   type="button"
-                  onClick={() => setIsPlusMenuOpen((prev) => !prev)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(event) => toggleMenu('plus', event)}
                   title={t('moreActions')}
                   aria-label={t('moreActions')}
                   aria-expanded={isPlusMenuOpen}
@@ -272,12 +320,16 @@ const ChatInput = ({
                 </button>
                 {isPlusMenuOpen && (
                   <div
-                    className={`absolute bottom-full left-0 mb-2.5 z-30 w-52 rounded-[14px] p-1.5 ${classes.menu}`}
+                    ref={panelRef}
+                    role="group"
+                    tabIndex={-1}
+                    aria-label={t('moreActions')}
+                    className={`fixed z-40 w-52 overflow-y-auto overscroll-contain rounded-[14px] p-1.5 outline-none ${classes.menu}`}
                   >
                     <button
                       type="button"
                       onClick={() => {
-                        setIsPlusMenuOpen(false);
+                        closeMenu();
                         fileInputRef.current?.click();
                       }}
                       className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out ${classes.text} ${classes.buttonHover}`}
@@ -289,7 +341,7 @@ const ChatInput = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setIsPlusMenuOpen(false);
+                          closeMenu();
                           onOpenSystemPrompt?.();
                         }}
                         className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out ${
@@ -307,7 +359,7 @@ const ChatInput = ({
                         type="button"
                         disabled={!canCompress || isCompressing || isStreaming}
                         onClick={() => {
-                          setIsPlusMenuOpen(false);
+                          closeMenu();
                           onCompressContext();
                         }}
                         className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out disabled:opacity-40 disabled:cursor-not-allowed ${classes.text} ${classes.buttonHover}`}
@@ -322,9 +374,10 @@ const ChatInput = ({
 
               {/* 深度思考快捷开关（类似 ChatGPT 的 Think 胶囊） */}
               {onToggleThink && (
-                <div className="relative flex items-center" ref={effortMenuRef}>
+                <div className="flex items-center">
                   <button
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={onToggleThink}
                     aria-pressed={thinkEnabled}
                     title={thinkEnabled ? t('thinkDisable') : t('thinkEnable')}
@@ -341,7 +394,8 @@ const ChatInput = ({
                     <>
                       <button
                         type="button"
-                        onClick={() => setIsEffortMenuOpen((prev) => !prev)}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={(event) => toggleMenu('effort', event)}
                         aria-expanded={isEffortMenuOpen}
                         title={t('set.reasoningEffort')}
                         className={`ml-0.5 inline-flex h-8 max-sm:h-10 items-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
@@ -355,17 +409,22 @@ const ChatInput = ({
                       </button>
                       {isEffortMenuOpen && (
                         <div
-                          className={`absolute bottom-full left-0 mb-2.5 z-30 w-28 rounded-[14px] p-1.5 ${classes.menu}`}
+                          ref={panelRef}
+                          role="group"
+                          tabIndex={-1}
+                          aria-label={t('set.reasoningEffort')}
+                          className={`fixed z-40 w-28 overflow-y-auto overscroll-contain rounded-[14px] p-1.5 outline-none ${classes.menu}`}
                         >
                           {effortOptions.map((opt) => (
                             <button
                               key={opt.value}
                               type="button"
+                              aria-pressed={reasoningEffort === opt.value}
                               onClick={() => {
                                 onChangeReasoningEffort(opt.value);
-                                setIsEffortMenuOpen(false);
+                                closeMenu();
                               }}
-                              className={`flex w-full items-center justify-between rounded-[8px] min-h-9 sm:min-h-8 px-2.5 text-xs transition-colors duration-150 ${
+                              className={`flex w-full items-center justify-between rounded-[8px] min-h-10 sm:min-h-8 px-2.5 text-xs transition-colors duration-150 ${
                                 reasoningEffort === opt.value
                                   ? `${classes.accentSoft} font-medium`
                                   : `${classes.text} ${classes.buttonHover}`
