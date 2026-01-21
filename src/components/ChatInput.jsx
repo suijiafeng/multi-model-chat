@@ -425,7 +425,6 @@ const ChatInput = ({
       {contextStats &&
         contextStats.totalTokens > 0 &&
         (contextStats.droppedCount > 0 ||
-          contextStats.isCompressed ||
           contextStats.ratio >= 0.5 ||
           isCompressing) && (
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs">
@@ -460,11 +459,6 @@ const ChatInput = ({
               >
                 {contextStats.keptTokens.toLocaleString()} / {contextStats.budget.toLocaleString()}
               </span>
-              {contextStats.isCompressed && (
-                <span className={classes.accentText}>
-                  {t('contextCompressedShort', { n: contextStats.compressedCount })}
-                </span>
-              )}
               {contextStats.droppedCount > 0 && (
                 <span className={isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}>
                   {t('contextTrimmed', { n: contextStats.droppedCount })}
