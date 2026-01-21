@@ -1,11 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { buildDemoReply } from './demoReplies';
+import { buildDemoReply, getDemoPrompts } from './demoReplies';
+import i18n from '../locales/i18n';
 
 describe('buildDemoReply', () => {
-  it('命中代码或 Markdown 关键词时返回排版示例', () => {
-    const reply = buildDemoReply([{ role: 'user', content: '演示一下 markdown' }]);
-    expect(reply).toContain('```javascript');
-    expect(reply).toContain('| 能力 | 说明 |');
+  it.each(['zh', 'en'])('%s 的两个演示入口分别触发表格和代码', (lang) => {
+    const t = i18n.getFixedT(lang);
+    const [table, code] = getDemoPrompts(t);
+    const reply = (item) => buildDemoReply([{ role: 'user', content: item.prompt }], t);
+    expect(reply(table)).toContain(lang === 'zh' ? '| 能力 | 说明 |' : '| Feature | What it does |');
+    expect(reply(table)).not.toContain('```javascript');
+    expect(reply(code)).toContain('```javascript');
+    expect(reply(code)).not.toContain('| --- |');
   });
 
   it('vision 数组 content 也能安全提取文本', () => {

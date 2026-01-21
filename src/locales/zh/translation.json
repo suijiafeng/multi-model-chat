@@ -434,6 +434,17 @@
       "suggestion": "请稍后重试，或展开详情查看具体原因。"
     }
   },
+  "demo": {
+    "markdownTitle": "查看排版示例",
+    "codeTitle": "查看代码示例",
+    "markdownPrompt": "用 Markdown 表格列出 Loftroom 的主要功能。",
+    "codePrompt": "写一个 JavaScript 防抖函数，并说明它的用法。",
+    "markdownReply": "**Loftroom 的常用功能**\n\n| 能力 | 说明 |\n| --- | --- |\n| 多模型对话 | 在同一对话中切换模型 |\n| 内容预览 | 查看代码、网页和图表 |\n| 上下文压缩 | 用摘要替代较早的消息，保留原文 |",
+    "codeIntro": "搜索框可以用 `debounce` 等用户停止输入后再发起查询。",
+    "codeExample": "调用 `debounce(search, 300)` 后，只有最后一次输入停顿 300 毫秒才会触发 `search`。",
+    "thinking": "正在读取本地示例",
+    "fallback": "当前为 Loftroom **免登录体验模式**，仅提供预设回复。请在**模型与 API 配置**中接入模型后开始对话。"
+  },
   "tpl": {
     "translate": {
       "title": "翻译助手",

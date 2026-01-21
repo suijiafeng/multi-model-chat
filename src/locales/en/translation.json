@@ -434,6 +434,17 @@
       "suggestion": "Please try again, or expand details to inspect the error message."
     }
   },
+  "demo": {
+    "markdownTitle": "View table demo",
+    "codeTitle": "View code demo",
+    "markdownPrompt": "Show the main features of Loftroom in a Markdown table.",
+    "codePrompt": "Write a JavaScript debounce function and show how to use it.",
+    "markdownReply": "**Loftroom features**\n\n| Feature | What it does |\n| --- | --- |\n| Model switching | Change models within a chat |\n| Previews | Inspect code, web pages and diagrams |\n| Context compression | Send a summary of earlier messages and keep the originals |",
+    "codeIntro": "Use `debounce` to wait until someone pauses typing before you run a search.",
+    "codeExample": "With `debounce(search, 300)`, the search runs 300 ms after the last keystroke.",
+    "thinking": "Loading a local example",
+    "fallback": "Loftroom **demo mode** uses preset replies. Connect a model in **Model & API settings** to start chatting."
+  },
   "tpl": {
     "translate": {
       "title": "Translate",

@@ -39,7 +39,7 @@ import {
   resolveProviderName,
   saveConfig,
 } from '../store/llmConfig';
-import { DEMO_PROMPTS } from '../constants/demoReplies';
+import { getDemoPrompts } from '../constants/demoReplies';
 import { getPromptTemplates } from '../constants/promptTemplates';
 import { useLanguage } from '../hooks';
 
@@ -443,20 +443,19 @@ const ChatInterface = () => {
     [input, isStreaming, sessionId, initialLoaded, sendMessage, cancelChatCompletion]
   );
 
-  // 点击提示词卡片：
-  // - 演示模式的 DEMO_PROMPTS 直接发送（保持原行为）；
-  // - Prompt 模板（prefill）只填入输入框，等用户补全内容后自己发送
+  // 只有明确标为「查看示例」的演示会直接运行，普通模板先填入草稿。
   const handlePromptClick = useCallback(
     (item) => {
       if (isStreaming || isSendingRef.current || (sessionId && !initialLoaded)) return;
-      if (item?.prefill) {
-        setInput(item.prompt);
+      if (item.prefill) {
+        const previous = getPromptTemplates(t).find(({ prompt }) => input.startsWith(prompt));
+        setInput(item.prompt + input.slice(previous?.prompt.length ?? 0));
         setComposerFocusSignal((n) => n + 1);
         return;
       }
-      sendMessage(item?.prompt ?? item);
+      sendMessage(item.prompt);
     },
-    [isStreaming, sessionId, initialLoaded, sendMessage, setInput]
+    [isStreaming, sessionId, initialLoaded, sendMessage, input, setInput, t]
   );
 
   // 首屏加载完成（initialLoaded）之前不当作"空对话"处理；
@@ -696,7 +695,8 @@ const ChatInterface = () => {
 
   const providerMode = resolveProviderName();
   const isDemo = providerMode === 'demo';
-  const suggestions = isDemo ? DEMO_PROMPTS : getPromptTemplates(t);
+  const suggestions = isDemo ? getDemoPrompts(t) : getPromptTemplates(t);
+  const showSuggestions = !isDemo || (!input && !pendingImages.length && !pendingFiles.length && !isReadingFiles);
 
   // 多模型会话识别：会话内出现多个不同模型时，直接展示模型标识，无需悬停
   const hasMultipleModels = useMemo(() => {
@@ -855,14 +855,14 @@ const ChatInterface = () => {
                         onChangeReasoningEffort={handleChangeReasoningEffort}
                         focusSignal={composerFocusSignal}
                       />
-                      {suggestions.length > 0 && (
-                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      {showSuggestions && (
+                        <div className="mt-4 grid w-full max-w-[360px] grid-cols-2 gap-2 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center">
                           {suggestions.map((item) => (
                             <button
-                              key={item.title}
+                              key={item.id}
                               type="button"
                               onClick={() => handlePromptClick(item)}
-                              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                              className={`inline-flex min-h-10 sm:min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border px-2 sm:px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
                             >
                               <item.icon size={13} strokeWidth={1.6} className="shrink-0" />
                               <span className="truncate">{item.title}</span>

@@ -1,6 +1,5 @@
 // 空状态的内置 Prompt 模板（非演示模式）。
-// 与演示模式的 DEMO_PROMPTS 不同：点击后只把模板文案填入输入框（prefill），
-// 用户补全自己的内容后再发送，而不是直接发出去。
+// 模板只填入草稿，用户补全内容后再发送。
 import { Languages, Code2, PenLine, Lightbulb } from 'lucide-react';
 
 const TEMPLATES = [
