@@ -55,18 +55,19 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }) => {
         </div>
       }
       destroyOnHidden
+      centered
       width={520}
       className={isDark ? 'settings-modal settings-modal-dark' : 'settings-modal settings-modal-light'}
-      wrapClassName={isDark ? 'settings-modal-wrap settings-modal-wrap-dark' : 'settings-modal-wrap'}
+      rootClassName="settings-modal-root"
     >
       <div className="py-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           {rolePresets.map((preset) => (
             <button
               key={preset.key}
               type="button"
               onClick={() => setDraft(preset.prompt)}
-              className={`rounded-lg px-2.5 py-1 transition-colors duration-150 ${classes.subtle} ${classes.mutedText} ${classes.buttonHover}`}
+              className={`min-h-10 rounded-lg px-2 sm:px-3 transition-colors duration-150 ${classes.subtle} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
             >
               {preset.label}
             </button>
@@ -75,7 +76,7 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }) => {
             <button
               type="button"
               onClick={() => setDraft('')}
-              className={`ml-auto rounded-lg px-2.5 py-1 transition-colors duration-150 ${classes.tertiaryText} ${classes.buttonHover}`}
+              className={`ml-auto min-h-10 rounded-lg px-2 transition-colors duration-150 ${classes.tertiaryText} ${classes.buttonHover} ${classes.focusRing}`}
             >
               {t('clear')}
             </button>
@@ -85,8 +86,9 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }) => {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           rows={6}
+          aria-label={t('systemPrompt')}
           placeholder={t('systemPromptPlaceholder')}
-          className={`w-full rounded-xl border px-3.5 py-2.5 text-sm leading-6 outline-none resize-y ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
+          className={`block w-full rounded-xl border px-3 py-2.5 text-base sm:text-sm leading-6 outline-none resize-y ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
         />
       </div>
     </Modal>

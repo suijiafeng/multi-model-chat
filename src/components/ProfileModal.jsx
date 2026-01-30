@@ -92,7 +92,12 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
   };
 
   const handleClearAll = async () => {
-    await clearAllSessions();
+    try {
+      await clearAllSessions();
+    } catch (error) {
+      antdMessage.error(error.message || t('somethingWentWrong'));
+      return;
+    }
     antdMessage.success(t('cleared'));
     setConfirmingClear(false);
     onClose();
@@ -105,7 +110,8 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
     antdMessage.success(t('localKeysWiped'));
   };
 
-  const dataActionRowClass = `flex w-full items-center gap-2.5 px-1.5 py-3 text-sm transition-colors duration-150 ease-out rounded-lg ${classes.text} ${classes.buttonHover}`;
+  const actionRowClass = `flex w-full min-h-11 items-center gap-2 px-2 py-2 text-left text-sm rounded-lg transition-colors duration-150 ease-out ${classes.buttonHover} ${classes.focusRing}`;
+  const dataActionRowClass = `${actionRowClass} ${classes.text}`;
   const initials = (profile?.name || profile?.email || 'U').slice(0, 2).toUpperCase();
 
   return (
@@ -122,9 +128,10 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
       }
       title={<span className="text-base font-semibold">{t('profile')}</span>}
       destroyOnHidden
+      centered
       width={460}
       className={isDark ? 'settings-modal settings-modal-dark' : 'settings-modal settings-modal-light'}
-      wrapClassName={isDark ? 'settings-modal-wrap settings-modal-wrap-dark' : 'settings-modal-wrap'}
+      rootClassName="settings-modal-root"
     >
       <div className="flex flex-col gap-5 py-4">
         {/* 身份信息区：暖陶色圆形头像 + 可编辑昵称 + 纯文本只读邮箱 */}
@@ -150,7 +157,7 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
               }}
               aria-label={t('nickname')}
               placeholder={t('Enter Your Full Name')}
-              className={`h-9 w-full rounded-[10px] border px-2.5 text-sm font-medium outline-none ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
+              className={`h-10 sm:h-9 w-full rounded-[10px] border px-2.5 text-base sm:text-sm font-medium outline-none ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
             />
             {profile?.email && (
               <div className={`truncate px-0.5 text-xs select-all ${classes.mutedText}`}>
@@ -175,14 +182,13 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
           </div>
         </div>
 
-        {/* 发丝线分组动作行 */}
-        <div className={`border-y divide-y ${classes.hairline} ${classes.divide}`}>
+        <div role="group" aria-label={t('dataManagement')} className={`border-t pt-2 ${classes.hairline}`}>
           <button
             type="button"
             onClick={onOpenModelSettings}
-            className={`flex w-full items-center justify-between px-1.5 py-3 text-sm transition-colors duration-150 ease-out rounded-lg ${classes.text} ${classes.buttonHover}`}
+            className={`${dataActionRowClass} justify-between`}
           >
-            <span className="flex items-center gap-2.5">
+            <span className="flex items-center gap-2">
               <Settings size={16} strokeWidth={1.6} className={classes.mutedText} />
               <span>{t('settings')}</span>
             </span>
@@ -215,26 +221,27 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
             <Upload size={16} strokeWidth={1.6} className={classes.mutedText} />
             <span>{t('importBackupJson')}</span>
           </button>
+        </div>
 
+        {/* 清除操作单独分组，并保留行内二次确认。 */}
+        <div className={`border-t pt-2 ${classes.hairline}`}>
           {!isHosted && (
-            <div className="px-1.5 py-3">
+            <div>
               {!confirmingWipeKeys ? (
                 <button
                   type="button"
                   onClick={() => setConfirmingWipeKeys(true)}
-                  className={`flex w-full items-center gap-2.5 text-sm transition-colors duration-150 ease-out ${classes.text} ${
-                    isDark ? 'hover:text-[#e2b969]' : 'hover:text-[#8a5b14]'
-                  }`}
+                  className={`${actionRowClass} ${isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}`}
                 >
-                  <KeyRound size={16} strokeWidth={1.6} className={classes.mutedText} />
+                  <KeyRound size={16} strokeWidth={1.6} className="shrink-0" />
                   <span>{t('wipeLocalKeys')}</span>
                 </button>
               ) : (
-                <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
                   <span className={isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}>
                     {t('wipeLocalKeysConfirm')}
                   </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="ml-auto flex items-center gap-2 shrink-0 max-sm:[&>button]:min-h-10">
                     <button
                       type="button"
                       onClick={() => setConfirmingWipeKeys(false)}
@@ -255,24 +262,22 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
             </div>
           )}
 
-          <div className="px-1.5 py-3">
+          <div>
             {!confirmingClear ? (
               <button
                 type="button"
                 onClick={() => setConfirmingClear(true)}
-                className={`flex w-full items-center gap-2.5 text-sm transition-colors duration-150 ease-out ${
-                  isDark ? 'text-[#e58f82] hover:opacity-85' : 'text-[#9e3528] hover:opacity-85'
-                }`}
+                className={`${actionRowClass} ${isDark ? 'text-[#e58f82]' : 'text-[#9e3528]'}`}
               >
                 <Trash2 size={16} strokeWidth={1.6} />
                 <span>{t('clearAll')}</span>
               </button>
             ) : (
-              <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
                 <span className={isDark ? 'text-[#e58f82]' : 'text-[#9e3528]'}>
                   {t('clearAllInlineConfirm')}
                 </span>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="ml-auto flex items-center gap-2 shrink-0 max-sm:[&>button]:min-h-10">
                   <button
                     type="button"
                     onClick={() => setConfirmingClear(false)}
