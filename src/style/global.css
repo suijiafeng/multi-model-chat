@@ -124,6 +124,35 @@ body {
     color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html .settings-modal-root .ant-modal-mask {
+  background: rgba(31, 29, 26, 0.30);
+}
+
+html.dark-theme .settings-modal-root .ant-modal-mask {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+/* 标题和底部操作保持在视口内，仅滚动表单。图片预览沿用原有的内容尺寸。 */
+.settings-modal-root .settings-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2 * var(--settings-gutter, 16px));
+}
+
+.settings-modal-root .ant-modal-header,
+.settings-modal-root .ant-modal-footer {
+  flex-shrink: 0;
+}
+
+.settings-modal-root .settings-modal .ant-modal-header {
+  padding-inline-end: 52px;
+  border-bottom: 1px solid rgba(31, 29, 26, 0.08);
+}
+
+.settings-modal-root .settings-modal-dark .ant-modal-header {
+  border-bottom-color: rgba(243, 239, 231, 0.08);
+}
+
 .settings-modal .ant-modal-content {
   overflow: hidden;
   padding: 0;
@@ -137,12 +166,16 @@ body {
 }
 
 .settings-modal .ant-modal-body {
-  max-height: min(74vh, 720px);
+  min-height: 0;
+  max-height: min(74dvh, 720px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 24px;
 }
 
 .settings-modal-split .ant-modal-body {
+  display: flex;
+  flex-direction: column;
   padding: 0;
   overflow: hidden;
 }
@@ -177,6 +210,11 @@ body {
 .settings-modal .ant-input-number {
  padding:5px 0;
  border-radius: 6px;
+}
+
+/* 与下方 selector 同高，避免小号单选框挤压下一行并让箭头偏上。 */
+.settings-modal .ant-select-single {
+  height: 36px;
 }
 
 /* 只给单选框撑行高让文字居中；多选/tags 模式的选项是一枚枚小胶囊，
@@ -314,10 +352,9 @@ body {
   border-color: rgba(243, 239, 231, 0.24);
 }
 
-.settings-modal-dark .ant-select-selection-item {
+.settings-modal-dark .ant-select-single .ant-select-selection-item {
   color: #f3efe7;
-  background: rgba(243, 239, 231, 0.08);
-  border-color: rgba(243, 239, 231, 0.14);
+  background: transparent;
 }
 
 .settings-modal-dark .ant-select-multiple .ant-select-selection-item {
@@ -454,9 +491,28 @@ body {
 
 @media (max-width: 639px) {
   /* 手机设置随表单长度伸缩，切换面板时保持顶部导航的位置。 */
-  .settings-modal-wrap.ant-modal-centered .settings-modal-split {
+  .settings-modal-root .ant-modal-centered .settings-modal-split {
+    --settings-gutter: max(12px, 5dvh);
     vertical-align: top;
-    margin-top: max(12px, 5dvh);
+    margin-top: var(--settings-gutter);
+  }
+
+  .settings-modal-root .settings-modal .ant-select-single,
+  .settings-modal-root .settings-modal .ant-modal-footer .ant-btn,
+  .settings-modal-root .ant-modal-confirm-btns .ant-btn,
+  .settings-modal-root .settings-modal .ant-modal-body .ant-btn {
+    min-height: 40px;
+  }
+
+  .settings-modal-root .settings-modal .ant-modal-close {
+    width: 40px;
+    height: 40px;
+    top: 8px;
+    inset-inline-end: 8px;
+  }
+
+  .settings-modal-root .settings-modal input:not([type="radio"]) {
+    font-size: 16px;
   }
 }
 

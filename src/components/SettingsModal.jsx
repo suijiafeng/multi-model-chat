@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Modal, Input, Radio, Button, Select, message, Popconfirm } from 'antd';
-import { CheckCircle2, Trash2 } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Trash2 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import {
@@ -103,6 +103,7 @@ const normalizeVendorUrl = (url, stripV1 = false) => {
 const SettingsModal = ({ isOpen, onClose }) => {
   const { isDark, classes } = useTheme();
   const { t } = useLanguage();
+  const [modal, confirmationHolder] = Modal.useModal();
   const isHostedMode = isServerAccountSession();
 
   const [profiles, setProfiles] = useState([]);
@@ -943,7 +944,9 @@ const SettingsModal = ({ isOpen, onClose }) => {
       onClose();
       return;
     }
-    Modal.confirm({
+    modal.confirm({
+      centered: true,
+      rootClassName: 'settings-modal-root',
       title: t('set.discardTitle'),
       content: t('set.discardContent'),
       okText: t('set.discardOk'),
@@ -958,6 +961,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const modalThemeClass = isDark
     ? 'settings-modal settings-modal-dark settings-modal-split'
     : 'settings-modal settings-modal-light settings-modal-split';
+  const activeProviderId = isHostedMode ? selectedBackend?.id || '' : selectedId;
+  const showDemo = !isHostedMode && (selectedId === DEMO_CHIP_ID || (nothingConfigured && !selected));
   const dropdownPopupClass = isDark
     ? 'settings-modal-dropdown settings-modal-dropdown-dark'
     : 'settings-modal-dropdown';
@@ -1071,33 +1076,16 @@ const SettingsModal = ({ isOpen, onClose }) => {
         </div>
       }
       className={modalThemeClass}
-      wrapClassName={isDark ? 'settings-modal-wrap settings-modal-wrap-dark' : 'settings-modal-wrap'}
+      rootClassName="settings-modal-root"
       centered
       width={780}
-      styles={{
-        body: {
-          backgroundColor: isDark ? '#252320' : '#fdfcf8',
-          color: isDark ? '#f3efe7' : '#1f1d1a',
-          padding: 0,
-          overflow: 'hidden',
-        },
-        header: {
-          backgroundColor: isDark ? '#252320' : '#fdfcf8',
-          borderBottom: isDark
-            ? '1px solid rgba(243,239,231,0.08)'
-            : '1px solid rgba(31,29,26,0.08)',
-          paddingBottom: '14px',
-        },
-        mask: {
-          backgroundColor: isDark ? 'rgba(0, 0, 0, 0.62)' : 'rgba(31, 29, 26, 0.30)',
-        },
-      }}
     >
-      <div className="flex flex-col sm:flex-row max-h-[min(74dvh,720px,calc(100dvh-152px))] sm:max-h-[min(68vh,720px)]">
+      {confirmationHolder}
+      <div className="flex min-h-0 flex-col sm:flex-row sm:h-[min(68dvh,544px)]">
         <SettingsNav
           providerChips={providerChips}
           activePane={activePane}
-          selectedId={isHostedMode ? selectedBackend?.id || '' : selectedId}
+          selectedId={activeProviderId}
           isHostedMode={isHostedMode}
           backendLoading={backendLoading}
           onSelectChip={handleSelectChip}
@@ -1110,7 +1098,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
         />
 
         <div
-          key={activePane}
+          key={`${activePane}:${activeProviderId}`}
           className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-5"
         >
           {activePane === 'generation' ? (
@@ -1136,8 +1124,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
             />
           ) : (
             <div className="space-y-4">
-              {/* 多厂商一键预设：直接添加 OpenAI / Anthropic / Gemini / DeepSeek / 通义 / 智谱 / Kimi / OpenRouter / SiliconFlow / Groq / xAI / Ollama */}
-              <div className={`pb-3 border-b ${classes.hairline}`}>
+              {/* 桌面演示页直接列出可接入的服务商，其他表单使用紧凑选择器。 */}
+              <div className={`pb-3 border-b ${classes.hairline} ${showDemo ? 'sm:hidden' : ''}`}>
                 <Select
                   size="small"
                   value={null}
@@ -1153,8 +1141,26 @@ const SettingsModal = ({ isOpen, onClose }) => {
                   options={VENDOR_PRESETS.map((v) => ({ value: v.id, label: v.name }))}
                 />
               </div>
-              {!isHostedMode && (selectedId === DEMO_CHIP_ID || (nothingConfigured && !selected)) && (
-                <p className={helpTextCls}>{t('demoHint')}</p>
+              {showDemo && (
+                <div className="sm:!mt-0">
+                  <p className={`${helpTextCls} sm:text-sm`}>{t('demoHint')}</p>
+                  <div className="hidden sm:block mt-6">
+                    <h3 className={`mb-2 text-xs font-medium ${classes.mutedText}`}>{t('set.quickAddVendor')}</h3>
+                    <div className="grid grid-cols-2 gap-x-5">
+                      {VENDOR_PRESETS.map((vendor) => (
+                        <button
+                          key={vendor.id}
+                          type="button"
+                          onClick={() => addVendorProfile(vendor)}
+                          className={`flex min-h-12 items-center justify-between gap-2 border-b px-2 text-left text-sm ${classes.hairline} ${classes.buttonHover} ${classes.focusRing}`}
+                        >
+                          {vendor.name}
+                          <ChevronRight aria-hidden="true" size={15} strokeWidth={1.6} className={`shrink-0 ${classes.tertiaryText}`} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               )}
 
               {provider === 'custom' && selected && (
@@ -1250,6 +1256,15 @@ const SettingsModal = ({ isOpen, onClose }) => {
                     dropdownPopupClass={dropdownPopupClass}
                   />
 
+                  <TestConnection
+                    onTest={handleTest}
+                    state={testState}
+                    message={testMessage}
+                    disabled={!selected.apiUrl?.trim()}
+                    successCls={successTextCls}
+                    errorCls={errorTextCls}
+                  />
+
                   {!isSelectedLocalOllama && (
                     <CompatSection
                       profile={selected}
@@ -1260,19 +1275,6 @@ const SettingsModal = ({ isOpen, onClose }) => {
                       dropdownPopupClass={dropdownPopupClass}
                     />
                   )}
-
-                  <div
-                    className={`flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-3 border-t ${classes.hairline}`}
-                  >
-                    <TestConnection
-                      onTest={handleTest}
-                      state={testState}
-                      message={testMessage}
-                      disabled={!selected.apiUrl?.trim()}
-                      successCls={successTextCls}
-                      errorCls={errorTextCls}
-                    />
-                  </div>
                 </div>
               )}
 
@@ -1355,6 +1357,15 @@ const SettingsModal = ({ isOpen, onClose }) => {
                         dropdownPopupClass={dropdownPopupClass}
                       />
 
+                      <TestConnection
+                        onTest={handleBackendTest}
+                        state={backendTestState}
+                        message={backendTestMessage}
+                        disabled={!selectedBackend.apiUrl?.trim() || backendLoading}
+                        successCls={successTextCls}
+                        errorCls={errorTextCls}
+                      />
+
                       {selectedBackend.provider !== 'ollama' && (
                         <CompatSection
                           profile={selectedBackend}
@@ -1366,19 +1377,6 @@ const SettingsModal = ({ isOpen, onClose }) => {
                           dropdownPopupClass={dropdownPopupClass}
                         />
                       )}
-
-                      <div
-                        className={`flex flex-row-reverse justify-start items-center gap-3 flex-wrap pt-3 border-t ${classes.hairline}`}
-                      >
-                        <TestConnection
-                          onTest={handleBackendTest}
-                          state={backendTestState}
-                          message={backendTestMessage}
-                          disabled={!selectedBackend.apiUrl?.trim() || backendLoading}
-                          successCls={successTextCls}
-                          errorCls={errorTextCls}
-                        />
-                      </div>
                     </div>
                   )}
                 </div>

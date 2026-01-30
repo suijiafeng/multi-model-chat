@@ -15,7 +15,7 @@ export const TestConnection = ({
   const { isDark, classes } = useTheme();
   const { t } = useLanguage();
   return (
-    <>
+    <div className="flex flex-row-reverse items-center gap-3 flex-wrap">
       <Button
         size="small"
         onClick={onTest}
@@ -39,8 +39,12 @@ export const TestConnection = ({
       >
         {state === 'testing' ? t('set.testing') : t('set.testConnection')}
       </Button>
-      {msg && <p className={`text-xs ${state === 'ok' ? successCls : errorCls}`}>{msg}</p>}
-    </>
+      {msg && (
+        <p role="status" className={`min-w-0 break-words text-xs ${state === 'ok' ? successCls : errorCls}`}>
+          {msg}
+        </p>
+      )}
+    </div>
   );
 };
 

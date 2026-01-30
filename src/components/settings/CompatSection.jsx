@@ -88,7 +88,7 @@ const CompatSection = ({
         onClick={() => setCompatOpen((v) => !v)}
         disabled={disabled}
         aria-expanded={compatOpen}
-        className={`flex items-center gap-1.5 text-xs py-1 transition-colors ${classes.mutedText} hover:opacity-100 disabled:opacity-50`}
+        className={`flex min-h-10 sm:min-h-8 items-center gap-1.5 rounded-lg text-xs py-1 transition-colors ${classes.mutedText} ${classes.focusRing} hover:opacity-100 disabled:opacity-50`}
       >
         <ChevronRight
           size={13}
