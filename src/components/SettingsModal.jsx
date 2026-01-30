@@ -969,7 +969,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
   const labelCls = `block text-xs font-medium ${classes.mutedText}`;
   const helpTextCls = `text-xs leading-relaxed ${classes.mutedText}`;
   const inputCls = `text-sm tabular-nums ${classes.themeTransition} ${classes.input}`;
-  const successTextCls = isDark ? 'text-emerald-400' : 'text-emerald-700';
+  const successTextCls = classes.accentText;
   const errorTextCls = isDark ? 'text-red-400' : 'text-red-600';
 
   const selectedPreset = selected ? PROVIDER_PRESETS.find((p) => p.id === selected.id) : null;

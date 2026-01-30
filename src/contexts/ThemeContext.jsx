@@ -6,18 +6,22 @@ const ThemeContext = createContext();
 const FONT_FAMILY =
   '"Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", sans-serif';
 
-// DESIGN.md — Warm Linen Paper & Architectural Forest Ink
+// DESIGN.md — Warm Linen Paper & Neutral Ink
 // 浅色：画布 #f7f5f0 / 侧栏 #efeae1 / 次级 #e9e3d8 / 浮层 #fdfcf8（无纯白纯黑）
 // 深色：画布 #191816 / 侧栏 #131210 / 次级 #22201d / 浮层 #252320
-// 强调色：建筑墨绿 #2b5c42（浅）/ #82ba97（深）
+// Ant Design 和自定义控件共用同一组中性强调色。
+const accent = (isDark) => isDark ? '#ededed' : '#292929';
+const accentSoft = (isDark) => isDark ? '#353432' : '#e6e5e2';
+
 const buildAntdTheme = (isDark) => ({
   algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
   token: {
-    colorPrimary: isDark ? '#82ba97' : '#2b5c42',
-    colorInfo: isDark ? '#82ba97' : '#2b5c42',
-    colorLink: isDark ? '#82ba97' : '#2b5c42',
+    colorPrimary: accent(isDark),
+    colorPrimaryBg: accentSoft(isDark),
+    colorInfo: accent(isDark),
+    colorLink: accent(isDark),
     colorTextLightSolid: isDark ? '#191816' : '#f7f5f0',
-    colorSuccess: isDark ? '#79be92' : '#2b6944',
+    colorSuccess: accent(isDark),
     colorWarning: isDark ? '#e2b969' : '#8a5b14',
     colorError: isDark ? '#e58f82' : '#9e3528',
     colorBgBase: isDark ? '#191816' : '#f7f5f0',
@@ -69,7 +73,8 @@ export const ThemeProvider = ({ children }) => {
     root.style.setProperty('--cursor-color', isDark ? '#f3efe7' : '#1f1d1a');
     root.style.setProperty('--page-bg', page);
     root.style.setProperty('--ink', isDark ? '#f3efe7' : '#1f1d1a');
-    root.style.setProperty('--accent', isDark ? '#82ba97' : '#2b5c42');
+    root.style.setProperty('--accent', accent(isDark));
+    root.style.setProperty('--accent-soft', accentSoft(isDark));
     root.style.setProperty('--surface-sidebar', isDark ? '#131210' : '#efeae1');
     root.style.setProperty('--surface-subtle', isDark ? '#22201d' : '#e9e3d8');
     root.style.setProperty('--surface-elevated', isDark ? '#252320' : '#fdfcf8');
@@ -115,9 +120,7 @@ export const ThemeProvider = ({ children }) => {
         border: isDark ? 'border-[rgba(243,239,231,0.14)]' : 'border-[rgba(31,29,26,0.14)]',
         hairline: isDark ? 'border-[rgba(243,239,231,0.08)]' : 'border-[rgba(31,29,26,0.08)]',
         divide: isDark ? 'divide-[rgba(243,239,231,0.08)]' : 'divide-[rgba(31,29,26,0.08)]',
-        focusRing: isDark
-          ? 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#82ba97]'
-          : 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2b5c42]',
+        focusRing: 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent)]',
         iconBtn: 'inline-flex h-9 w-9 max-sm:h-10 max-sm:w-10 shrink-0 items-center justify-center rounded-[8px]',
         menu: isDark
           ? 'border border-[rgba(243,239,231,0.14)] bg-[#252320] shadow-[0_12px_28px_-6px_rgba(0,0,0,0.52)]'
@@ -125,11 +128,9 @@ export const ThemeProvider = ({ children }) => {
         accentBtn: isDark
           ? 'bg-[#ece7dc] text-[#191816] hover:bg-[#f5f1e8]'
           : 'bg-[#1f1d1a] text-[#f7f5f0] hover:bg-[#322f2a]',
-        accentSoft: isDark
-          ? 'bg-[#82ba97]/15 text-[#82ba97]'
-          : 'bg-[#e5efe8] text-[#2b5c42]',
-        accentText: isDark ? 'text-[#82ba97]' : 'text-[#2b5c42]',
-        accentDot: isDark ? 'bg-[#82ba97]' : 'bg-[#2b5c42]',
+        accentSoft: 'bg-[var(--accent-soft)] text-[color:var(--accent)]',
+        accentText: 'text-[color:var(--accent)]',
+        accentDot: 'bg-[var(--accent)]',
       },
     }),
     [isDark]

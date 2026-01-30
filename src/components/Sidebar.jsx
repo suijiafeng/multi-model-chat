@@ -59,7 +59,7 @@ const renderHighlightedText = (text, query, isDark) => {
       <mark
         key={idx}
         className={`rounded-[3px] px-0.5 ${
-          isDark ? 'bg-[#82ba97]/28 text-[#f3efe7]' : 'bg-[#2b5c42]/16 text-[#1f1d1a]'
+          isDark ? 'bg-white/20 text-[#f3efe7]' : 'bg-black/15 text-[#1f1d1a]'
         }`}
       >
         {part}

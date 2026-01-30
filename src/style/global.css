@@ -73,11 +73,11 @@ html {
 }
 
 ::selection {
-  background: rgba(43, 92, 66, 0.18);
+  background: rgba(0, 0, 0, 0.16);
 }
 
 html.dark-theme ::selection {
-  background: rgba(130, 186, 151, 0.25);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .font-editorial-serif {
@@ -118,7 +118,7 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  caret-color: var(--accent, #2b5c42);
+  caret-color: var(--accent, currentColor);
   transition:
     background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
     color 150ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -266,11 +266,11 @@ html.dark-theme .settings-modal-root .ant-modal-mask {
   color: #1f1d1a;
 }
 
-.settings-modal-light .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled),
-.settings-modal-light .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled):hover {
-  color: #2b5c42;
-  background: #e5efe8;
-  border-color: #2b5c42;
+.settings-modal .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled),
+.settings-modal .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled):hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 
 .settings-modal-dark .ant-modal-content,
@@ -319,7 +319,7 @@ html.dark-theme .settings-modal-root .ant-modal-mask {
 .settings-modal-dark .ant-select:not(.ant-select-disabled):hover .ant-select-selector,
 .settings-modal-dark .ant-select-focused .ant-select-selector {
   background: #191816 !important;
-  border-color: rgba(130, 186, 151, 0.55) !important;
+  border-color: rgba(255, 255, 255, 0.40) !important;
   box-shadow: none !important;
 }
 
@@ -328,7 +328,7 @@ html.dark-theme .settings-modal-root .ant-modal-mask {
 .settings-modal-dark .ant-select-selection-search-input {
   color: #f3efe7 !important;
   background: transparent !important;
-  caret-color: #82ba97;
+  caret-color: var(--accent);
 }
 
 .settings-modal-dark .ant-input-number-input::placeholder,
@@ -371,13 +371,6 @@ html.dark-theme .settings-modal-root .ant-modal-mask {
 .settings-modal-dark .ant-select-selection-item-remove:hover,
 .settings-modal-dark .ant-select-clear:hover {
   color: #f3efe7 !important;
-}
-
-.settings-modal-dark .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled),
-.settings-modal-dark .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled):hover {
-  color: #82ba97;
-  background: rgba(130, 186, 151, 0.15);
-  border-color: #82ba97;
 }
 
 .settings-modal-dark .ant-btn-default {
@@ -447,12 +440,12 @@ html.dark-theme .settings-modal-root .ant-modal-mask {
   background: rgba(243, 239, 231, 0.18);
 }
 
-.settings-modal-dark .ant-switch:hover:not(.ant-switch-disabled) {
+.settings-modal-dark .ant-switch:hover:not(.ant-switch-disabled, .ant-switch-checked) {
   background: rgba(243, 239, 231, 0.26);
 }
 
 .settings-modal-dark .ant-switch.ant-switch-checked {
-  background: #82ba97;
+  background: var(--accent);
 }
 
 .settings-modal-dark .ant-switch.ant-switch-checked .ant-switch-handle::before {
@@ -473,7 +466,7 @@ html.dark-theme .settings-modal-root .ant-modal-mask {
 
 .settings-modal-dropdown-dark .ant-select-item-option-active,
 .settings-modal-dropdown-dark .ant-select-item-option-selected {
-  background: rgba(130, 186, 151, 0.14) !important;
+  background: var(--accent-soft) !important;
 }
 
 .settings-modal-dark .ant-input-number-handler-wrap {

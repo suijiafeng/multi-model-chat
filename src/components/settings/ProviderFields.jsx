@@ -24,7 +24,7 @@ export const TestConnection = ({
           state === 'testing' ? (
             <Loader2 size={14} strokeWidth={1.6} className="animate-spin inline" />
           ) : state === 'ok' ? (
-            <CheckCircle2 size={15} strokeWidth={1.6} className="inline text-emerald-600" />
+            <CheckCircle2 size={15} strokeWidth={1.6} className={`inline ${classes.accentText}`} />
           ) : state === 'fail' ? (
             <XCircle size={15} strokeWidth={1.6} className="inline text-red-600" />
           ) : (

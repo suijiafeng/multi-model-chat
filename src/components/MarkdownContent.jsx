@@ -149,9 +149,7 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
     <div
       className={`group/art relative my-3 flex items-center gap-2 sm:gap-3 rounded-[10px] border px-3 sm:px-3.5 py-2.5 transition-colors duration-150 ease-out ${
         isActive
-          ? isDark
-            ? 'border-[#82ba97]/55 bg-[#82ba97]/12'
-            : 'border-[#2b5c42]/45 bg-[#e5efe8]/75'
+          ? `border-black/40 dark:border-white/40 ${classes.accentSoft}`
           : isDark
           ? 'border-[rgba(243,239,231,0.12)] bg-[#22201d] hover:bg-[#282622] hover:border-[rgba(243,239,231,0.20)]'
           : 'border-[rgba(31,29,26,0.11)] bg-[#efeae1] hover:bg-[#e9e3d8] hover:border-[rgba(31,29,26,0.18)]'
@@ -450,7 +448,7 @@ const components = {
         href={safeHref}
         target={safeHref.startsWith('#') ? undefined : '_blank'}
         rel={safeHref.startsWith('#') ? undefined : 'noopener noreferrer'}
-        className="text-[#2b5c42] dark:text-[#82ba97] hover:underline underline-offset-2 break-words"
+        className="text-[color:var(--accent)] underline decoration-neutral-400 dark:decoration-neutral-500 hover:decoration-current underline-offset-2 break-words"
       >
         {children}
       </a>

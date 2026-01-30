@@ -12,7 +12,7 @@ const SettingsNav = ({
   onAddProvider,
   onSelectPane,
 }) => {
-  const { isDark, classes } = useTheme();
+  const { classes } = useTheme();
   const { t } = useLanguage();
   const providersOpen = activePane === 'provider';
   const loading = isHostedMode && backendLoading;
@@ -22,17 +22,15 @@ const SettingsNav = ({
     <span
       title={item.hasKey ? t('set.chipKeyAndModel') : t('set.chipModelNoKey')}
       className={`h-1.5 w-1.5 rounded-full ${
-        item.hasKey ? 'bg-[#3f6b4e] dark:bg-[#7bb890]' : 'bg-[#66635c] dark:bg-[#9c9a93]'
+        item.hasKey ? classes.accentDot : `border border-current ${classes.mutedText}`
       }`}
     />
   );
   const itemClasses = (active) =>
-    `flex items-center gap-2 rounded-[8px] px-2.5 text-sm font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${
+    `flex items-center gap-2 rounded-[8px] px-2.5 text-sm transition-colors duration-150 ease-out ${classes.focusRing} ${
       active
-        ? isDark
-          ? 'bg-[#2a2723] text-[#f3efe7]'
-          : 'bg-[#dfd8cb] text-[#1f1d1a]'
-        : `${classes.mutedText} ${classes.buttonHover}`
+        ? `bg-black/10 dark:bg-white/15 font-semibold ${classes.accentText}`
+        : `font-medium ${classes.mutedText} ${classes.buttonHover}`
     }`;
 
   return (

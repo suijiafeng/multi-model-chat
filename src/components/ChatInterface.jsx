@@ -760,9 +760,7 @@ const ChatInterface = () => {
                 ? isDark
                   ? 'border-[#5a3b34] bg-[#2a1f1c] text-[#f3dcd6]'
                   : 'border-[#e4cbc4] bg-[#f8efec] text-[#7a291e]'
-                : isDark
-                ? 'border-[#2f543e] bg-[#1b2920] text-[#79be92]'
-                : 'border-[#c5dccb] bg-[#ebf3ed] text-[#2b6944]'
+                : `${classes.hairline} ${classes.accentSoft}`
             }`}
           >
             {!isOnline ? (
@@ -1017,10 +1015,8 @@ const ChatInterface = () => {
           </div>
           {isDraggingFiles && (
             <div
-              className={`pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-[14px] border-2 border-dashed ${
-                isDark
-                  ? 'border-[#82ba97] bg-[#191816]/88 text-[#82ba97]'
-                  : 'border-[#2b5c42] bg-[#f7f5f0]/88 text-[#2b5c42]'
+              className={`pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-[14px] border-2 border-dashed border-current ${classes.accentText} ${
+                isDark ? 'bg-[#191816]/[.88]' : 'bg-[#f7f5f0]/[.88]'
               }`}
             >
               <Upload size={26} strokeWidth={1.6} />
