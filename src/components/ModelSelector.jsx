@@ -14,6 +14,23 @@ import {
   resolveCurrentModel,
 } from '../store/llmConfig';
 
+// 只比较选择器中可用的模型。长名称保留两端，缩写仍相同时用分组顺序区分。
+const providerHint = (groups, profileId, model) => {
+  const matches = groups?.filter((group) => group.displayModels.includes(model));
+  if (!matches || matches.length < 2) return null;
+  const active = matches.find((group) => group.id === profileId);
+  if (!active) return null;
+
+  const shorten = (name) => {
+    const chars = Array.from(name || '');
+    return chars.length > 10 ? `${chars.slice(0, 4).join('')}…${chars.slice(-4).join('')}` : name;
+  };
+  const label = shorten(active.name);
+  const ambiguous = !label || matches.some((group) => group !== active && shorten(group.name) === label);
+  const prefix = ambiguous ? `#${groups.indexOf(active) + 1} ` : '';
+  return { label: prefix + (label || ''), fullName: prefix + (active.name || '') };
+};
+
 const ModelItem = ({ model, isActive, isHighlighted, onClick, onMouseEnter, classes, t }) => {
   const vision = isLikelyVisionModel(model);
   const reasoning = isLikelyReasoningModel(model);
@@ -25,7 +42,7 @@ const ModelItem = ({ model, isActive, isHighlighted, onClick, onMouseEnter, clas
       aria-selected={isActive}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
-      className={`flex min-h-[38px] sm:min-h-[34px] w-full items-center justify-between gap-2 text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[8px] transition-colors duration-150 ease-out ${
+      className={`flex min-h-10 sm:min-h-9 w-full items-center justify-between gap-2 text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[8px] transition-colors duration-150 ease-out ${
         isActive
           ? `${classes.accentSoft} font-medium`
           : isHighlighted
@@ -57,7 +74,7 @@ const GroupLabel = ({ name, count, first, classes }) => (
       first ? 'pt-0.5' : `pt-2.5 mt-2 border-t ${classes.hairline}`
     }`}
   >
-    <span className={`text-xs font-medium tracking-normal select-none truncate ${classes.tertiaryText}`}>
+    <span title={name} className={`text-xs font-medium tracking-normal select-none truncate ${classes.tertiaryText}`}>
       {name}
     </span>
     {count > 0 && (
@@ -75,7 +92,7 @@ const EmptyHint = ({ classes, children, onClear, clearLabel }) => (
       <button
         type="button"
         onClick={onClear}
-        className={`mt-2 text-sm underline underline-offset-4 ${classes.text}`}
+        className={`mt-2 max-sm:min-h-10 text-sm underline underline-offset-4 ${classes.text}`}
       >
         {clearLabel}
       </button>
@@ -127,14 +144,18 @@ export const ModelPickerPanel = ({
       onClose?.();
       return;
     }
-    if (!navigableItems.length) return;
-    if (e.key === 'ArrowDown') {
+    const list = listboxRef.current;
+    const count = navigableItems.length;
+    if (!count || !list?.contains(e.target)) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setHighlightIdx((prev) => (prev + 1) % navigableItems.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setHighlightIdx((prev) => (prev <= 0 ? navigableItems.length - 1 : prev - 1));
-    } else if (e.key === 'Enter' && highlightIdx >= 0) {
+      const next = e.key === 'ArrowDown'
+        ? (highlightIdx + 1) % count
+        : highlightIdx <= 0 ? count - 1 : highlightIdx - 1;
+      setHighlightIdx(next);
+      list.focus({ preventScroll: true });
+      list.querySelectorAll('[role="option"]')[next]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && e.target === list && highlightIdx >= 0) {
       e.preventDefault();
       const chosen = navigableItems[highlightIdx];
       if (!chosen) return;
@@ -234,7 +255,7 @@ export const ModelPickerPanel = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className={`flex min-h-9 w-full items-center gap-2 rounded-[8px] px-2.5 text-xs font-medium transition-colors duration-150 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+            className={`flex min-h-10 sm:min-h-9 w-full items-center gap-2 rounded-[8px] px-2.5 text-xs font-medium transition-colors duration-150 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
           >
             <Settings size={14} strokeWidth={1.6} />
             <span className="truncate">{t('settings')}</span>
@@ -251,28 +272,25 @@ const ModelSelector = React.memo(() => {
   const [isOpen, setIsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const containerRef = useRef(null);
+  const triggerRef = useRef(null);
 
   const config = useLlmConfig();
   const providerName = resolveProviderName();
   const currentModel = resolveCurrentModel();
-  const { activeProfileName, providerCount } = useAvailableModels({
+  const { customGroups, activeProfileId } = useAvailableModels({
     providerName,
     config,
     enabled: providerName === 'backend',
   });
 
-  const resolvedProviderBadge = useMemo(() => {
-    if (providerName === 'demo') return t('set.demoProvider');
-    if (providerName === 'custom' && (config.profiles || []).filter((p) => p.enabledModels?.length).length > 1) {
-      return config.profiles.find((p) => p.id === config.activeProfileId)?.name || '';
-    }
-    if (providerName === 'backend' && providerCount > 1) {
-      return activeProfileName;
-    }
-    return '';
-  }, [providerName, config.profiles, config.activeProfileId, providerCount, activeProfileName, t]);
+  const provider = providerHint(customGroups, activeProfileId, currentModel);
+  const modelLabel = provider ? `${currentModel} · ${provider.fullName}` : currentModel;
 
   const toggleOpen = useCallback(() => setIsOpen((prev) => !prev), []);
+  const closePicker = useCallback(() => {
+    setIsOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const handleOpenSettings = useCallback(() => {
     setIsOpen(false);
@@ -281,8 +299,8 @@ const ModelSelector = React.memo(() => {
 
   const handleModelSelect = useCallback((model) => {
     setCurrentModel(model);
-    setIsOpen(false);
-  }, []);
+    closePicker();
+  }, [closePicker]);
 
   const handleProfileModelSelect = useCallback(
     (profileId, model) => {
@@ -291,9 +309,9 @@ const ModelSelector = React.memo(() => {
       } else {
         setCurrentSelection(profileId, model);
       }
-      setIsOpen(false);
+      closePicker();
     },
-    [providerName]
+    [providerName, closePicker]
   );
 
   // 点击组件外部或按 Escape 收起下拉
@@ -308,7 +326,7 @@ const ModelSelector = React.memo(() => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setIsOpen(false);
+        closePicker();
       }
     };
     document.addEventListener('mousedown', onClickOutside);
@@ -317,28 +335,28 @@ const ModelSelector = React.memo(() => {
       document.removeEventListener('mousedown', onClickOutside);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, closePicker]);
 
   return (
-    <div className="relative min-w-0 max-w-[180px] sm:max-w-[300px]" ref={containerRef}>
+    <div className="relative min-w-0 max-w-sm" ref={containerRef}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={toggleOpen}
-        aria-label={t('currentModelAria', { model: currentModel })}
+        aria-label={t('currentModelAria', { model: modelLabel })}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        title={resolvedProviderBadge ? `${resolvedProviderBadge} / ${currentModel}` : currentModel}
-        className={`flex h-9 max-sm:h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2.5 text-sm font-medium leading-5 ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
+        title={modelLabel}
+        className={`flex h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2.5 text-sm font-medium leading-5 ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
       >
-        {resolvedProviderBadge && (
-          <span className={`chat-toolbar-detail hidden sm:inline truncate max-w-[84px] text-xs font-normal ${classes.tertiaryText}`}>
-            {resolvedProviderBadge}
-          </span>
-        )}
-        {resolvedProviderBadge && (
-          <span className={`chat-toolbar-detail hidden sm:inline text-xs ${classes.tertiaryText}`} aria-hidden="true">/</span>
-        )}
-        <span className="truncate text-sm">{currentModel}</span>
+        <span className="min-w-0 text-left">
+          <span className="block truncate">{currentModel}</span>
+          {provider && (
+            <span className={`block truncate text-xs leading-4 font-normal ${classes.tertiaryText}`}>
+              {provider.label}
+            </span>
+          )}
+        </span>
         <ChevronDown
           size={15}
           strokeWidth={1.6}
@@ -348,7 +366,7 @@ const ModelSelector = React.memo(() => {
 
       {isOpen && (
         <div
-          className={`fixed inset-x-3 top-[calc(3.5rem+env(safe-area-inset-top)+4px)] sm:inset-x-auto sm:absolute sm:left-0 sm:top-full sm:mt-1.5 sm:w-[300px] max-h-[min(65dvh,420px)] sm:max-h-[440px] flex flex-col z-50 overflow-hidden rounded-[14px] ${classes.menu} ${classes.text}`}
+          className={`fixed inset-x-3 top-[calc(3.5rem+env(safe-area-inset-top)+4px)] sm:inset-x-auto sm:absolute sm:left-0 sm:top-full sm:mt-1.5 sm:w-[300px] max-h-[min(65dvh,420px)] sm:max-h-[min(440px,calc(100dvh-4rem-env(safe-area-inset-top)))] flex flex-col z-50 overflow-hidden rounded-[14px] ${classes.menu} ${classes.text}`}
         >
           <ModelPickerPanel
             providerName={providerName}
@@ -357,7 +375,7 @@ const ModelSelector = React.memo(() => {
             onSelect={handleModelSelect}
             onProfileSelect={handleProfileModelSelect}
             onOpenSettings={handleOpenSettings}
-            onClose={() => setIsOpen(false)}
+            onClose={closePicker}
           />
         </div>
       )}
