@@ -1,7 +1,7 @@
 import { useCallback, useState, useLayoutEffect, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { message as antdMessage } from 'antd';
-import { ChevronDown, Upload, Wifi, WifiOff, RefreshCw, Plus } from 'lucide-react';
+import { ChevronDown, Upload, Wifi, WifiOff, RefreshCw, Plus, Loader2 } from 'lucide-react';
 import {
   useChat,
   toConversation,
@@ -291,6 +291,8 @@ const ChatInterface = () => {
   useEffect(() => {
     const prev = prevSessionIdRef.current;
     prevSessionIdRef.current = sessionId;
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
     if (prev !== sessionId && (prev !== null || !sessionId)) {
       setPendingImages([]);
       setPendingFiles([]);
@@ -491,10 +493,10 @@ const ChatInterface = () => {
   );
 
   // 首屏加载完成（initialLoaded）之前不当作"空对话"处理；
-  // 历史记录加载失败时优先展示错误卡片而不是空状态欢迎页
-  const showLoadError = Boolean(sessionId && loadError);
+  // useChat 在首次加载中和加载失败时都将 initialLoaded 置为 false。
+  const historyError = sessionId && loadError ? classifyError(loadError, t) : null;
   const showEmptyState =
-    !showLoadError && initialLoaded && !isLoadingMore && messages.length === 0 && !isStreaming;
+    initialLoaded && !isLoadingMore && messages.length === 0 && !isStreaming;
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(null);
   const [sidebarAsDrawer, setSidebarAsDrawer] = useState(false);
@@ -728,6 +730,7 @@ const ChatInterface = () => {
   const handleDragEnter = (e) => {
     if (!hasDragFiles(e)) return;
     e.preventDefault();
+    if (!initialLoaded) return;
     dragDepthRef.current += 1;
     setIsDraggingFiles(true);
   };
@@ -735,7 +738,7 @@ const ChatInterface = () => {
   const handleDragOver = (e) => {
     if (!hasDragFiles(e)) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
+    e.dataTransfer.dropEffect = initialLoaded ? 'copy' : 'none';
   };
 
   const handleDragLeave = (e) => {
@@ -751,7 +754,7 @@ const ChatInterface = () => {
     e.preventDefault();
     dragDepthRef.current = 0;
     setIsDraggingFiles(false);
-    if (e.dataTransfer?.files?.length) {
+    if (initialLoaded && e.dataTransfer?.files?.length) {
       addFiles(e.dataTransfer.files);
     }
   };
@@ -845,47 +848,38 @@ const ChatInterface = () => {
             <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 md:px-8">
               <div className="max-w-[720px] mx-auto min-h-full pt-6 pb-8 flex flex-col">
                 {/* 加载更多的哨兵元素：只在首屏加载完成后渲染 */}
-                {initialLoaded && hasMore && !showLoadError && <div ref={sentinelRef} className="h-px" />}
-                {showLoadError && (() => {
-                  const historyErr = classifyError(loadError, t);
-                  return (
-                    <div className="flex flex-1 items-center justify-center py-12">
-                      <div
-                        role="alert"
-                        className={`w-full max-w-[440px] rounded-[10px] border px-5 py-5 space-y-3 text-center ${
-                          isDark
-                            ? 'bg-[#2a1f1c] border-[#5a3b34]'
-                            : 'bg-[#f8efec] border-[#e4cbc4]'
-                        }`}
+                {initialLoaded && hasMore && <div ref={sentinelRef} className="h-px" />}
+                {historyError ? (
+                  <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 pb-12 text-center">
+                    <h1 className="font-editorial-serif text-2xl">{t('loadHistoryFailed')}</h1>
+                    {['offline', 'storage'].includes(historyError.category) && (
+                      <p className={`max-w-sm text-sm leading-6 ${classes.mutedText}`}>{historyError.suggestion}</p>
+                    )}
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={retryLoadMessages}
+                        className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors ${classes.accentBtn} ${classes.focusRing}`}
                       >
-                        <div className={`text-sm font-semibold ${isDark ? 'text-[#f3dcd6]' : 'text-[#5b2017]'}`}>
-                          {t('loadHistoryFailed')}
-                        </div>
-                        <p className={`text-xs leading-5 ${classes.mutedText}`}>
-                          {historyErr.suggestion || historyErr.title}
-                        </p>
-                        <div className="flex items-center justify-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={retryLoadMessages}
-                            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${classes.accentBtn} ${classes.focusRing}`}
-                          >
-                            <RefreshCw size={13} strokeWidth={1.6} />
-                            <span>{t('retry')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => navigate('/new')}
-                            className={`inline-flex items-center gap-1.5 rounded-[8px] border px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
-                          >
-                            <Plus size={13} strokeWidth={1.6} />
-                            <span>{t('newChat')}</span>
-                          </button>
-                        </div>
-                      </div>
+                        <RefreshCw size={15} strokeWidth={1.6} />
+                        {t('retry')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/new')}
+                        className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors ${classes.border} ${classes.buttonHover} ${classes.focusRing}`}
+                      >
+                        <Plus size={16} strokeWidth={1.6} />
+                        {t('newChat')}
+                      </button>
                     </div>
-                  );
-                })()}
+                  </div>
+                ) : !initialLoaded && (
+                  <div role="status" className={`flex flex-1 items-center justify-center ${classes.mutedText}`}>
+                    <Loader2 size={20} strokeWidth={1.6} className="animate-spin" />
+                    <span className="sr-only">{t('loadingHistory')}</span>
+                  </div>
+                )}
                 {showEmptyState && (
                   <div className="flex flex-1 flex-col items-center justify-center pt-4 pb-12">
                     <div className="w-full max-w-[680px] flex flex-col items-center text-center">
@@ -898,7 +892,7 @@ const ChatInterface = () => {
                         setInput={setInput}
                         handleSubmit={handleSubmit}
                         isStreaming={isStreaming}
-                        isSubmitting={isSubmitting || isCompressing || (Boolean(sessionId) && !initialLoaded)}
+                        isSubmitting={isSubmitting || isCompressing}
                         pendingImages={pendingImages}
                         pendingFiles={pendingFiles}
                         onAddFiles={addFiles}
@@ -1060,7 +1054,7 @@ const ChatInterface = () => {
                 <div ref={messagesEndRef} />
               </div>
             </div>
-            {showScrollToBottom && !showEmptyState && (
+            {initialLoaded && showScrollToBottom && !showEmptyState && (
               <button
                 type="button"
                 onClick={scrollToBottom}
@@ -1076,7 +1070,7 @@ const ChatInterface = () => {
               </button>
             )}
           </div>
-          {isDraggingFiles && (
+          {initialLoaded && isDraggingFiles && (
             <div
               className={`pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-[14px] border-2 border-dashed border-current ${classes.accentText} ${
                 isDark ? 'bg-[#191816]/[.88]' : 'bg-[#f7f5f0]/[.88]'
@@ -1086,13 +1080,13 @@ const ChatInterface = () => {
               <span className="text-sm font-medium">{t('dropFilesHere')}</span>
             </div>
           )}
-          {!showEmptyState && (
+          {initialLoaded && !showEmptyState && (
             <ChatInput
               input={input}
               setInput={setInput}
               handleSubmit={handleSubmit}
               isStreaming={isStreaming}
-              isSubmitting={isSubmitting || isCompressing || (Boolean(sessionId) && !initialLoaded)}
+              isSubmitting={isSubmitting || isCompressing}
               pendingImages={pendingImages}
               pendingFiles={pendingFiles}
               onAddFiles={addFiles}

@@ -335,7 +335,6 @@ export const useChat = (currentModel, sessionId, onSessionTouched) => {
   const [loadError, setLoadError] = useState(null);
   const [reloadSeq, setReloadSeq] = useState(0);
   const retryLoadMessages = useCallback(() => {
-    setLoadError(null);
     setReloadSeq((n) => n + 1);
   }, []);
   // 当前会话是否已完成首次消息加载。

@@ -73,7 +73,7 @@ export class ErrorBoundary extends React.Component {
         >
           <div style={{ width: '100%', maxWidth: 420 }}>
             <h1 className="font-editorial-serif" style={{ fontSize: 24, margin: 0 }}>
-              {tr('errorBoundaryTitle', '页面出了点问题')}
+              {tr('errorBoundaryTitle', '页面未能加载')}
             </h1>
             <p
               style={{
@@ -84,10 +84,7 @@ export class ErrorBoundary extends React.Component {
                 color: 'var(--shimmer-base, #63615b)',
               }}
             >
-              {tr(
-                'errorBoundaryHint',
-                '页面遇到意外异常，您的对话记录与配置仍然安全。您可以尝试刷新或返回首页。'
-              )}
+              {tr('errorBoundaryHint', '请刷新页面或返回首页。')}
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
               <button
