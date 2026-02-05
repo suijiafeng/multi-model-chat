@@ -326,6 +326,7 @@
   "showLess": "Show less",
   "imageAltIndex": "Image {{n}}",
   "defaultUser": "User",
+  "localGuest": "Local guest",
   "artifactPanelLabel": "Preview",
   "artifactTogglePanel": "Toggle preview panel",
   "artifactPreview": "Preview",

@@ -4,7 +4,7 @@ import NavHeader from './NavHeader';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 
-// 通透顶栏：与主画布同色融合，左侧放置侧边栏开关（折叠时附带新建对话按钮）与模型选择器，右侧放置产生物入口、语言与主题切换
+// 窄屏把语言和主题移到账户菜单，给模型名和文件入口留出空间。
 const ChatHeader = ({
   toggleSidebar,
   isSidebarOpen = true,
@@ -60,7 +60,9 @@ const ChatHeader = ({
             <span className="font-mono tabular-nums text-xs">{artifactCount}</span>
           </button>
         )}
-        <NavHeader collapsible={artifactCount > 0} />
+        <div className="hidden sm:flex">
+          <NavHeader collapsible={artifactCount > 0} />
+        </div>
       </div>
     </div>
   );

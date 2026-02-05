@@ -19,12 +19,13 @@ import {
 import ProfileModal from './ProfileModal';
 import SettingsModal from './SettingsModal';
 import AppLogo from './AppLogo';
+import { DisplayMenuItems } from './NavHeader';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { useUserProfile, userStore } from '../store';
 import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, searchSessions } from '../store/db';
-import { userSignOut } from '../apis/auths';
+import { isGuestSession, userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { APP_NAME } from '../constants';
 import { shouldSubmitOnEnter } from '../utils/ime';
@@ -91,9 +92,17 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
   const [searchResults, setSearchResults] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
   const userMenuRef = useRef(null);
+  const userMenuButtonRef = useRef(null);
+  const profileActionRef = useRef(null);
   const sessionMenuRef = useRef(null);
   const searchInputRef = useRef(null);
+  const focusSearchOnOpen = useRef(false);
   const closeButtonRef = useRef(null);
+
+  const clearSearch = () => {
+    setSearchKeyword('');
+    searchInputRef.current?.focus();
+  };
 
   const loadSessions = useCallback(async () => {
     try {
@@ -142,9 +151,13 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
   }, [searchKeyword, sessions, t]);
 
   useEffect(() => {
-    if (!isUserMenuOpen) return undefined;
-
-    const handlePointerDown = (event) => {
+    if (!isUserMenuOpen) return;
+    if (!isOpen) {
+      setIsUserMenuOpen(false);
+      return;
+    }
+    profileActionRef.current?.focus({ preventScroll: true });
+    const closeIfOutside = (event) => {
       if (!userMenuRef.current?.contains(event.target)) {
         setIsUserMenuOpen(false);
       }
@@ -154,16 +167,19 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
         event.preventDefault();
         event.stopPropagation();
         setIsUserMenuOpen(false);
+        userMenuButtonRef.current?.focus({ preventScroll: true });
       }
     };
 
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', closeIfOutside);
+    document.addEventListener('focusin', closeIfOutside);
+    document.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', closeIfOutside);
+      document.removeEventListener('focusin', closeIfOutside);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [isUserMenuOpen]);
+  }, [isOpen, isUserMenuOpen]);
 
   useEffect(() => {
     if (!openMenuSessionId) return undefined;
@@ -192,11 +208,11 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
   // Cmd/Ctrl+K 聚焦搜索框（侧边栏折叠时自动展开再聚焦）
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !event.isComposing) {
         event.preventDefault();
         if (!isOpen) {
+          focusSearchOnOpen.current = true;
           onOpen?.();
-          setTimeout(() => searchInputRef.current?.focus(), 160);
         } else {
           searchInputRef.current?.focus();
         }
@@ -294,10 +310,9 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
   const handleSignOut = useCallback(() => {
     setIsUserMenuOpen(false);
     // 免登录体验退出仅回到入口页（保留本机聊天记录与配置），服务器账号退出会销毁服务端会话
-    const isGuestSession = localStorage.getItem('demo_mode') === 'true';
     Modal.confirm({
       title: t('signOutConfirmTitle'),
-      content: isGuestSession ? t('signOutConfirmDemoHint') : undefined,
+      content: isGuestSession() ? t('signOutConfirmDemoHint') : undefined,
       okText: t('signOut'),
       cancelText: t('cancel'),
       onOk: async () => {
@@ -309,12 +324,17 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
     });
   }, [navigate, t]);
 
-  // 打开抽屉时将焦点移入，收起后回到原来的操作位置。
+  // 快捷键展开侧栏时直接聚焦搜索，避免等待固定延时或先落在关闭按钮。
   useEffect(() => {
-    if (!asDrawer || !isOpen) return;
+    if (!isOpen) return;
     const previous = document.activeElement;
-    closeButtonRef.current?.focus({ preventScroll: true });
-    return () => previous?.focus({ preventScroll: true });
+    if (focusSearchOnOpen.current) {
+      focusSearchOnOpen.current = false;
+      searchInputRef.current?.focus({ preventScroll: true });
+    } else if (asDrawer) {
+      closeButtonRef.current?.focus({ preventScroll: true });
+    }
+    if (asDrawer) return () => previous?.focus({ preventScroll: true });
   }, [asDrawer, isOpen]);
 
   // 手机及分屏下，Escape 只收起最上层的抽屉。
@@ -338,6 +358,11 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
     document.addEventListener('keydown', onEsc);
     return () => document.removeEventListener('keydown', onEsc);
   }, [isOpen, asDrawer, openMenuSessionId, isUserMenuOpen, isSettingsOpen, isProfileOpen, onClose]);
+
+  const accountActionClass = `flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.focusRing} ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`;
+  const accountLabel = isGuestSession()
+    ? t('localGuest')
+    : userProfile?.name || userProfile?.email?.split('@')[0] || t('defaultUser');
 
   return (
     <aside
@@ -390,27 +415,40 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
               ref={searchInputRef}
               value={searchKeyword}
               onChange={(e) => setSearchKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && searchKeyword && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  clearSearch();
+                }
+              }}
               type="text"
-              placeholder={`${t('searchChats')} (${SEARCH_SHORTCUT_HINT})`}
+              placeholder={t('searchChats')}
+              aria-label={t('searchChats')}
+              aria-keyshortcuts="Meta+K Control+K"
               className={`h-10 sm:h-9 w-full rounded-[8px] pl-8 ${
-                searchKeyword ? 'pr-8' : 'pr-2.5'
+                searchKeyword ? 'pr-10 sm:pr-9' : 'pr-2.5 sm:pr-16'
               } text-[16px] sm:text-sm outline-none border border-transparent ${classes.focusRing} ${classes.subtle} ${classes.text} ${
                 isDark ? 'placeholder:text-[#857f74]' : 'placeholder:text-[#787166]'
               } ${classes.themeTransition}`}
             />
-            {searchKeyword && (
+            {searchKeyword ? (
               <button
                 type="button"
-                onClick={() => {
-                  setSearchKeyword('');
-                  searchInputRef.current?.focus();
-                }}
+                onClick={clearSearch}
                 aria-label={t('clearSearch')}
                 title={t('clearSearch')}
-                className={`absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+                className={`absolute right-0 top-0 ${classes.iconBtn} ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${classes.themeTransition}`}
               >
-                <X size={13} strokeWidth={1.6} />
+                <X size={15} strokeWidth={1.6} />
               </button>
+            ) : (
+              <kbd
+                aria-hidden="true"
+                className={`pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 text-xs sm:block ${classes.tertiaryText}`}
+              >
+                {SEARCH_SHORTCUT_HINT}
+              </kbd>
             )}
           </div>
         </div>
@@ -436,7 +474,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
                   </button>
                 </div>
               )}
-              {sessions === null ? null : sessions.length === 0 ? (
+              {sessions === null ? null : sessions.length === 0 && !searchKeyword.trim() ? (
                 loadError ? null : (
                   <div className={`px-2 py-6 text-sm ${classes.mutedText}`}>{t('noChats')}</div>
                 )
@@ -456,8 +494,8 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
                           <p>{t('noSearchResults')}</p>
                           <button
                             type="button"
-                            onClick={() => setSearchKeyword('')}
-                            className={`mt-2 text-sm underline underline-offset-4 ${classes.text}`}
+                            onClick={clearSearch}
+                            className={`mt-1 min-h-10 sm:min-h-9 text-sm underline underline-offset-4 ${classes.text} ${classes.focusRing}`}
                           >
                             {t('clearSearch')}
                           </button>
@@ -620,20 +658,24 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
                 <div className="absolute inset-x-0 bottom-full mb-2 z-20">
                   <div className={`rounded-[14px] p-1.5 ${classes.menu}`}>
                     <button
+                      ref={profileActionRef}
                       type="button"
                       onClick={() => {
                         setIsUserMenuOpen(false);
                         setIsProfileOpen(true);
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+                      className={accountActionClass}
                     >
                       <UserRound size={15} strokeWidth={1.6} />
                       <span>{t('profile')}</span>
                     </button>
+                    <div className="sm:hidden">
+                      <DisplayMenuItems className={accountActionClass} />
+                    </div>
                     <button
                       type="button"
                       onClick={handleSignOut}
-                      className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
+                      className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.focusRing} ${classes.themeTransition} ${
                         isDark
                           ? 'text-[#e58f82] hover:bg-[#e58f82]/10'
                           : 'text-[#9e3528] hover:bg-[#9e3528]/8'
@@ -646,7 +688,9 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
                 </div>
               )}
               <button
+                ref={userMenuButtonRef}
                 type="button"
+                aria-expanded={isUserMenuOpen}
                 onClick={() => setIsUserMenuOpen((prev) => !prev)}
                 className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2 py-1.5 text-left ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
               >
@@ -665,18 +709,14 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
                     />
                   ) : null}
                   <div
+                    aria-hidden="true"
                     className={`h-8 w-8 items-center justify-center rounded-full flex-shrink-0 bg-[#a34f1d] text-xs font-semibold text-[#f7f5f0] ${
                       userProfile?.profile_image_url ? 'hidden' : 'flex'
                     }`}
                   >
                     {(userProfile.name || userProfile.email || 'U').slice(0, 2).toUpperCase()}
                   </div>
-                  <div className="ml-2.5 min-w-0">
-                    <div className="truncate text-sm font-medium leading-tight">
-                      {userProfile.name || userProfile.email?.split('@')[0] || t('defaultUser')}
-                    </div>
-                    <div className={`truncate text-xs leading-tight ${classes.mutedText}`}>{userProfile.email}</div>
-                  </div>
+                  <span className="ml-2.5 truncate text-sm font-medium">{accountLabel}</span>
                 </div>
                 <ChevronUp
                   size={15}

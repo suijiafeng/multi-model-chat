@@ -326,6 +326,7 @@
   "showLess": "收起",
   "imageAltIndex": "图片 {{n}}",
   "defaultUser": "用户",
+  "localGuest": "本机访客",
   "artifactPanelLabel": "预览",
   "artifactTogglePanel": "打开/收起右侧预览面板",
   "artifactPreview": "预览",
