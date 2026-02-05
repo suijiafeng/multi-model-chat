@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { message as antdMessage } from 'antd';
 import {
   X,
@@ -132,6 +132,7 @@ const ArtifactPanel = ({
   onSelectArtifact,
   onClose,
   drawerOpen = false,
+  fullscreen = false,
   isWide = false,
   onToggleWide,
 }) => {
@@ -152,8 +153,13 @@ const ArtifactPanel = ({
   const [reloadKey, setReloadKey] = useState(0);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef(null);
+  const closeRef = useRef(null);
   const prevArtifactIdRef = useRef(artifact?.id);
   const prevCompleteRef = useRef(artifact?.isComplete);
+
+  useLayoutEffect(() => {
+    if (fullscreen && !drawerOpen) closeRef.current?.focus({ preventScroll: true });
+  }, [fullscreen, drawerOpen]);
 
   // 切换 Artifact 时重置默认标签页；HTML/SVG 生成完成瞬间自动切到实时预览
   useEffect(() => {
@@ -220,6 +226,16 @@ const ArtifactPanel = ({
   const toggleWrap = () => setWrapped((v) => !v);
   const reloadPreview = () => setReloadKey((k) => k + 1);
   const canReload = effectiveTab === 'preview' && artifact.kind === 'html' && artifact.isComplete;
+
+  const handleTabKeyDown = (event) => {
+    const { key, currentTarget } = event;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return;
+    event.preventDefault();
+    const showPreview = key === 'Home' || (key !== 'End' && effectiveTab === 'source');
+    setTab(showPreview ? 'preview' : 'source');
+    const next = showPreview ? currentTarget.firstElementChild : currentTarget.lastElementChild;
+    next.focus({ preventScroll: true });
+  };
 
   const handleCopy = async () => {
     const ok = await copyText(artifact.code || '');
@@ -313,6 +329,9 @@ const ArtifactPanel = ({
 
   return (
     <aside
+      id="artifact-panel"
+      role={fullscreen ? 'dialog' : undefined}
+      aria-modal={fullscreen || undefined}
       aria-label={artifact.title}
       inert={drawerOpen ? '' : undefined}
       className={`fixed inset-0 h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] z-50 flex flex-col lg:relative lg:inset-auto lg:h-auto lg:pt-0 lg:pb-0 lg:z-20 lg:border-l shrink-0 ${
@@ -387,11 +406,16 @@ const ArtifactPanel = ({
           {previewable && (
             <div
               role="tablist"
+              aria-label={artifact.title}
+              onKeyDown={handleTabKeyDown}
               className={`inline-flex items-center rounded-[8px] p-0.5 mr-1 ${classes.subtle}`}
             >
               <button
                 type="button"
                 role="tab"
+                id="artifact-preview"
+                tabIndex={effectiveTab === 'preview' ? 0 : -1}
+                aria-controls="artifact-content"
                 aria-selected={effectiveTab === 'preview'}
                 aria-label={t('artifactPreview')}
                 onClick={() => setTab('preview')}
@@ -409,6 +433,9 @@ const ArtifactPanel = ({
               <button
                 type="button"
                 role="tab"
+                id="artifact-source"
+                tabIndex={effectiveTab === 'source' ? 0 : -1}
+                aria-controls="artifact-content"
                 aria-selected={effectiveTab === 'source'}
                 aria-label={t('artifactSource')}
                 onClick={() => setTab('source')}
@@ -494,6 +521,7 @@ const ArtifactPanel = ({
           )}
 
           <button
+            ref={closeRef}
             type="button"
             onClick={onClose}
             title={t('artifactClose')}
@@ -506,7 +534,13 @@ const ArtifactPanel = ({
       </div>
 
       {/* 内容区 */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        key={`${artifact.id}-${effectiveTab}`}
+        id="artifact-content"
+        role={previewable ? 'tabpanel' : undefined}
+        aria-labelledby={previewable ? `artifact-${effectiveTab}` : undefined}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         {effectiveTab === 'preview' ? (
           renderPreview()
         ) : (

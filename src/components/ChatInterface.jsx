@@ -206,21 +206,52 @@ const ChatInterface = () => {
     return null;
   }, [activeArtifactId, conversationArtifacts, manualArtifact, messages, isStreaming]);
 
+  const scrollContainerRef = useRef(null);
+  const panelAnchorRef = useRef(null);
+  const panelTriggerRef = useRef(null);
+  const previewOpen = Boolean(activeArtifact);
+  const [panelFullscreen, setPanelFullscreen] = useState(false);
+
+  // 分屏改变行宽。每次变更前记住当前阅读的消息，保留用户在分屏期间主动滚动到的新位置。
+  const rememberReadingPosition = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= 1;
+    panelAnchorRef.current = { sessionId, atBottom };
+    if (atBottom) return;
+
+    const top = container.getBoundingClientRect().top;
+    for (const row of container.querySelectorAll('.message-row')) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom <= top || !rect.height) continue;
+      // 长消息换行后高度会变。保留已读比例，若消息还在视口下方则保留上方间距。
+      const gap = Math.max(0, rect.top - top);
+      const progress = Math.max(0, top - rect.top) / rect.height;
+      panelAnchorRef.current = { sessionId, row, gap, progress };
+      break;
+    }
+  }, [sessionId]);
+
   const openArtifact = useCallback((artifact) => {
     if (!artifact?.id) return;
+    if (!previewOpen) {
+      panelTriggerRef.current = document.activeElement;
+      rememberReadingPosition();
+    }
     dismissedArtifactsRef.current.delete(artifact.id);
     setManualArtifact(artifact);
     setActiveArtifactId(artifact.id);
-  }, []);
+  }, [previewOpen, rememberReadingPosition]);
 
   const closeArtifactPanel = useCallback(() => {
+    rememberReadingPosition();
     if (activeArtifactId) {
       dismissedArtifactsRef.current.add(activeArtifactId);
     }
     setActiveArtifactId(null);
     setManualArtifact(null);
     setIsArtifactWide(false);
-  }, [activeArtifactId]);
+  }, [activeArtifactId, rememberReadingPosition]);
 
   const toggleArtifactPanel = useCallback(() => {
     if (activeArtifact) {
@@ -244,9 +275,10 @@ const ChatInterface = () => {
       return;
     }
     autoOpenedArtifactsRef.current.add(target.id);
+    if (!previewOpen) rememberReadingPosition();
     setActiveArtifactId(target.id);
     setManualArtifact(target);
-  }, [messages, isStreaming]);
+  }, [messages, isStreaming, previewOpen, rememberReadingPosition]);
 
   // 待发送附件：图片（vision 输入）与文件（文本提取注入上下文）
   const [pendingImages, setPendingImages] = useState([]);
@@ -466,7 +498,6 @@ const ChatInterface = () => {
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(null);
   const [sidebarAsDrawer, setSidebarAsDrawer] = useState(false);
-  const previewOpen = Boolean(activeArtifact);
   const drawerOpen = sidebarAsDrawer && isSidebarOpen;
 
   // 屏幕阅读器播报：不给流式区域挂 aria-live（每个字符都会触发一次播报，
@@ -492,16 +523,48 @@ const ChatInterface = () => {
   const closeSidebar = useCallback(() => setSidebarVisible(false), [setSidebarVisible]);
 
   useLayoutEffect(() => {
-    const dock = window.matchMedia(previewOpen ? '(min-width: 1440px)' : '(min-width: 1024px)');
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const threeColumns = window.matchMedia('(min-width: 1440px)');
     const applyLayout = () => {
-      const drawer = !dock.matches || (previewOpen && isArtifactWide);
+      const drawer = !desktop.matches || (previewOpen && (!threeColumns.matches || isArtifactWide));
+      setPanelFullscreen(previewOpen && !desktop.matches);
       setSidebarAsDrawer(drawer);
       setIsSidebarOpen(!drawer && localStorage.getItem(SIDEBAR_COLLAPSED_KEY) !== 'true');
     };
     applyLayout();
-    dock.addEventListener('change', applyLayout);
-    return () => dock.removeEventListener('change', applyLayout);
+    desktop.addEventListener('change', applyLayout);
+    threeColumns.addEventListener('change', applyLayout);
+    return () => {
+      desktop.removeEventListener('change', applyLayout);
+      threeColumns.removeEventListener('change', applyLayout);
+    };
   }, [previewOpen, isArtifactWide]);
+
+  useLayoutEffect(() => {
+    const anchor = panelAnchorRef.current;
+    panelAnchorRef.current = null;
+    const container = scrollContainerRef.current;
+    if (!previewOpen) {
+      if (anchor?.sessionId === sessionId && document.activeElement === document.body) {
+        panelTriggerRef.current?.focus({ preventScroll: true });
+      }
+      panelTriggerRef.current = null;
+    }
+    if (!container || !anchor || anchor.sessionId !== sessionId) return;
+    const restore = () => {
+      if (anchor.atBottom) {
+        container.scrollTop = container.scrollHeight;
+      } else if (anchor.row && container.contains(anchor.row)) {
+        const rect = anchor.row.getBoundingClientRect();
+        const offset = rect.top - container.getBoundingClientRect().top;
+        container.scrollTop += offset + rect.height * anchor.progress - anchor.gap;
+      }
+    };
+    restore();
+    // 历史栏可能在同一帧改为抽屉，等列宽稳定后再校正一次。
+    const frame = requestAnimationFrame(restore);
+    return () => cancelAnimationFrame(frame);
+  }, [previewOpen, isArtifactWide, sessionId]);
 
   // 全局快捷键：Cmd/Ctrl+Shift+S 切换侧边栏，Esc 在无弹窗/菜单时停止流式生成
   useEffect(() => {
@@ -528,7 +591,6 @@ const ChatInterface = () => {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [toggleSidebar, isStreaming, activeArtifact, drawerOpen, isSystemPromptOpen, isSettingsOpen, cancelChatCompletion]);
 
-  const scrollContainerRef = useRef(null);
   const sentinelRef = useRef(null);
   const prevScrollHeightRef = useRef(0);
   const prevScrollTopRef = useRef(0);
@@ -618,6 +680,7 @@ const ChatInterface = () => {
     container.scrollTop = container.scrollHeight;
   }, [messages, initialLoaded, sessionId, isLoadingMore, autoFollowRef]);
 
+  const layoutReady = isSidebarOpen !== null;
   // 滚动跟随开关：
   // - 用户滚轮向上 / 触摸拖动 → 视为主动离开底部，停止跟随；
   // - 滚回底部附近（<48px）→ 恢复跟随；
@@ -649,7 +712,7 @@ const ChatInterface = () => {
       container.removeEventListener('touchmove', onTouchMove);
       container.removeEventListener('scroll', onScroll);
     };
-  }, [autoFollowRef]);
+  }, [autoFollowRef, layoutReady]);
 
   const scrollToBottom = useCallback(() => {
     autoFollowRef.current = true;
@@ -721,7 +784,7 @@ const ChatInterface = () => {
     return messages.findIndex((m) => m && m.id === compressionState.compressedUntilId);
   }, [messages, compressionState.contextSummary, compressionState.compressedUntilId]);
 
-  if (isSidebarOpen === null) return null;
+  if (!layoutReady) return null;
 
   return (
     <div className={`flex app-full-height ${classes.bg} ${classes.text} ${classes.themeTransition}`}>
@@ -742,7 +805,7 @@ const ChatInterface = () => {
       <div aria-live="polite" role="status" className="sr-only">
         {srAnnouncement}
       </div>
-      <div inert={drawerOpen ? '' : undefined} className="relative flex-1 flex flex-col overflow-hidden min-w-0">
+      <div inert={drawerOpen || (previewOpen && panelFullscreen) ? '' : undefined} className="relative flex-1 flex flex-col overflow-hidden min-w-0">
         <ChatHeader
           toggleSidebar={toggleSidebar}
           isSidebarOpen={isSidebarOpen}
@@ -1070,8 +1133,12 @@ const ChatInterface = () => {
           }}
           onClose={closeArtifactPanel}
           drawerOpen={drawerOpen}
+          fullscreen={panelFullscreen}
           isWide={isArtifactWide}
-          onToggleWide={() => setIsArtifactWide((w) => !w)}
+          onToggleWide={() => {
+            rememberReadingPosition();
+            setIsArtifactWide((w) => !w);
+          }}
         />
       )}
     </div>

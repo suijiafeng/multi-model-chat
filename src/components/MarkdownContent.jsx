@@ -284,7 +284,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
               className={`inline-flex ${toolBtn}`}
             >
               <PanelRightOpen size={13} strokeWidth={1.6} />
-              <span className="hidden sm:inline">{t('artifactPreview')}</span>
+              <span className="hidden sm:inline">{t('artifactOpen')}</span>
             </button>
           )}
           <button

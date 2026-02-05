@@ -116,7 +116,7 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }) 
               className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
             >
               <PanelRightOpen size={13} strokeWidth={1.6} />
-              <span className="hidden sm:inline">{t('artifactPreview')}</span>
+              <span className="hidden sm:inline">{t('artifactOpen')}</span>
             </button>
           )}
           <button

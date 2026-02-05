@@ -15,6 +15,7 @@ const ChatHeader = ({
 }) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
+  const panelLabel = t(isArtifactPanelOpen ? 'artifactHidePanel' : 'artifactShowPanel', { n: artifactCount });
 
   return (
     <div
@@ -48,15 +49,15 @@ const ChatHeader = ({
           <button
             type="button"
             onClick={onToggleArtifactPanel}
-            aria-pressed={isArtifactPanelOpen}
-            aria-label={t('artifactTogglePanel')}
-            title={t('artifactTogglePanel')}
+            aria-expanded={isArtifactPanelOpen}
+            aria-controls={isArtifactPanelOpen ? 'artifact-panel' : undefined}
+            aria-label={panelLabel}
+            title={panelLabel}
             className={`inline-flex h-9 max-sm:h-10 items-center gap-1.5 rounded-[8px] px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${
               isArtifactPanelOpen ? classes.accentSoft : `${classes.buttonText} ${classes.buttonHover}`
             }`}
           >
             <PanelRight size={16} strokeWidth={1.6} />
-            <span className="chat-toolbar-detail hidden sm:inline">{t('artifactPanelLabel')}</span>
             <span className="font-mono tabular-nums text-xs">{artifactCount}</span>
           </button>
         )}
