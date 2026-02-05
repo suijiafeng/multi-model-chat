@@ -9,22 +9,6 @@
   height: 100dvh;
 }
 
-/* 分屏时按聊天区的实际宽度收起次要操作，给模型名和预览入口留出空间。 */
-.chat-toolbar {
-  container: chat-toolbar / inline-size;
-}
-.chat-toolbar-more {
-  display: none;
-}
-@container chat-toolbar (max-width: 520px) {
-  .chat-toolbar .chat-toolbar-detail {
-    display: none;
-  }
-  .chat-toolbar-more {
-    display: flex;
-  }
-}
-
 /* 长会话性能：屏外消息跳过渲染与布局（浏览器只在滚近时才真正渲染），
    contain-intrinsic-size 提供占位估高，避免滚动条跳动；不支持的浏览器自动忽略 */
 .message-row {

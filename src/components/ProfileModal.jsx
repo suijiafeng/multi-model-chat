@@ -1,6 +1,9 @@
 import { useEffect, useState, useRef } from 'react';
 import { Modal, Button, message as antdMessage } from 'antd';
-import { Download, Upload, FileJson, Settings, Trash2, ChevronRight, ShieldCheck, KeyRound } from 'lucide-react';
+import {
+  Download, Upload, FileJson, Settings, Trash2, ChevronRight, ShieldCheck, KeyRound,
+  Languages, Moon, Sun, ChevronDown,
+} from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { useUserProfile, userStore } from '../store';
@@ -9,10 +12,27 @@ import { clearAllSessions } from '../store/db';
 import { isServerAccountSession, wipeCurrentAccountConfig } from '../store/llmConfig';
 import { shouldSubmitOnEnter } from '../utils/ime';
 
-// 个人设置弹窗：昵称修改 + 数据管理（导出全部 / JSON 备份恢复 / 行内二次确认清空全部）。
+const DisplayPreference = ({ icon: Icon, label, value, onChange, children }) => {
+  const { classes } = useTheme();
+  return (
+    <label className={`flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm ${classes.text} ${classes.buttonHover}`}>
+      <Icon size={16} strokeWidth={1.6} className={classes.mutedText} />
+      {label}
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={`h-10 min-w-0 flex-1 cursor-pointer appearance-none rounded-lg bg-transparent pr-6 text-right [text-align-last:right] ${classes.mutedText} ${classes.focusRing}`}
+      >
+        {children}
+      </select>
+      <ChevronDown size={15} strokeWidth={1.6} className={`pointer-events-none -ml-6 ${classes.tertiaryText}`} />
+    </label>
+  );
+};
+
 const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenModelSettings }) => {
-  const { classes, isDark } = useTheme();
-  const { t } = useLanguage();
+  const { classes, isDark, toggleTheme } = useTheme();
+  const { t, language, changeLanguage } = useLanguage();
   const profile = useUserProfile();
   const [nameDraft, setNameDraft] = useState(profile?.name || '');
   const [saving, setSaving] = useState(false);
@@ -120,10 +140,16 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
       onCancel={onClose}
       footer={
         <div className="flex items-center justify-end gap-2">
-          <Button onClick={onClose}>{t('cancel')}</Button>
-          <Button type="primary" loading={saving} onClick={handleSave}>
-            {t('save')}
-          </Button>
+          {nameDraft !== (profile?.name || '') ? (
+            <>
+              <Button onClick={onClose}>{t('cancel')}</Button>
+              <Button type="primary" loading={saving} onClick={handleSave}>
+                {t('save')}
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onClose}>{t('close')}</Button>
+          )}
         </div>
       }
       title={<span className="text-base font-semibold">{t('profile')}</span>}
@@ -133,7 +159,7 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
       className={isDark ? 'settings-modal settings-modal-dark' : 'settings-modal settings-modal-light'}
       rootClassName="settings-modal-root"
     >
-      <div className="flex flex-col gap-5 py-4">
+      <div className="flex flex-col gap-3 py-4 sm:gap-4">
         {/* 身份信息区：暖陶色圆形头像 + 可编辑昵称 + 纯文本只读邮箱 */}
         <div className="flex items-center gap-3.5">
           {profile?.profile_image_url ? (
@@ -165,6 +191,27 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
               </div>
             )}
           </div>
+        </div>
+
+        <div role="group" aria-label={t('displayOptions')}>
+          <DisplayPreference
+            icon={Languages}
+            label={t('language')}
+            value={language?.startsWith('zh') ? 'zh' : 'en'}
+            onChange={changeLanguage}
+          >
+            <option value="zh">中文</option>
+            <option value="en">English</option>
+          </DisplayPreference>
+          <DisplayPreference
+            icon={isDark ? Moon : Sun}
+            label={t('theme')}
+            value={isDark ? 'dark' : 'light'}
+            onChange={toggleTheme}
+          >
+            <option value="light">{t('lightTheme')}</option>
+            <option value="dark">{t('darkTheme')}</option>
+          </DisplayPreference>
         </div>
 
         {/* 隐私与存储状态说明（如实展示本地加密或服务端托管形态） */}

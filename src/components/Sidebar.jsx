@@ -19,7 +19,6 @@ import {
 import ProfileModal from './ProfileModal';
 import SettingsModal from './SettingsModal';
 import AppLogo from './AppLogo';
-import { DisplayMenuItems } from './NavHeader';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
@@ -669,9 +668,6 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
                       <UserRound size={15} strokeWidth={1.6} />
                       <span>{t('profile')}</span>
                     </button>
-                    <div className="sm:hidden">
-                      <DisplayMenuItems className={accountActionClass} />
-                    </div>
                     <button
                       type="button"
                       onClick={handleSignOut}
