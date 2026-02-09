@@ -1,4 +1,4 @@
-import { ChevronDown, Plus, Server, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Plus, Server, SlidersHorizontal } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../hooks';
 
@@ -9,15 +9,14 @@ const SettingsNav = ({
   isHostedMode,
   backendLoading,
   onSelectChip,
-  onAddProvider,
   onSelectPane,
 }) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
-  const providersOpen = activePane === 'provider';
+  const providersOpen = activePane !== 'generation';
+  const adding = activePane === 'add';
   const loading = isHostedMode && backendLoading;
   const selected = providerChips.find((item) => item.id === selectedId);
-  const addLabel = isHostedMode ? t('set.addProvider') : t('set.custom');
   const statusDot = (item) => (
     <span
       title={item.hasKey ? t('set.chipKeyAndModel') : t('set.chipModelNoKey')}
@@ -43,12 +42,12 @@ const SettingsNav = ({
           {t('set.providers')}
         </div>
         {providerChips.map((item) => {
-          const isActive = providersOpen && selectedId === item.id;
+          const isActive = activePane === 'provider' && selectedId === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => onSelectChip(item)}
+              onClick={() => onSelectChip(item.id)}
               aria-pressed={isActive}
               className={`shrink-0 justify-between py-2 text-left ${itemClasses(isActive)}`}
             >
@@ -67,11 +66,12 @@ const SettingsNav = ({
         <button
           type="button"
           disabled={loading}
-          onClick={onAddProvider}
-          className={`shrink-0 flex items-center gap-2 rounded-[8px] px-2.5 py-2 text-sm transition-colors disabled:opacity-50 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+          onClick={() => onSelectPane('add')}
+          aria-pressed={adding}
+          className={`shrink-0 py-2 disabled:opacity-50 ${itemClasses(adding)}`}
         >
           <Plus size={14} strokeWidth={1.6} />
-          <span>{addLabel}</span>
+          <span>{t('set.addProvider')}</span>
         </button>
       </div>
 
@@ -97,27 +97,33 @@ const SettingsNav = ({
       </div>
 
       {/* 手机用系统选择器切换服务商，避免长列表挤走通用参数。 */}
-      {providersOpen && (
+      {adding && selected && (
+        <button
+          type="button"
+          onClick={() => onSelectPane('provider')}
+          className={`sm:hidden h-10 ${itemClasses(false)}`}
+        >
+          <ArrowLeft size={16} strokeWidth={1.6} />
+          <span className="truncate">{selected.name}</span>
+        </button>
+      )}
+      {activePane === 'provider' && selected && (
         <div className="flex sm:hidden items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            {selected?.enabledCount > 0 && (
+            {selected.enabledCount > 0 && (
               <span className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
                 {statusDot(selected)}
               </span>
             )}
             <select
               aria-label={t('set.providers')}
-              disabled={loading || !providerChips.length}
-              value={selected?.id || ''}
-              onChange={(event) => {
-                const item = providerChips.find((chip) => chip.id === event.target.value);
-                if (item) onSelectChip(item);
-              }}
+              disabled={loading}
+              value={selected.id}
+              onChange={(event) => onSelectChip(event.target.value)}
               className={`h-10 w-full appearance-none truncate rounded-[8px] border pr-9 text-base disabled:opacity-50 ${
-                selected?.enabledCount > 0 ? 'pl-7' : 'pl-3'
+                selected.enabledCount > 0 ? 'pl-7' : 'pl-3'
               } ${classes.input} ${classes.focusRing}`}
             >
-              {!selected && <option value="" disabled>{t('set.providers')}</option>}
               {providerChips.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}{item.enabledCount > 0 ? ` (${item.enabledCount})` : ''}
@@ -133,11 +139,11 @@ const SettingsNav = ({
           <button
             type="button"
             disabled={loading}
-            onClick={onAddProvider}
+            onClick={() => onSelectPane('add')}
             className={`h-10 flex items-center gap-1.5 rounded-[8px] px-2 text-sm disabled:opacity-50 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
           >
             <Plus size={16} strokeWidth={1.6} />
-            {addLabel}
+            {t('set.addProvider')}
           </button>
         </div>
       )}

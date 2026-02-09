@@ -8,7 +8,6 @@ import {
   saveConfig,
   saveProfiles,
   ensureKeyCacheReady,
-  resolveProviderName,
   isServerAccountSession,
 } from '../store/llmConfig';
 import {
@@ -85,7 +84,6 @@ const snapshotOf = ({
 
 let customSeq = 0;
 const newCustomId = () => `custom-${Date.now()}-${customSeq++}`;
-const DEMO_CHIP_ID = '__demo__';
 
 const isSameOrigin = (urlA, urlB) => {
   try {
@@ -168,10 +166,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       compat: normalizeCompat(p.compat),
     }));
     const hosted = isServerAccountSession();
-    let nextSelectedId = hosted ? '' : config.activeProfileId || config.profiles[0]?.id || '';
-    if (!hosted && !nextSelectedId && resolveProviderName() === 'demo') {
-      nextSelectedId = DEMO_CHIP_ID;
-    }
+    const nextSelectedId = hosted ? '' : config.activeProfileId || config.profiles[0]?.id || '';
     const nextProvider = hosted ? 'backend' : 'custom';
     setProfiles(nextProfiles);
     setSelectedId(nextSelectedId);
@@ -227,27 +222,8 @@ const SettingsModal = ({ isOpen, onClose }) => {
             model: p.model || '',
             compat: normalizeCompat(p.compat),
           }));
-          const initialProfiles =
-            loaded.length > 0
-              ? loaded
-              : [
-                  {
-                    id: 'hosted-default',
-                    name: t('set.openaiCompatible'),
-                    provider: 'custom',
-                    apiUrl: '',
-                    apiKey: '',
-                    apiKeyMask: '',
-                    hasApiKey: false,
-                    clearApiKey: false,
-                    models: [],
-                    enabledModels: [],
-                    model: '',
-                    compat: {},
-                  },
-                ];
-          const activeId = res.data?.activeProfileId || initialProfiles[0]?.id || '';
-          setBackendProfiles(initialProfiles);
+          const activeId = res.data?.activeProfileId || loaded[0]?.id || '';
+          setBackendProfiles(loaded);
           setBackendActiveId(activeId);
           setBaseline((prev) => {
             if (prev === null) return prev;
@@ -256,7 +232,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
               ...obj,
               backend: {
                 backendActiveId: activeId,
-                backendProfiles: initialProfiles.map((p) => ({
+                backendProfiles: loaded.map((p) => ({
                   id: p.id,
                   name: p.name,
                   provider: p.provider,
@@ -551,6 +527,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
       },
     ]);
     setBackendActiveId(id);
+    setActivePane('provider');
     setBackendTestState('idle');
     setBackendTestMessage('');
   };
@@ -962,7 +939,10 @@ const SettingsModal = ({ isOpen, onClose }) => {
     ? 'settings-modal settings-modal-dark settings-modal-split'
     : 'settings-modal settings-modal-light settings-modal-split';
   const activeProviderId = isHostedMode ? selectedBackend?.id || '' : selectedId;
-  const showDemo = !isHostedMode && (selectedId === DEMO_CHIP_ID || (nothingConfigured && !selected));
+  // 还没有配置时直接列出添加选项，浏览列表不创建草稿。
+  const pane = activePane === 'provider' && !activeProviderId && !backendLoading && !backendLoadError
+    ? 'add'
+    : activePane;
   const dropdownPopupClass = isDark
     ? 'settings-modal-dropdown settings-modal-dropdown-dark'
     : 'settings-modal-dropdown';
@@ -978,63 +958,25 @@ const SettingsModal = ({ isOpen, onClose }) => {
       ? selected.provider === 'ollama'
       : selected.id === 'ollama' || selected.id === 'vendor-ollama'
     : false;
-  const chipItems = [
-    ...PROVIDER_PRESETS.map((preset) => ({ id: preset.id, preset })),
-    ...profiles
-      .filter((p) => !PROVIDER_PRESETS.some((preset) => preset.id === p.id))
-      .map((p) => ({ id: p.id, preset: null })),
-  ].map(({ id, preset }) => {
-    const configured = profiles.find((p) => p.id === id);
+  const providerChips = (isHostedMode ? backendProfiles : profiles).map((profile) => {
+    const preset = !isHostedMode && PROVIDER_PRESETS.find((p) => p.id === profile.id);
     return {
-      id,
-      isPreset: !!preset,
-      name: preset ? (preset.i18nKey ? t(preset.i18nKey) : preset.name) : configured.name,
-      preset,
-      configured,
-      hasKey: !!(configured && (configured.apiKey || configured.hasApiKey)),
-      enabledCount: configured?.enabledModels?.length || 0,
+      id: profile.id,
+      name: preset?.i18nKey ? t(preset.i18nKey) : profile.name || t('set.customProviderDefaultName'),
+      hasKey: Boolean(profile.apiKey || profile.hasApiKey),
+      enabledCount: profile.enabledModels?.length || (isHostedMode && profile.model ? 1 : 0),
     };
   });
 
-  const providerChips = isHostedMode
-    ? backendProfiles.map((bp) => ({
-        id: bp.id,
-        isHosted: true,
-        name: bp.name || t('set.customProviderDefaultName'),
-        hasKey: Boolean(bp.hasApiKey || bp.apiKey),
-        enabledCount: bp.enabledModels?.length || (bp.model ? 1 : 0),
-      }))
-    : [
-        ...(resolveProviderName() === 'demo' || selectedId === DEMO_CHIP_ID
-          ? [
-              {
-                id: DEMO_CHIP_ID,
-                isDemo: true,
-                name: t('set.demoProvider'),
-                hasKey: false,
-                enabledCount: 0,
-              },
-            ]
-          : []),
-        ...chipItems,
-      ];
-
-  const handleSelectChip = (item) => {
+  const handleSelectChip = (id) => {
     setActivePane('provider');
-    if (item.isHosted) {
-      setBackendActiveId(item.id);
+    if (isHostedMode) {
+      setBackendActiveId(id);
       setBackendTestState('idle');
       setBackendTestMessage('');
-      return;
+    } else {
+      setSelectedId(id);
     }
-    if (item.isDemo) {
-      setSelectedId(DEMO_CHIP_ID);
-      setTestState('idle');
-      setTestMessage('');
-      return;
-    }
-    if (item.isPreset) applyPreset(item.preset);
-    else setSelectedId(item.id);
   };
 
   return (
@@ -1084,24 +1026,19 @@ const SettingsModal = ({ isOpen, onClose }) => {
       <div className="flex min-h-0 flex-col sm:flex-row sm:h-[min(68dvh,544px)]">
         <SettingsNav
           providerChips={providerChips}
-          activePane={activePane}
+          activePane={pane}
           selectedId={activeProviderId}
           isHostedMode={isHostedMode}
           backendLoading={backendLoading}
           onSelectChip={handleSelectChip}
-          onAddProvider={() => {
-            setActivePane('provider');
-            if (isHostedMode) addBackendProfile();
-            else addCustomProfile();
-          }}
           onSelectPane={setActivePane}
         />
 
         <div
-          key={`${activePane}:${activeProviderId}`}
+          key={`${pane}:${activeProviderId}`}
           className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-5"
         >
-          {activePane === 'generation' ? (
+          {pane === 'generation' ? (
             <GenerationParamsPane
               contextTokens={contextTokens}
               setContextTokens={setContextTokens}
@@ -1122,54 +1059,46 @@ const SettingsModal = ({ isOpen, onClose }) => {
               disabled={!isHostedMode && nothingConfigured}
               dropdownPopupClass={dropdownPopupClass}
             />
+          ) : pane === 'add' ? (
+            <div>
+              {!isHostedMode && !profiles.length && (
+                <p className={`mb-3 ${helpTextCls}`}>{t('demoHint')}</p>
+              )}
+              <div className="grid grid-cols-2 gap-x-3 sm:gap-x-5">
+                {VENDOR_PRESETS.map((vendor) => (
+                  <button
+                    key={vendor.id}
+                    type="button"
+                    onClick={() => addVendorProfile(vendor)}
+                    className={`flex min-h-11 sm:min-h-12 items-center justify-between gap-1 border-b px-1 sm:px-2 text-left text-sm ${classes.hairline} ${classes.buttonHover} ${classes.focusRing}`}
+                  >
+                    {vendor.name}
+                    <ChevronRight aria-hidden="true" size={15} strokeWidth={1.6} className={`shrink-0 ${classes.tertiaryText}`} />
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={isHostedMode ? addBackendProfile : addCustomProfile}
+                className={`mt-2 flex min-h-11 w-full items-center justify-between rounded-lg px-1 sm:px-2 text-sm ${classes.buttonHover} ${classes.focusRing}`}
+              >
+                {t('set.customProviderDefaultName')}
+                <ChevronRight aria-hidden="true" size={15} strokeWidth={1.6} className={classes.tertiaryText} />
+              </button>
+            </div>
           ) : (
             <div className="space-y-4">
-              {/* 桌面演示页直接列出可接入的服务商，其他表单使用紧凑选择器。 */}
-              <div className={`pb-3 border-b ${classes.hairline} ${showDemo ? 'sm:hidden' : ''}`}>
-                <Select
-                  size="small"
-                  value={null}
-                  aria-label={t('set.quickAddVendor')}
-                  placeholder={t('set.pickVendorPlaceholder')}
-                  className="w-full"
-                  classNames={{ popup: { root: dropdownPopupClass } }}
-                  disabled={isHostedMode && backendLoading}
-                  onChange={(vendorId) => {
-                    const vendor = VENDOR_PRESETS.find((v) => v.id === vendorId);
-                    addVendorProfile(vendor);
-                  }}
-                  options={VENDOR_PRESETS.map((v) => ({ value: v.id, label: v.name }))}
-                />
-              </div>
-              {showDemo && (
-                <div className="sm:!mt-0">
-                  <p className={`${helpTextCls} sm:text-sm`}>{t('demoHint')}</p>
-                  <div className="hidden sm:block mt-6">
-                    <h3 className={`mb-2 text-xs font-medium ${classes.mutedText}`}>{t('set.quickAddVendor')}</h3>
-                    <div className="grid grid-cols-2 gap-x-5">
-                      {VENDOR_PRESETS.map((vendor) => (
-                        <button
-                          key={vendor.id}
-                          type="button"
-                          onClick={() => addVendorProfile(vendor)}
-                          className={`flex min-h-12 items-center justify-between gap-2 border-b px-2 text-left text-sm ${classes.hairline} ${classes.buttonHover} ${classes.focusRing}`}
-                        >
-                          {vendor.name}
-                          <ChevronRight aria-hidden="true" size={15} strokeWidth={1.6} className={`shrink-0 ${classes.tertiaryText}`} />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {provider === 'custom' && selected && (
                 <div className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold truncate">
-                      {selectedPreset?.i18nKey ? t(selectedPreset.i18nKey) : selected.name}
-                    </span>
-                    {!selectedPreset && (
+                  {!selectedPreset && (
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+                      <Input
+                        aria-label={t('set.providerNamePlaceholder')}
+                        value={selected.name}
+                        onChange={(e) => updateSelected({ name: e.target.value })}
+                        placeholder={t('set.providerNamePlaceholder')}
+                        className={inputCls}
+                      />
                       <Popconfirm
                         title={t('set.deleteProviderConfirm', { name: selected.name })}
                         onConfirm={removeSelected}
@@ -1178,24 +1107,13 @@ const SettingsModal = ({ isOpen, onClose }) => {
                       >
                         <button
                           type="button"
-                          className={`inline-flex items-center gap-1 text-xs shrink-0 ${
-                            isDark ? 'text-red-400 hover:text-red-300' : 'text-red-600 hover:text-red-700'
-                          }`}
+                          className={`sm:order-last inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 px-1 text-xs ${errorTextCls}`}
                         >
                           <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
                         </button>
                       </Popconfirm>
-                    )}
-                  </div>
-                  {!selectedPreset && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <Input
-                        value={selected.name}
-                        onChange={(e) => updateSelected({ name: e.target.value })}
-                        placeholder={t('set.providerNamePlaceholder')}
-                        className={inputCls}
-                      />
                       <Select
+                        aria-label={t('set.apiFormatLabel')}
                         value={
                           selected.apiFormat === 'anthropic' || selected.provider === 'anthropic'
                             ? 'anthropic'
@@ -1212,7 +1130,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                             updateSelected({ apiFormat: '', provider: 'custom' });
                           }
                         }}
-                        className={`w-full ${inputCls}`}
+                        className={`max-sm:col-span-2 w-full ${inputCls}`}
                         classNames={{ popup: { root: dropdownPopupClass } }}
                         options={[
                           { value: 'openai', label: t('set.openaiCompatible') },
@@ -1286,6 +1204,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                     <div className="space-y-3.5">
                       <div className="flex items-center justify-between gap-2">
                         <Input
+                          aria-label={t('set.providerNamePlaceholder')}
                           value={selectedBackend.name}
                           onChange={(e) => updateSelectedBackend({ name: e.target.value })}
                           placeholder={t('set.providerNamePlaceholder')}
