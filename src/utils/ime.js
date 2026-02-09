@@ -18,3 +18,8 @@ export function shouldSubmitOnEnter(event) {
   if (!event || event.key !== 'Enter' || event.shiftKey) return false;
   return !isImeComposing(event);
 }
+
+/** 已被内层处理、输入法组字或长按产生的重复 Esc 都不再关闭界面。 */
+export function shouldDismissOnEscape(event) {
+  return event?.key === 'Escape' && !event.defaultPrevented && !event.repeat && !isImeComposing(event);
+}

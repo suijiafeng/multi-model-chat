@@ -27,7 +27,7 @@ import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, se
 import { isGuestSession, userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { APP_NAME } from '../constants';
-import { shouldSubmitOnEnter } from '../utils/ime';
+import { shouldDismissOnEscape, shouldSubmitOnEnter } from '../utils/ime';
 import { classifyError } from '../utils/errorDisplay';
 import { groupSessionsByTime } from '../utils/sessionGroups';
 
@@ -94,6 +94,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
   const userMenuButtonRef = useRef(null);
   const profileActionRef = useRef(null);
   const sessionMenuRef = useRef(null);
+  const sessionMenuButtonRef = useRef(null);
   const searchInputRef = useRef(null);
   const focusSearchOnOpen = useRef(false);
   const closeButtonRef = useRef(null);
@@ -162,7 +163,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
       }
     };
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
+      if (shouldDismissOnEscape(event)) {
         event.preventDefault();
         event.stopPropagation();
         setIsUserMenuOpen(false);
@@ -181,28 +182,35 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
   }, [isOpen, isUserMenuOpen]);
 
   useEffect(() => {
-    if (!openMenuSessionId) return undefined;
+    if (!openMenuSessionId) return;
+    if (!isOpen) {
+      setOpenMenuSessionId(null);
+      return;
+    }
 
-    const handlePointerDown = (event) => {
+    const closeIfOutside = (event) => {
       if (!sessionMenuRef.current?.contains(event.target)) {
         setOpenMenuSessionId(null);
       }
     };
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
+      if (shouldDismissOnEscape(event)) {
         event.preventDefault();
         event.stopPropagation();
         setOpenMenuSessionId(null);
+        sessionMenuButtonRef.current?.focus({ preventScroll: true });
       }
     };
 
-    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('pointerdown', closeIfOutside);
+    document.addEventListener('focusin', closeIfOutside);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('pointerdown', closeIfOutside);
+      document.removeEventListener('focusin', closeIfOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [openMenuSessionId]);
+  }, [isOpen, openMenuSessionId]);
 
   // Cmd/Ctrl+K 聚焦搜索框（侧边栏折叠时自动展开再聚焦）
   useEffect(() => {
@@ -341,8 +349,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
     if (!isOpen) return undefined;
     const onEsc = (e) => {
       if (
-        e.key === 'Escape' &&
-        !e.defaultPrevented &&
+        shouldDismissOnEscape(e) &&
         asDrawer &&
         !openMenuSessionId &&
         !isUserMenuOpen &&
@@ -415,7 +422,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
               value={searchKeyword}
               onChange={(e) => setSearchKeyword(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Escape' && searchKeyword && !e.nativeEvent.isComposing) {
+                if (shouldDismissOnEscape(e) && searchKeyword) {
                   e.preventDefault();
                   e.stopPropagation();
                   clearSearch();
@@ -523,7 +530,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
                                 onBlur={commitRename}
                                 onKeyDown={(e) => {
                                   if (shouldSubmitOnEnter(e)) commitRename();
-                                  if (e.key === 'Escape') {
+                                  if (shouldDismissOnEscape(e)) {
                                     e.preventDefault();
                                     setRenamingId(null);
                                   }
@@ -558,7 +565,9 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }) => {
                             </button>
                           )}
                           <button
+                            ref={openMenuSessionId === session.id ? sessionMenuButtonRef : null}
                             type="button"
+                            aria-expanded={openMenuSessionId === session.id}
                             onClick={() =>
                               setOpenMenuSessionId((prev) => (prev === session.id ? null : session.id))
                             }

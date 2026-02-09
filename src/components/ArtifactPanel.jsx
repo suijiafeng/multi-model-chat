@@ -26,6 +26,7 @@ import CodeActionsMenu from './markdown/CodeActionsMenu';
 import MermaidBlock from './markdown/MermaidBlock';
 import { lowlight } from './markdown/rehypeHighlightLite';
 import { copyText } from '../utils/clipboard';
+import { shouldDismissOnEscape } from '../utils/ime';
 import { inferCodeFilename } from '../utils/modelCapabilities';
 import {
   isPreviewableKind,
@@ -187,7 +188,7 @@ const ArtifactPanel = ({
       if (!switcherRef.current?.contains(e.target)) setSwitcherOpen(false);
     };
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
+      if (shouldDismissOnEscape(e)) {
         e.preventDefault();
         e.stopPropagation();
         setSwitcherOpen(false);
@@ -201,12 +202,11 @@ const ArtifactPanel = ({
     };
   }, [switcherOpen]);
 
-  // Escape 关闭右侧面板（当无弹窗打开时）
+  // 菜单在组件或 document 处理 Esc，面板在 window 冒泡阶段只接收未消费的按键。
   useEffect(() => {
     const onKeyDown = (e) => {
       if (
-        e.key === 'Escape' &&
-        !e.defaultPrevented &&
+        shouldDismissOnEscape(e) &&
         !switcherOpen && !drawerOpen &&
         !document.querySelector('.ant-modal-wrap:not([style*="display: none"])')
       ) {
@@ -214,8 +214,8 @@ const ArtifactPanel = ({
         onClose?.();
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, switcherOpen, drawerOpen]);
 
   if (!artifact) return null;

@@ -11,6 +11,7 @@ import {
 } from '../hooks';
 import { captureChatTarget } from '../apis/chat';
 import { classifyError } from '../utils/errorDisplay';
+import { shouldDismissOnEscape } from '../utils/ime';
 import { extractArtifactsFromText } from '../utils/artifacts';
 import { estimateContentTokens } from '../utils/context';
 import {
@@ -577,8 +578,7 @@ const ChatInterface = () => {
         return;
       }
       if (
-        e.key === 'Escape' &&
-        !e.defaultPrevented &&
+        shouldDismissOnEscape(e) &&
         isStreaming &&
         !drawerOpen &&
         !activeArtifact &&
@@ -589,8 +589,8 @@ const ChatInterface = () => {
         cancelChatCompletion();
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [toggleSidebar, isStreaming, activeArtifact, drawerOpen, isSystemPromptOpen, isSettingsOpen, cancelChatCompletion]);
 
   const sentinelRef = useRef(null);

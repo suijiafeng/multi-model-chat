@@ -17,7 +17,7 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { IMAGE_ACCEPT, FILE_ACCEPT, formatFileSize } from '../utils/attachments';
-import { shouldSubmitOnEnter } from '../utils/ime';
+import { shouldDismissOnEscape, shouldSubmitOnEnter } from '../utils/ime';
 
 // 热区向卡片内部扩展，避免覆盖相邻附件。叉号仍占右上角的 16px。
 const RemoveAttachmentButton = ({ label, name, onClick }) => (
@@ -86,7 +86,7 @@ const useComposerMenu = (embedded, textareaRef) => {
       if (!panel.contains(event.target) && !trigger.contains(event.target)) setMenu(null);
     };
     const handleEscape = (event) => {
-      if (event.key !== 'Escape') return;
+      if (!shouldDismissOnEscape(event)) return;
       event.preventDefault();
       event.stopPropagation();
       closeMenu();
