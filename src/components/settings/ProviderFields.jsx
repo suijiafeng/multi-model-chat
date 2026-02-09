@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Button, Input, Select } from 'antd';
 import { CheckCircle2, Loader2, XCircle, Zap } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -54,7 +55,7 @@ export const ProviderFields = ({
   onPatch,
   onResetTest,
   apiUrlPlaceholder,
-  keySavedFallbackKey,
+  keySavedLabel,
   keyWarning,
   modelsLoading,
   onOpenModels,
@@ -63,6 +64,8 @@ export const ProviderFields = ({
 }) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
+  const keyInputId = useId();
+  const hasSavedKey = profile.hasApiKey && !profile.clearApiKey;
   const labelCls = `block text-xs font-medium ${classes.mutedText}`;
   const inputCls = `text-sm tabular-nums ${classes.themeTransition} ${classes.input}`;
 
@@ -83,25 +86,28 @@ export const ProviderFields = ({
       </div>
 
       <div className="space-y-1.5">
-        <label className={labelCls}>{t('apiKey')}</label>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <label htmlFor={keyInputId} className={labelCls}>{t('apiKey')}</label>
+          {hasSavedKey && !profile.apiKey && (
+            <span className={`text-xs ${classes.mutedText}`}>
+              {keySavedLabel || t('set.saved')}
+              {profile.apiKeyMask && <span className="ml-1.5 font-mono">{profile.apiKeyMask}</span>}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <Input.Password
+            id={keyInputId}
             value={profile.apiKey}
             onChange={(e) => {
               onPatch({ apiKey: e.target.value, clearApiKey: false });
               onResetTest();
             }}
-            placeholder={
-              profile.hasApiKey
-                ? profile.apiKeyMask
-                  ? t('set.keySavedMaskedPlaceholder', { mask: profile.apiKeyMask })
-                  : t(keySavedFallbackKey)
-                : 'sk-xxxxxxxx'
-            }
+            placeholder={hasSavedKey ? t('set.keySavedPlaceholder') : 'sk-xxxxxxxx'}
             disabled={disabled}
-            className={`flex-1 ${inputCls}`}
+            className={`min-w-0 flex-1 ${inputCls}`}
           />
-          {profile.hasApiKey && !profile.clearApiKey && !profile.apiKey && (
+          {hasSavedKey && !profile.apiKey && (
             <Button
               size="small"
               disabled={disabled}

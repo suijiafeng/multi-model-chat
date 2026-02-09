@@ -1156,7 +1156,6 @@ const SettingsModal = ({ isOpen, onClose }) => {
                           ? 'https://api.anthropic.com/v1'
                           : 'https://api.openai.com/v1')
                     }
-                    keySavedFallbackKey="set.keySavedPlaceholder"
                     keyWarning={
                       !import.meta.env.DEV &&
                       !USE_LOCAL_DATA && (
@@ -1269,7 +1268,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
                               ? 'http://localhost:11434'
                               : 'https://api.openai.com/v1'
                         }
-                        keySavedFallbackKey="set.keySavedOnServer"
+                        keySavedLabel={t('set.keySavedOnServer')}
                         modelsLoading={backendModelsLoading}
                         onOpenModels={loadBackendModelsOnDemand}
                         disabled={backendLoading}
