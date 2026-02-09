@@ -409,6 +409,22 @@ const ChatMessage = React.memo(
       usage && typeof usage.durationMs === 'number' && usage.durationMs >= 200 && usage.completionTokens > 0
         ? Math.round(usage.completionTokens / (usage.durationMs / 1000))
         : null;
+    const duration = typeof usage?.durationMs === 'number' ? `${(usage.durationMs / 1000).toFixed(1)}s` : '';
+    const estimatedPrefix = usage?.estimated ? t('usageEstimatedPrefix') : '';
+    const usageTitle = usage
+      ? [
+          model,
+          estimatedPrefix + t('usageTokensDetail', {
+            prompt: usage.promptTokens || 0,
+            completion: usage.completionTokens || 0,
+            total: usage.totalTokens || 0,
+          }),
+          duration,
+          tokPerSec ? `${tokPerSec} tok/s` : '',
+        ].filter(Boolean).join(' · ')
+      : model;
+    const footerModel = showModelLabel ? null : model;
+    const footerStat = duration || (!model && usage?.totalTokens != null ? `${estimatedPrefix}${usage.totalTokens} tokens` : '');
     const providerName = resolveProviderName();
     const activeModelFallback = model || resolveCurrentModel();
     const showActionBar =
@@ -576,7 +592,7 @@ const ChatMessage = React.memo(
                 {showModelLabel && model && (
                   <div className={`mb-1.5 flex items-center gap-1.5 font-mono text-[11px] leading-none select-none ${classes.tertiaryText}`}>
                     <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${classes.accentDot}`} aria-hidden="true" />
-                    <span className="truncate">{model}</span>
+                    <span className="truncate" title={usageTitle}>{model}</span>
                   </div>
                 )}
                 {reasoning && (
@@ -779,37 +795,18 @@ const ChatMessage = React.memo(
                   {moreMenu}
                 </>
               )}
-              {!isUser && !isError && (usage || model) && (
+              {!isUser && !isError && (footerModel || footerStat) && (
                 <span
-                  title={
-                    usage
-                      ? [
-                          model,
-                          `${usage.estimated ? t('usageEstimatedPrefix') : ''}${t('usageTokensDetail', {
-                            prompt: usage.promptTokens || 0,
-                            completion: usage.completionTokens || 0,
-                            total: usage.totalTokens || 0,
-                          })}`,
-                          typeof usage.durationMs === 'number'
-                            ? `${(usage.durationMs / 1000).toFixed(1)}s`
-                            : '',
-                          tokPerSec ? `${tokPerSec} tok/s` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : model
-                  }
+                  title={usageTitle}
                   className={`pl-1.5 pr-1 sm:ml-auto sm:pl-3 sm:pr-0 flex items-center gap-1.5 min-w-0 max-w-full text-xs font-mono tabular-nums select-none whitespace-nowrap ${classes.tertiaryText}`}
                 >
-                  {model && (
+                  {footerModel && (
                     <span className="truncate max-w-[160px] sm:max-w-[220px]">
-                      {model}
+                      {footerModel}
                     </span>
                   )}
-                  {model && typeof usage?.durationMs === 'number' && <span aria-hidden="true">·</span>}
-                  {typeof usage?.durationMs === 'number' && (
-                    <span>{(usage.durationMs / 1000).toFixed(1)}s</span>
-                  )}
+                  {footerModel && footerStat && <span aria-hidden="true">·</span>}
+                  {footerStat && <span>{footerStat}</span>}
                 </span>
               )}
             </div>
