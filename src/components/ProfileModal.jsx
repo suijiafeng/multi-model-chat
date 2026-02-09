@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { Modal, Button, message as antdMessage } from 'antd';
 import {
   Download, Upload, FileJson, Settings, Trash2, ChevronRight, ShieldCheck, KeyRound,
@@ -37,18 +37,21 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
   const [nameDraft, setNameDraft] = useState(profile?.name || '');
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [confirmingClear, setConfirmingClear] = useState(false);
-  const [confirmingWipeKeys, setConfirmingWipeKeys] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
+  const confirmationRef = useRef(null);
   const importInputRef = useRef(null);
   const isHosted = isServerAccountSession();
 
   useEffect(() => {
     if (isOpen) {
       setNameDraft(userStore.userProfile?.name || '');
-      setConfirmingClear(false);
-      setConfirmingWipeKeys(false);
+      setPendingAction(null);
     }
   }, [isOpen]);
+
+  useLayoutEffect(() => {
+    if (pendingAction) confirmationRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [pendingAction]);
 
   const handleSave = async () => {
     const trimmed = nameDraft.trim();
@@ -119,14 +122,14 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
       return;
     }
     antdMessage.success(t('cleared'));
-    setConfirmingClear(false);
+    setPendingAction(null);
     onClose();
     onChatsCleared?.();
   };
 
   const handleWipeLocalKeys = () => {
     wipeCurrentAccountConfig();
-    setConfirmingWipeKeys(false);
+    setPendingAction(null);
     antdMessage.success(t('localKeysWiped'));
   };
 
@@ -274,24 +277,25 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
         <div className={`border-t pt-2 ${classes.hairline}`}>
           {!isHosted && (
             <div>
-              {!confirmingWipeKeys ? (
+              {pendingAction !== 'keys' ? (
                 <button
                   type="button"
-                  onClick={() => setConfirmingWipeKeys(true)}
+                  onClick={() => setPendingAction('keys')}
                   className={`${actionRowClass} ${isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}`}
                 >
                   <KeyRound size={16} strokeWidth={1.6} className="shrink-0" />
                   <span>{t('wipeLocalKeys')}</span>
                 </button>
               ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
+                <div ref={confirmationRef} className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
                   <span className={isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}>
                     {t('wipeLocalKeysConfirm')}
                   </span>
-                  <div className="ml-auto flex items-center gap-2 shrink-0 max-sm:[&>button]:min-h-10">
+                  <div className="ml-auto flex max-w-full items-center gap-2 max-sm:[&>button]:min-h-10">
                     <button
                       type="button"
-                      onClick={() => setConfirmingWipeKeys(false)}
+                      autoFocus
+                      onClick={() => setPendingAction(null)}
                       className={`rounded-[8px] border px-2.5 py-1 ${classes.border} ${classes.text} ${classes.buttonHover}`}
                     >
                       {t('cancel')}
@@ -301,7 +305,7 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
                       onClick={handleWipeLocalKeys}
                       className="rounded-[8px] bg-[#8a5b14] px-2.5 py-1 font-medium text-[#f7f5f0] hover:opacity-90"
                     >
-                      {t('confirmClear')}
+                      {t('confirmWipeKeys')}
                     </button>
                   </div>
                 </div>
@@ -310,24 +314,25 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
           )}
 
           <div>
-            {!confirmingClear ? (
+            {pendingAction !== 'chats' ? (
               <button
                 type="button"
-                onClick={() => setConfirmingClear(true)}
+                onClick={() => setPendingAction('chats')}
                 className={`${actionRowClass} ${isDark ? 'text-[#e58f82]' : 'text-[#9e3528]'}`}
               >
                 <Trash2 size={16} strokeWidth={1.6} />
                 <span>{t('clearAll')}</span>
               </button>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
+              <div ref={confirmationRef} className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
                 <span className={isDark ? 'text-[#e58f82]' : 'text-[#9e3528]'}>
                   {t('clearAllInlineConfirm')}
                 </span>
-                <div className="ml-auto flex items-center gap-2 shrink-0 max-sm:[&>button]:min-h-10">
+                <div className="ml-auto flex max-w-full items-center gap-2 max-sm:[&>button]:min-h-10">
                   <button
                     type="button"
-                    onClick={() => setConfirmingClear(false)}
+                    autoFocus
+                    onClick={() => setPendingAction(null)}
                     className={`rounded-[8px] border px-2.5 py-1 ${classes.border} ${classes.text} ${classes.buttonHover}`}
                   >
                     {t('cancel')}
@@ -337,7 +342,7 @@ const ProfileModal = ({ isOpen, onClose, onChatsCleared, onChatsUpdated, onOpenM
                     onClick={handleClearAll}
                     className="rounded-[8px] bg-[#9e3528] px-2.5 py-1 font-medium text-[#f7f5f0] hover:opacity-90"
                   >
-                    {t('confirmClear')}
+                    {t('confirmClearChats')}
                   </button>
                 </div>
               </div>
