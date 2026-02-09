@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
   Square,
@@ -18,6 +18,21 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { IMAGE_ACCEPT, FILE_ACCEPT, formatFileSize } from '../utils/attachments';
 import { shouldSubmitOnEnter } from '../utils/ime';
+
+// 热区向卡片内部扩展，避免覆盖相邻附件。叉号仍占右上角的 16px。
+const RemoveAttachmentButton = ({ label, name, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title={label}
+    aria-label={name ? `${label} ${name}` : label}
+    className="absolute -top-1.5 -right-1.5 flex size-10 items-start justify-end rounded-md [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/thumb:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 ease-out"
+  >
+    <span className="rounded-full bg-black/75 p-0.5 text-white">
+      <X size={12} strokeWidth={1.6} />
+    </span>
+  </button>
+);
 
 // 空白页向下展开，对话页向上展开。软键盘改变可见范围时，菜单仍贴着整个输入框。
 const useComposerMenu = (embedded, textareaRef) => {
@@ -156,7 +171,7 @@ const ChatInput = ({
     el.setSelectionRange(el.value.length, el.value.length);
   }, [focusSignal]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     const fit = () => {
@@ -164,6 +179,11 @@ const ChatInput = ({
       if (!el.clientWidth) return;
       el.style.height = 'auto';
       el.style.height = `${el.scrollHeight}px`;
+      // 整段粘贴后浏览器可能在自适应高度生效前就完成了光标定位。
+      if (document.activeElement === el && el.selectionStart === el.value.length) {
+        const viewport = el.parentElement;
+        viewport.scrollTop = viewport.scrollHeight;
+      }
     };
     fit();
     window.addEventListener('resize', fit);
@@ -205,7 +225,7 @@ const ChatInput = ({
       )}
       <div
         ref={composerRef}
-        className={`rounded-[18px] border px-3 py-2 transition-[border-color,box-shadow,background-color] duration-150 ease-out ${classes.elevated} ${classes.border} ${
+        className={`chat-composer flex flex-col rounded-[18px] border px-3 py-2 transition-[border-color,box-shadow,background-color] duration-150 ease-out ${classes.elevated} ${classes.border} ${
           isDark
             ? 'shadow-[0_6px_18px_-8px_rgba(0,0,0,0.45)] focus-within:border-white/40'
             : 'shadow-[0_4px_14px_-8px_rgba(31,29,26,0.12)] focus-within:border-black/50'
@@ -213,7 +233,7 @@ const ChatInput = ({
       >
         {/* 附件预览区 */}
         {(hasAttachments || isReadingFiles) && (
-          <div className="flex flex-wrap gap-2 px-1 pt-1 pb-2">
+          <div className="chat-attachments flex shrink-0 flex-wrap gap-2 px-1 pt-1 pb-2">
             {pendingImages.map((img, i) => (
               <div key={i} className="relative group/thumb">
                 <img
@@ -221,14 +241,11 @@ const ChatInput = ({
                   alt={img.name}
                   className={`h-14 w-14 rounded-xl object-cover border ${classes.border}`}
                 />
-                <button
-                  type="button"
+                <RemoveAttachmentButton
+                  label={t('removeImage')}
+                  name={img.name}
                   onClick={() => onRemoveImage?.(i)}
-                  className="absolute -top-1.5 -right-1.5 rounded-full bg-black/75 text-white p-0.5 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/thumb:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 ease-out"
-                  title={t('removeImage')}
-                >
-                  <X size={12} strokeWidth={1.6} />
-                </button>
+                />
               </div>
             ))}
             {pendingFiles.map((file, i) => (
@@ -237,21 +254,18 @@ const ChatInput = ({
                 className={`relative group/thumb flex items-center gap-2 rounded-xl border px-2.5 py-1.5 max-w-[220px] ${classes.subtle} ${classes.hairline}`}
               >
                 <FileText size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
-                <div className="min-w-0">
+                <div className="chat-file-info min-w-0">
                   <div className="truncate text-xs font-medium">{file.name}</div>
-                  <div className={`text-xs tabular-nums ${classes.mutedText}`}>
+                  <div className={`shrink-0 text-xs tabular-nums ${classes.mutedText}`}>
                     {formatFileSize(file.size)}
                     {file.truncated ? ` · ${t('truncatedTag')}` : ''}
                   </div>
                 </div>
-                <button
-                  type="button"
+                <RemoveAttachmentButton
+                  label={t('removeFile')}
+                  name={file.name}
                   onClick={() => onRemoveFile?.(i)}
-                  className="absolute -top-1.5 -right-1.5 rounded-full bg-black/75 text-white p-0.5 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/thumb:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 ease-out"
-                  title={t('removeFile')}
-                >
-                  <X size={12} strokeWidth={1.6} />
-                </button>
+                />
               </div>
             ))}
             {isReadingFiles && (
@@ -262,9 +276,9 @@ const ChatInput = ({
           </div>
         )}
 
-        <div className="flex flex-col gap-1">
-          {/* 滚动发生在外层：超过 8 行时内边距留在视口里，第一行不会被上边框切掉 */}
-          <div className="min-w-0 flex-1 overflow-y-auto px-1.5 pt-1.5 pb-1" style={{ maxHeight: 'calc(8 * 1.5rem + 0.75rem)' }}>
+        <div className="flex min-h-0 flex-col gap-1">
+          {/* 仅草稿滚动，给至少一行文字和底部操作留出空间。 */}
+          <div className="min-h-[34px] min-w-0 overflow-y-auto overscroll-contain px-1.5 pt-1.5 pb-1" style={{ maxHeight: 'calc(8 * 1.5rem + 0.75rem)' }}>
             <textarea
               ref={textareaRef}
               rows={1}
@@ -284,7 +298,7 @@ const ChatInput = ({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex shrink-0 items-center justify-between gap-2">
             <div className="flex items-center gap-1 min-w-0 flex-wrap">
               <input
                 ref={fileInputRef}

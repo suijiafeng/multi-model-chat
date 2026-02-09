@@ -844,7 +844,7 @@ const ChatInterface = () => {
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
-          <div className="relative flex-1 min-h-0 flex flex-col">
+          <div className={`relative flex-1 min-h-0 flex flex-col ${showEmptyState ? '' : 'chat-history'}`}>
             <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 md:px-8">
               <div className="max-w-[720px] mx-auto min-h-full pt-6 pb-8 flex flex-col">
                 {/* 加载更多的哨兵元素：只在首屏加载完成后渲染 */}
@@ -1060,7 +1060,7 @@ const ChatInterface = () => {
                 onClick={scrollToBottom}
                 aria-label={t('scrollToBottom')}
                 title={t('scrollToBottom')}
-                className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-150 active:scale-95 ${classes.elevated} ${classes.border} ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${
+                className={`chat-scroll-bottom absolute bottom-3 left-1/2 -translate-x-1/2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-150 active:scale-95 ${classes.elevated} ${classes.border} ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${
                   isDark
                     ? 'shadow-[0_4px_12px_rgba(0,0,0,0.4)]'
                     : 'shadow-[0_2px_8px_rgba(24,24,22,0.10)]'

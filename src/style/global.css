@@ -9,6 +9,49 @@
   height: 100dvh;
 }
 
+/* 对话区放不下完整的“回到底部”按钮时将其隐藏。 */
+.chat-history {
+  container: chat-history / size;
+}
+@container chat-history (max-height: 48px) {
+  .chat-scroll-bottom {
+    display: none;
+  }
+}
+
+/* 横屏或可用高度较小时，附件横向滚动，输入框给上方对话留出阅读空间。 */
+@media (max-height: 640px) {
+  .chat-composer {
+    max-height: 50vh;
+    max-height: 50dvh;
+  }
+  .chat-attachments {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    margin: -4px -4px 0 0;
+    padding: 8px 8px 8px 4px;
+  }
+  .chat-attachments > * {
+    flex-shrink: 0;
+  }
+}
+
+/* 软键盘压低视口时，文件信息改成单行，仍能显示附件、光标和发送按钮。 */
+@media (max-height: 340px) {
+  .chat-composer:has(.chat-attachments) {
+    max-height: 152px;
+  }
+  .chat-attachments img {
+    width: 36px;
+    height: 36px;
+  }
+  .chat-file-info {
+    display: flex;
+    gap: 8px;
+  }
+}
+
 /* 长会话性能：屏外消息跳过渲染与布局（浏览器只在滚近时才真正渲染），
    contain-intrinsic-size 提供占位估高，避免滚动条跳动；不支持的浏览器自动忽略 */
 .message-row {
