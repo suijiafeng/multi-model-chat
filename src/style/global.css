@@ -2,6 +2,63 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Loftroom theme tokens — Warm Linen Paper & Neutral Ink */
+:root {
+  color-scheme: light;
+  --page-bg: #f7f5f0;
+  --surface-sidebar: #efeae1;
+  --surface-subtle: #e9e3d8;
+  --surface-elevated: #fdfcf8;
+  --hairline: rgba(31, 29, 26, 0.08);
+  --border: rgba(31, 29, 26, 0.14);
+  --ink: #1f1d1a;
+  --ink-body: #2e2b27;
+  --ink-muted: #59544c;
+  --ink-tertiary: #6b655c;
+  --accent: #292929;
+  --accent-soft: #e6e5e2;
+  --danger: #9e3528;
+  --warning: #8a5b14;
+  --cursor-color: #1f1d1a;
+  --table-header-bg: #e9e3d8;
+  --table-row-hover: #f1ece2;
+  --shimmer-base: #59544c;
+  --shimmer-hi: #1f1d1a;
+  --scrollbar-thumb: rgba(31, 29, 26, 0.2);
+  --scrollbar-track: transparent;
+  --dialog-backdrop: rgba(31, 29, 26, 0.30);
+  --dialog-shadow: 0 16px 36px -10px rgba(31, 29, 26, 0.16);
+  --dialog-gutter: 16px;
+  accent-color: var(--accent);
+}
+
+html.dark-theme {
+  color-scheme: dark;
+  --page-bg: #191816;
+  --surface-sidebar: #131210;
+  --surface-subtle: #22201d;
+  --surface-elevated: #252320;
+  --hairline: rgba(243, 239, 231, 0.08);
+  --border: rgba(243, 239, 231, 0.14);
+  --ink: #f3efe7;
+  --ink-body: #e3dfd6;
+  --ink-muted: #aba59a;
+  --ink-tertiary: #969085;
+  --accent: #ededed;
+  --accent-soft: #353432;
+  --danger: #e58f82;
+  --warning: #e2b969;
+  --cursor-color: #f3efe7;
+  --table-header-bg: #22201d;
+  --table-row-hover: #211f1c;
+  --shimmer-base: #857f74;
+  --shimmer-hi: #f3efe7;
+  --scrollbar-thumb: rgba(243, 239, 231, 0.18);
+  --scrollbar-track: transparent;
+  --dialog-backdrop: rgba(0, 0, 0, 0.62);
+  --dialog-shadow: 0 18px 42px -10px rgba(0, 0, 0, 0.58);
+}
+
 /* 整屏高度：移动端软键盘弹出时动态视口（dvh）会收缩，
    输入框随之上移不被键盘遮挡；不支持 dvh 的浏览器回退 100vh */
 .app-full-height {
@@ -52,6 +109,20 @@
   }
 }
 
+/* Progressive enhancement: auto-sizing textarea without JS layout thrashing */
+.chat-composer-textarea {
+  width: 100%;
+  height: auto;
+  min-block-size: 1lh;
+  max-block-size: 8lh;
+}
+
+@supports (field-sizing: content) {
+  .chat-composer-textarea {
+    field-sizing: content;
+  }
+}
+
 /* 长会话性能：屏外消息跳过渲染与布局（浏览器只在滚近时才真正渲染），
    contain-intrinsic-size 提供占位估高，避免滚动条跳动；不支持的浏览器自动忽略 */
 .message-row {
@@ -96,7 +167,28 @@ a {
 }
 
 html {
-  background: #f7f5f0;
+  background: var(--page-bg);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+* {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
 }
 
 ::selection {
@@ -151,415 +243,373 @@ body {
     color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html .settings-modal-root .ant-modal-mask {
-  background: rgba(31, 29, 26, 0.30);
-}
-
-html.dark-theme .settings-modal-root .ant-modal-mask {
-  background: rgba(0, 0, 0, 0.62);
-}
-
-/* 标题和底部操作保持在视口内，仅滚动表单。图片预览沿用原有的内容尺寸。 */
-.settings-modal-root .settings-modal .ant-modal-content {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 2 * var(--settings-gutter, 16px));
-}
-
-.settings-modal-root .ant-modal-header,
-.settings-modal-root .ant-modal-footer {
-  flex-shrink: 0;
-}
-
-.settings-modal-root .settings-modal .ant-modal-header {
-  padding-inline-end: 52px;
-  border-bottom: 1px solid rgba(31, 29, 26, 0.08);
-}
-
-.settings-modal-root .settings-modal-dark .ant-modal-header {
-  border-bottom-color: rgba(243, 239, 231, 0.08);
-}
-
-.settings-modal .ant-modal-content {
-  overflow: hidden;
+/* Native <dialog> modal styling & top-layer transitions (Modern Web Guidance) */
+.lr-dialog {
   padding: 0;
   border-radius: 16px;
-  box-shadow: 0 16px 36px -10px rgba(31, 29, 26, 0.16);
+  box-shadow: var(--dialog-shadow);
+  overflow: hidden;
+  max-height: calc(100vh - 2 * var(--dialog-gutter));
+  max-height: calc(100dvh - 2 * var(--dialog-gutter));
+  margin: auto;
 }
 
-.settings-modal .ant-modal-header {
-  margin: 0;
+.lr-dialog-headless {
+  border-radius: 12px;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.lr-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.lr-dialog::backdrop {
+  background: var(--dialog-backdrop);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.lr-dialog-shell {
+  max-height: calc(100vh - 2 * var(--dialog-gutter));
+  max-height: calc(100dvh - 2 * var(--dialog-gutter));
+}
+
+.lr-dialog-header {
   padding: 18px 24px 14px;
 }
 
-.settings-modal .ant-modal-body {
-  min-height: 0;
-  max-height: min(74dvh, 720px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.lr-dialog-body {
   padding: 0 24px;
 }
 
-.settings-modal-split .ant-modal-body {
-  display: flex;
-  flex-direction: column;
+.lr-dialog-split .lr-dialog-body {
   padding: 0;
-  overflow: hidden;
 }
 
-.settings-modal .ant-modal-footer {
-  margin-top: 0;
+.lr-dialog-compact .lr-dialog-header {
+  padding: 18px 20px 10px;
+  border-bottom-color: transparent;
+}
+
+.lr-dialog-compact .lr-dialog-body {
+  padding: 0 20px;
+}
+
+.lr-dialog-compact .lr-dialog-footer {
+  padding: 12px 20px 18px;
+  border-top-color: transparent;
+}
+
+.lr-dialog-footer {
   padding: 14px 24px 18px;
-  border-top: 1px solid rgba(31, 29, 26, 0.08);
-}
-
-.settings-modal .ant-modal-close {
-  top: 16px;
-  inset-inline-end: 18px;
-  border-radius: 8px;
-}
-
-/* 所有可输入控件统一：36px 高、8px 圆角、同一套内边距 */
-.settings-modal .ant-input,
-.settings-modal .ant-input-affix-wrapper,
-.settings-modal .ant-input-password,
-.settings-modal .ant-select-selector {
-  min-height: 36px;
-  border-radius: 8px !important;
-  box-shadow: none !important;
-}
-
-.settings-modal .ant-input-affix-wrapper > .ant-input {
-  min-height: auto;
-  padding: 0;
-}
-
-.settings-modal .ant-input-number {
- padding:5px 0;
- border-radius: 6px;
-}
-
-/* 与下方 selector 同高，避免小号单选框挤压下一行并让箭头偏上。 */
-.settings-modal .ant-select-single {
-  height: 36px;
-}
-
-/* 只给单选框撑行高让文字居中；多选/tags 模式的选项是一枚枚小胶囊，
-   跟着撑高会溢出胶囊被裁掉，交给 antd 自己算 */
-.settings-modal .ant-select-single .ant-select-selection-placeholder,
-.settings-modal .ant-select-single .ant-select-selection-item {
-  line-height: 34px;
-}
-
-.settings-modal .ant-select-multiple .ant-select-selector {
-  padding-top: 4px;
-  padding-bottom: 4px;
-}
-
-/* 选中的模型胶囊：字号跟输入框一致（继承下来的 16px 会把字母下缘顶出胶囊被裁掉），
-   高度留够行高 */
-.settings-modal .ant-select-multiple .ant-select-selection-item,
-.settings-modal .ant-select-multiple .ant-select-selection-item-content {
-  /* antd 的 cssinjs 样式在运行时注入、排在本文件之后，同权重会赢，这里要提权 */
-  height: auto !important;
-  font-size: 14px !important;
-  line-height: 22px !important;
-}
-
-.settings-modal .ant-select-multiple .ant-select-selection-placeholder {
-  line-height: 32px;
-}
-
-/* 正文区里的按钮与"接口服务提供商"分段按钮跟输入框同一条 42px 基线；
-   携带历史那组是 size="small"，刻意矮一档，不参与统一 */
-.settings-modal .ant-modal-body .ant-btn,
-.settings-modal .ant-modal-body .ant-radio-button-wrapper:not(.ant-radio-button-wrapper-sm) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 32px;
-  border-radius: 6px;
-}
-
-.settings-modal .ant-radio-button-wrapper::before {
-  display: none;
-}
-
-.settings-modal-light .ant-modal-content,
-.settings-modal-light .ant-modal-header,
-.settings-modal-light .ant-modal-body,
-.settings-modal-light .ant-modal-footer {
-  background: #fdfcf8;
-  color: #1f1d1a;
-}
-
-.settings-modal .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled),
-.settings-modal .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled):hover {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
-.settings-modal-dark .ant-modal-content,
-.settings-modal-dark .ant-modal-footer {
-  background: #252320;
-  border-color: rgba(243, 239, 231, 0.08);
-}
-
-.settings-modal-dark .ant-modal-header,
-.settings-modal-dark .ant-modal-body,
-.settings-modal-dark .ant-modal-footer {
-  background: #252320;
-  color: #f3efe7;
-}
-
-.settings-modal-dark .ant-modal-content {
-  box-shadow: 0 18px 42px -10px rgba(0, 0, 0, 0.58);
-}
-
-.settings-modal-dark .ant-modal-close,
-.settings-modal-dark .ant-modal-close:hover,
-.settings-modal-dark .ant-modal-close-x,
-.settings-modal-dark .ant-input-password-icon,
-.settings-modal-dark .ant-select-arrow,
-.settings-modal-dark .ant-input-number-handler-wrap {
-  color: #aba59a;
-}
-
-.settings-modal-dark .ant-input,
-.settings-modal-dark .ant-input-affix-wrapper,
-.settings-modal-dark .ant-input-number,
-.settings-modal-dark .ant-select-selector,
-.settings-modal-dark .ant-select-selection-overflow,
-.settings-modal-dark .ant-select-selection-search-input {
-  color: #f3efe7 !important;
-  background: #191816 !important;
-  border-color: rgba(243, 239, 231, 0.14) !important;
-}
-
-.settings-modal-dark .ant-input:hover,
-.settings-modal-dark .ant-input:focus,
-.settings-modal-dark .ant-input-affix-wrapper:hover,
-.settings-modal-dark .ant-input-affix-wrapper-focused,
-.settings-modal-dark .ant-input-number:hover,
-.settings-modal-dark .ant-input-number-focused,
-.settings-modal-dark .ant-select:not(.ant-select-disabled):hover .ant-select-selector,
-.settings-modal-dark .ant-select-focused .ant-select-selector {
-  background: #191816 !important;
-  border-color: rgba(255, 255, 255, 0.40) !important;
-  box-shadow: none !important;
-}
-
-.settings-modal-dark .ant-input-affix-wrapper input.ant-input,
-.settings-modal-dark .ant-input-number-input,
-.settings-modal-dark .ant-select-selection-search-input {
-  color: #f3efe7 !important;
-  background: transparent !important;
-  caret-color: var(--accent);
-}
-
-.settings-modal-dark .ant-input-number-input::placeholder,
-.settings-modal-dark .ant-input-affix-wrapper input.ant-input::placeholder {
-  color: #857f74 !important;
-}
-
-.settings-modal-dark .ant-input::placeholder,
-.settings-modal-dark .ant-select-selection-placeholder {
-  color: #857f74 !important;
-}
-
-.settings-modal-dark .ant-radio-button-wrapper {
-  color: #e3dfd6;
-  background: #191816;
-  border-color: rgba(243, 239, 231, 0.14);
-}
-
-.settings-modal-dark .ant-radio-button-wrapper:hover {
-  color: #f3efe7;
-  border-color: rgba(243, 239, 231, 0.24);
-}
-
-.settings-modal-dark .ant-select-single .ant-select-selection-item {
-  color: #f3efe7;
-  background: transparent;
-}
-
-.settings-modal-dark .ant-select-multiple .ant-select-selection-item {
-  color: #f3efe7;
-  background: rgba(243, 239, 231, 0.08);
-  border-color: rgba(243, 239, 231, 0.14);
-}
-
-.settings-modal-dark .ant-select-selection-item-remove,
-.settings-modal-dark .ant-select-clear {
-  color: #aba59a !important;
-}
-
-.settings-modal-dark .ant-select-selection-item-remove:hover,
-.settings-modal-dark .ant-select-clear:hover {
-  color: #f3efe7 !important;
-}
-
-.settings-modal-dark .ant-btn-default {
-  color: #e3dfd6;
-  background: #191816;
-  border-color: rgba(243, 239, 231, 0.14);
-  box-shadow: none;
-}
-
-.settings-modal-dark .ant-btn-default:hover,
-.settings-modal-dark .ant-btn-default:focus,
-.settings-modal-dark .ant-btn-default:active {
-  color: #f3efe7 !important;
-  background: #22201d !important;
-  border-color: rgba(243, 239, 231, 0.24) !important;
-}
-
-.settings-modal-dark .ant-btn-default:disabled,
-.settings-modal-dark .ant-btn-default[disabled] {
-  color: #857f74;
-  background: #191816;
-  border-color: rgba(243, 239, 231, 0.08);
-}
-
-.settings-modal-dark .ant-btn-primary {
-  color: #191816;
-  background: #ece7dc;
-  border-color: #ece7dc;
-  box-shadow: none;
-}
-
-.settings-modal-dark .ant-btn-primary:hover,
-.settings-modal-dark .ant-btn-primary:focus,
-.settings-modal-dark .ant-btn-primary:active {
-  color: #191816 !important;
-  background: #f5f1e8 !important;
-  border-color: #f5f1e8 !important;
-  box-shadow: none !important;
-}
-
-.settings-modal-dark .ant-btn-primary:disabled,
-.settings-modal-dark .ant-btn-primary[disabled],
-.settings-modal-dark .ant-btn-primary:disabled:hover,
-.settings-modal-dark .ant-btn-primary[disabled]:hover {
-  color: rgba(243, 239, 231, 0.35) !important;
-  background: #22201d !important;
-  border-color: rgba(243, 239, 231, 0.08) !important;
-  box-shadow: none !important;
-  cursor: not-allowed;
-}
-
-.settings-modal-dark .ant-input:disabled,
-.settings-modal-dark .ant-input-disabled,
-.settings-modal-dark .ant-input-affix-wrapper-disabled,
-.settings-modal-dark .ant-input-affix-wrapper-disabled > .ant-input,
-.settings-modal-dark .ant-input-number-disabled,
-.settings-modal-dark .ant-input-number-disabled .ant-input-number-input,
-.settings-modal-dark .ant-select-disabled .ant-select-selector {
-  color: rgba(243, 239, 231, 0.35) !important;
-  -webkit-text-fill-color: rgba(243, 239, 231, 0.35);
-  background: #131210 !important;
-  border-color: rgba(243, 239, 231, 0.06) !important;
-  cursor: not-allowed;
-}
-
-.settings-modal-dark .ant-switch {
-  background: rgba(243, 239, 231, 0.18);
-}
-
-.settings-modal-dark .ant-switch:hover:not(.ant-switch-disabled, .ant-switch-checked) {
-  background: rgba(243, 239, 231, 0.26);
-}
-
-.settings-modal-dark .ant-switch.ant-switch-checked {
-  background: var(--accent);
-}
-
-.settings-modal-dark .ant-switch.ant-switch-checked .ant-switch-handle::before {
-  background: #191816;
-}
-
-.settings-modal-dropdown-dark {
-  background: #252320;
-}
-
-.settings-modal-dropdown-dark .ant-select-item-option-content {
-  color: inherit;
-}
-
-.settings-modal-dropdown-dark .ant-select-item {
-  color: #e3dfd6;
-}
-
-.settings-modal-dropdown-dark .ant-select-item-option-active,
-.settings-modal-dropdown-dark .ant-select-item-option-selected {
-  background: var(--accent-soft) !important;
-}
-
-.settings-modal-dark .ant-input-number-handler-wrap {
-  border-inline-start: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.settings-modal-dark .ant-input-number-handler {
-  border-block-end-color: rgba(255, 255, 255, 0.12);
-}
-
-.settings-modal-dark .ant-input-number-handler:hover .ant-input-number-handler-up-inner,
-.settings-modal-dark .ant-input-number-handler:hover .ant-input-number-handler-down-inner {
-  color: #f4f4f5;
 }
 
 @media (max-width: 639px) {
-  /* 手机设置随表单长度伸缩，切换面板时保持顶部导航的位置。 */
-  .settings-modal-root .ant-modal-centered .settings-modal-split {
-    --settings-gutter: max(12px, 5dvh);
-    vertical-align: top;
-    margin-top: var(--settings-gutter);
-  }
-
-  .settings-modal-root .settings-modal .ant-select-single,
-  .settings-modal-root .settings-modal .ant-modal-footer .ant-btn,
-  .settings-modal-root .ant-modal-confirm-btns .ant-btn,
-  .settings-modal-root .settings-modal .ant-modal-body .ant-btn {
-    min-height: 40px;
-  }
-
-  .settings-modal-root .settings-modal .ant-modal-close {
-    width: 40px;
-    height: 40px;
-    top: 8px;
-    inset-inline-end: 8px;
-  }
-
-  .settings-modal-root .settings-modal input:not([type="radio"]) {
-    font-size: 16px;
-  }
-}
-
-@media (max-width: 640px) {
-  .settings-modal {
-    max-width: calc(100vw - 24px);
-  }
-
-  .settings-modal .ant-modal-content {
+  .lr-dialog {
+    --dialog-gutter: max(12px, 5dvh);
     border-radius: 14px;
   }
 
-  .settings-modal .ant-modal-header {
+  .lr-dialog-split {
+    margin-block-start: var(--dialog-gutter);
+    margin-block-end: auto;
+  }
+
+  .lr-dialog-header {
     padding: 16px 16px 12px;
   }
 
-  .settings-modal .ant-modal-body {
+  .lr-dialog-body {
     padding: 0 16px;
   }
 
-  .settings-modal-split .ant-modal-body {
+  .lr-dialog-split .lr-dialog-body {
     padding: 0;
   }
 
-  .settings-modal .ant-modal-footer {
+  .lr-dialog-footer {
     padding: 12px 16px 16px;
   }
+}
+
+/* Top-layer animations with allow-discrete & data-closing fallback */
+.lr-dialog,
+.lr-popover {
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+  opacity: 0;
+}
+
+.lr-dialog::backdrop {
+  transition-property: opacity, display, overlay;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+  opacity: 0;
+}
+
+:is(.lr-dialog[open], .lr-popover:is(:popover-open, .\:popover-open)):where(:not([data-closing])) {
+  opacity: 1;
+}
+
+.lr-dialog[open]:where(:not([data-closing]))::backdrop {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lr-dialog,
+  .lr-popover {
+    transform: translateY(4px) scale(0.985);
+  }
+
+  :is(.lr-dialog[open], .lr-popover:is(:popover-open, .\:popover-open)):where(:not([data-closing])) {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    .lr-dialog[open],
+    .lr-popover:is(:popover-open, .\:popover-open) {
+      opacity: 0;
+      transform: translateY(4px) scale(0.985);
+    }
+
+    .lr-dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .lr-dialog[open],
+    .lr-popover:is(:popover-open, .\:popover-open) {
+      opacity: 0;
+    }
+
+    .lr-dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+}
+
+/* Popover polyfill compatibility & anchor positioning fallbacks */
+@supports not selector(:popover-open) {
+  [popover]:not(.\:popover-open) {
+    display: none;
+  }
+}
+
+.lr-popover {
+  margin: 0;
+  position: fixed;
+  inset: auto;
+}
+
+@supports (position-area: block-end) {
+  .lr-popconfirm {
+    margin: 0;
+    inset: auto;
+    position-area: block-end span-inline-start;
+    margin-block-start: 6px;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+
+  .lr-menu-bottomRight {
+    margin: 0;
+    inset: auto;
+    position-area: block-end span-inline-start;
+    margin-block-start: 6px;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+
+  .lr-menu-bottomLeft {
+    margin: 0;
+    inset: auto;
+    position-area: block-end span-inline-end;
+    margin-block-start: 6px;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+
+  .lr-menu-topRight {
+    margin: 0;
+    inset: auto;
+    position-area: block-start span-inline-start;
+    margin-block-end: 6px;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+
+  .lr-menu-topLeft {
+    margin: 0;
+    inset: auto;
+    position-area: block-start span-inline-end;
+    margin-block-end: 6px;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .lr-popconfirm,
+  .lr-menu-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}
+
+/* Toast notification region (popover="manual" top-layer stack) */
+.lr-toast-region {
+  position: fixed;
+  inset-block-start: calc(18px + env(safe-area-inset-top));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+.lr-toast-region:not(:popover-open):not(.\:popover-open) {
+  display: none;
+}
+
+@supports not selector(:popover-open) {
+  .lr-toast-region:not(.\:popover-open) {
+    display: none;
+  }
+}
+
+/* Branded native <select> with progressive enhancement to customizable select */
+.lr-select {
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+@supports (appearance: base-select) {
+  .lr-select,
+  .lr-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .lr-select {
+    display: inline-flex;
+    align-items: center;
+    padding-inline-end: 0.75rem;
+  }
+
+  .lr-select::picker-icon {
+    display: none;
+  }
+
+  .lr-select::picker(select) {
+    background: var(--surface-elevated);
+    color: var(--ink);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 4px;
+    margin-block-start: 4px;
+    box-shadow: var(--dialog-shadow);
+  }
+
+  .lr-select option {
+    border-radius: 8px;
+    padding: 6px 10px;
+    color: var(--ink);
+  }
+
+  .lr-select option:hover,
+  .lr-select option:focus-visible {
+    background: var(--accent-soft);
+  }
+}
+
+/* Native <input type="checkbox" switch> with styled CSS pill fallback */
+.lr-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  border-radius: 9999px;
+  background: rgba(31, 29, 26, 0.22);
+  border: 1px solid transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.dark-theme .lr-switch {
+  background: rgba(243, 239, 231, 0.22);
+}
+
+.lr-switch::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #fdfcf8;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+html.dark-theme .lr-switch::before {
+  background: #f3efe7;
+}
+
+.lr-switch:checked {
+  background: var(--accent);
+}
+
+.lr-switch:checked::before {
+  transform: translateX(16px);
+}
+
+html.dark-theme .lr-switch:checked::before {
+  background: #191816;
+}
+
+.lr-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.lr-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  .lr-switch {
+    width: 44px;
+    height: 26px;
+  }
+
+  .lr-switch::before {
+    width: 20px;
+    height: 20px;
+  }
+
+  .lr-switch:checked::before {
+    transform: translateX(18px);
+  }
+}
+
+.lr-segmented-option:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 button,
@@ -575,20 +625,6 @@ img {
     fill 150ms ease-out,
     stroke 150ms ease-out,
     opacity 150ms ease-out;
-}
-
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(0, 0, 0, 0.18));
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
 }
 
 .typing-cursor {
@@ -696,180 +732,6 @@ html:not(.dark-theme) .markdown-body code.hljs { color: #24292e; }
 
 .markdown-body table {
   font-variant-numeric: tabular-nums;
-}
-
-/* Ant Design 静态门户组件（message toast、Modal.confirm、Popconfirm/Popover）脱离 ConfigProvider 主题上下文，
-   这里统一按 Warm Linen Paper / Warm Charcoal 配色覆盖，消除深色模式下的刺眼纯白弹窗。 */
-html:not(.dark-theme) .ant-message .ant-message-notice-content {
-  background: #fdfcf8;
-  color: #1f1d1a;
-  border: 1px solid rgba(31, 29, 26, 0.12);
-  border-radius: 10px;
-  box-shadow: 0 10px 24px -8px rgba(31, 29, 26, 0.16);
-}
-
-html.dark-theme .ant-message .ant-message-notice-content {
-  background: #252320;
-  color: #f3efe7;
-  border: 1px solid rgba(243, 239, 231, 0.14);
-  border-radius: 10px;
-  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.55);
-}
-
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-content {
-  background: #fdfcf8;
-  color: #1f1d1a;
-  border: 1px solid rgba(31, 29, 26, 0.12);
-  border-radius: 16px;
-  box-shadow: 0 16px 36px -10px rgba(31, 29, 26, 0.16);
-}
-
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-title,
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-content {
-  color: #1f1d1a;
-}
-
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default,
-html:not(.dark-theme) .ant-popconfirm .ant-btn-default {
-  background: #f7f5f0;
-  color: #2e2b27;
-  border-color: rgba(31, 29, 26, 0.14);
-  box-shadow: none;
-}
-
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:hover,
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:focus,
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:active,
-html:not(.dark-theme) .ant-popconfirm .ant-btn-default:hover,
-html:not(.dark-theme) .ant-popconfirm .ant-btn-default:focus,
-html:not(.dark-theme) .ant-popconfirm .ant-btn-default:active {
-  background: #efeae1 !important;
-  color: #1f1d1a !important;
-  border-color: rgba(31, 29, 26, 0.24) !important;
-}
-
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary:not(.ant-btn-dangerous),
-html:not(.dark-theme) .ant-popconfirm .ant-btn-primary:not(.ant-btn-dangerous) {
-  background: #1f1d1a;
-  color: #f7f5f0;
-  border-color: #1f1d1a;
-  box-shadow: none;
-}
-
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary:not(.ant-btn-dangerous):hover,
-html:not(.dark-theme) .ant-popconfirm .ant-btn-primary:not(.ant-btn-dangerous):hover {
-  background: #2e2b27 !important;
-  color: #f7f5f0 !important;
-  border-color: #2e2b27 !important;
-}
-
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary.ant-btn-dangerous,
-html:not(.dark-theme) .ant-popconfirm .ant-btn-primary.ant-btn-dangerous {
-  background: #9e3528;
-  color: #f7f5f0;
-  border-color: #9e3528;
-  box-shadow: none;
-}
-
-html:not(.dark-theme) .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary.ant-btn-dangerous:hover,
-html:not(.dark-theme) .ant-popconfirm .ant-btn-primary.ant-btn-dangerous:hover {
-  background: #872c20 !important;
-  color: #f7f5f0 !important;
-  border-color: #872c20 !important;
-}
-
-html:not(.dark-theme) .ant-popover .ant-popover-inner,
-html:not(.dark-theme) .ant-popover .ant-popover-arrow::before {
-  background: #fdfcf8;
-  color: #1f1d1a;
-}
-
-html:not(.dark-theme) .ant-popover .ant-popover-inner {
-  border: 1px solid rgba(31, 29, 26, 0.12);
-  border-radius: 12px;
-  box-shadow: 0 12px 28px -8px rgba(31, 29, 26, 0.16);
-}
-
-html:not(.dark-theme) .ant-popconfirm .ant-popconfirm-title,
-html:not(.dark-theme) .ant-popconfirm .ant-popconfirm-description {
-  color: #1f1d1a;
-}
-
-html.dark-theme .ant-modal-confirm .ant-modal-content {
-  background: #252320;
-  color: #f3efe7;
-  border: 1px solid rgba(243, 239, 231, 0.12);
-  border-radius: 16px;
-}
-
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-title,
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-content {
-  color: #f3efe7;
-}
-
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default,
-html.dark-theme .ant-popconfirm .ant-btn-default {
-  background: #191816;
-  color: #e3dfd6;
-  border-color: rgba(243, 239, 231, 0.14);
-  box-shadow: none;
-}
-
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:hover,
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:focus,
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-default:active,
-html.dark-theme .ant-popconfirm .ant-btn-default:hover,
-html.dark-theme .ant-popconfirm .ant-btn-default:focus,
-html.dark-theme .ant-popconfirm .ant-btn-default:active {
-  background: #22201d !important;
-  color: #f3efe7 !important;
-  border-color: rgba(243, 239, 231, 0.24) !important;
-}
-
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary:not(.ant-btn-dangerous),
-html.dark-theme .ant-popconfirm .ant-btn-primary:not(.ant-btn-dangerous) {
-  background: #ece7dc;
-  color: #191816;
-  border-color: #ece7dc;
-  box-shadow: none;
-}
-
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary:not(.ant-btn-dangerous):hover,
-html.dark-theme .ant-popconfirm .ant-btn-primary:not(.ant-btn-dangerous):hover {
-  background: #f5f1e8 !important;
-  color: #191816 !important;
-  border-color: #f5f1e8 !important;
-}
-
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary.ant-btn-dangerous,
-html.dark-theme .ant-popconfirm .ant-btn-primary.ant-btn-dangerous {
-  background: #c04a3b;
-  color: #f7f5f0;
-  border-color: #c04a3b;
-  box-shadow: none;
-}
-
-html.dark-theme .ant-modal-confirm .ant-modal-confirm-btns .ant-btn-primary.ant-btn-dangerous:hover,
-html.dark-theme .ant-popconfirm .ant-btn-primary.ant-btn-dangerous:hover {
-  background: #cf594a !important;
-  color: #f7f5f0 !important;
-  border-color: #cf594a !important;
-}
-
-html.dark-theme .ant-popover .ant-popover-inner,
-html.dark-theme .ant-popover .ant-popover-arrow::before {
-  background: #252320;
-  color: #f3efe7;
-}
-
-html.dark-theme .ant-popover .ant-popover-inner {
-  border: 1px solid rgba(243, 239, 231, 0.14);
-  border-radius: 12px;
-}
-
-html.dark-theme .ant-popconfirm .ant-popconfirm-title,
-html.dark-theme .ant-popconfirm .ant-popconfirm-description {
-  color: #f3efe7;
 }
 
 @media (prefers-reduced-motion: reduce) {
