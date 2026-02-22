@@ -5,28 +5,32 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const checkProductionStart = (overrides) => {
+const checkProductionStart = (overrides: Record<string, string>) => {
   const directory = mkdtempSync(path.join(tmpdir(), 'multi-model-chat-test-'));
   try {
-    return spawnSync(process.execPath, [
-      '--input-type=module',
-      '-e',
-      'const { server } = await import(process.env.TEST_SERVER_URL); server.close();',
-    ], {
-      cwd: directory, // never read a developer's server/.env
-      env: {
-        ...process.env,
-        NODE_ENV: 'production',
-        PORT: '0',
-        DB_PATH: path.join(directory, 'test.sqlite'),
-        SESSION_SECRET: 'test-only-session-secret-27e944de',
-        ENCRYPTION_KEY: 'c'.repeat(64),
-        TEST_SERVER_URL: new URL('../src/index.js', import.meta.url).href,
-        ...overrides,
-      },
-      encoding: 'utf8',
-      timeout: 8000,
-    });
+    return spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        'const { server } = await import(process.env.TEST_SERVER_URL); server.close();',
+      ],
+      {
+        cwd: directory,
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          PORT: '0',
+          DB_PATH: path.join(directory, 'test.sqlite'),
+          SESSION_SECRET: 'test-only-session-secret-27e944de',
+          ENCRYPTION_KEY: 'c'.repeat(64),
+          TEST_SERVER_URL: new URL('../src/index.js', import.meta.url).href,
+          ...overrides,
+        },
+        encoding: 'utf8',
+        timeout: 8000,
+      }
+    );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -38,7 +42,12 @@ test('生产实例使用独立的配置启动', () => {
 });
 
 test('生产实例拒绝空白和公开的会话签名密钥', () => {
-  for (const SESSION_SECRET of ['', '   ', 'change-me-to-a-long-random-string', 'dev-only-insecure-secret']) {
+  for (const SESSION_SECRET of [
+    '',
+    '   ',
+    'change-me-to-a-long-random-string',
+    'dev-only-insecure-secret',
+  ]) {
     const result = checkProductionStart({ SESSION_SECRET });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /SESSION_SECRET/);

@@ -1,14 +1,14 @@
 {
   "name": "multi-model-chat",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0-beta.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "dev:server": "npm --prefix server run dev",
     "dev:all": "concurrently -n web,api -c blue,green \"npm run dev\" \"npm run dev:server\"",
     "build": "vite build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && npm --prefix server run typecheck",
     "typecheck:web": "tsc --noEmit",
     "typecheck:server": "npm --prefix server run typecheck",
     "lint": "eslint .",

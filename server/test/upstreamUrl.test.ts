@@ -1,10 +1,13 @@
-// 上游地址 SSRF 防护测试：协议白名单、内网地址拦截、本机 Ollama 例外、凭证与重定向。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseUpstreamUrl, isPrivateAddress, UpstreamUrlError } from '../src/upstreamUrl.js';
 
-const rejects = (url, re) =>
-  assert.throws(() => parseUpstreamUrl(url), (e) => e instanceof UpstreamUrlError && re.test(e.message), url);
+const rejects = (url: string, re: RegExp) =>
+  assert.throws(
+    () => parseUpstreamUrl(url),
+    (e: unknown) => e instanceof UpstreamUrlError && re.test(e.message),
+    url
+  );
 
 test('放行正常的 https 上游', () => {
   for (const url of [
@@ -17,7 +20,6 @@ test('放行正常的 https 上游', () => {
 });
 
 test('拦截云厂商元数据端点（SSRF 的头号目标）', () => {
-  // 默认未开启本机上游时，明文 http 在协议这一层就被拒绝
   rejects('http://169.254.169.254/latest/meta-data/', /ALLOW_LOCAL_UPSTREAM=true|内网|本机地址/);
   rejects('https://169.254.169.254/latest/meta-data/', /内网或本机/);
 });
@@ -68,20 +70,23 @@ test('非本机的明文 http 一律拒绝', () => {
 });
 
 test('ALLOW_LOCAL_UPSTREAM 只有严格等于 true 才放行本机，内网与明文公网仍然拒绝', async () => {
-  // 同一个测试里顺序改环境变量，避免并行用例互相覆盖 process.env
   for (const value of ['false', '1', 'yes', '']) {
     process.env.ALLOW_LOCAL_UPSTREAM = value;
-    const strict = await import(`../src/upstreamUrl.js?strict=${encodeURIComponent(value)}-${Date.now()}`);
+    const strict = (await import(
+      `../src/upstreamUrl.js?strict=${encodeURIComponent(value)}-${Date.now()}`
+    )) as typeof import('../src/upstreamUrl.js');
     assert.throws(
       () => strict.parseUpstreamUrl('http://localhost:11434/v1'),
       /ALLOW_LOCAL_UPSTREAM=true/,
-      `value=${JSON.stringify(value)}`,
+      `value=${JSON.stringify(value)}`
     );
     assert.ok(strict.parseUpstreamUrl('https://api.openai.com/v1'));
   }
 
   process.env.ALLOW_LOCAL_UPSTREAM = 'true';
-  const loose = await import(`../src/upstreamUrl.js?local=${Date.now()}`);
+  const loose = (await import(
+    `../src/upstreamUrl.js?local=${Date.now()}`
+  )) as typeof import('../src/upstreamUrl.js');
   for (const url of [
     'http://localhost:11434/v1',
     'http://127.0.0.1:11434/v1',

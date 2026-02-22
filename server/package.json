@@ -5,16 +5,27 @@
   "type": "module",
   "description": "登录注册 + LLM 请求代理后端，配套 Loftroom 前端使用",
   "scripts": {
-    "dev": "node --watch src/index.js",
-    "start": "node src/index.js",
-    "test": "node --test"
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "npm run build && node --watch dist/server/src/index.js",
+    "start": "node dist/server/src/index.js",
+    "test": "npm run build && node --test dist/server/test/*.test.js"
   },
   "dependencies": {
-    "better-sqlite3": "^11.3.0",
     "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.3.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.0",
     "express-session": "^1.18.0"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^4.17.25",
+    "@types/express-session": "^1.18.2",
+    "@types/node": "^22.19.13",
+    "typescript": "^5.9.3"
   }
 }

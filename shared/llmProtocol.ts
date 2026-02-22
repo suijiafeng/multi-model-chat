@@ -2,7 +2,9 @@
 
 export const ANTHROPIC_VERSION = '2023-06-01';
 
-export const THINK_BUDGET_BY_EFFORT = {
+export type ReasoningEffort = 'low' | 'medium' | 'high';
+
+export const THINK_BUDGET_BY_EFFORT: Record<ReasoningEffort, number> = {
   low: 2048,
   medium: 4096,
   high: 8192,
@@ -17,9 +19,14 @@ export const VALID_THINKING_FORMATS = [
   'thinking_toggle',
   'enable_thinking',
   'ollama_think',
-];
+] as const;
 
-export const VALID_TOKEN_LIMIT_PARAMS = ['auto', 'max_tokens', 'max_completion_tokens'];
+export type ThinkingFormat = (typeof VALID_THINKING_FORMATS)[number];
+export type EffectiveThinkingFormat = Exclude<ThinkingFormat, 'auto'>;
+
+export const VALID_TOKEN_LIMIT_PARAMS = ['auto', 'max_tokens', 'max_completion_tokens'] as const;
+export type TokenLimitParam = (typeof VALID_TOKEN_LIMIT_PARAMS)[number];
+export type EffectiveTokenLimitParam = Exclude<TokenLimitParam, 'auto'>;
 
 export const VALID_AUTH_TYPES = [
   'auto',
@@ -29,13 +36,145 @@ export const VALID_AUTH_TYPES = [
   'x-goog-api-key',
   'custom',
   'none',
-];
+] as const;
+
+export type AuthType = (typeof VALID_AUTH_TYPES)[number];
+export type EffectiveAuthType = Exclude<AuthType, 'auto'>;
+
+export type ProviderProtocol = 'openai' | 'anthropic' | 'ollama';
+
+export interface CompatConfig {
+  thinkingFormat?: EffectiveThinkingFormat;
+  tokenLimitParam?: EffectiveTokenLimitParam;
+  streamUsage?: boolean;
+  authType?: EffectiveAuthType;
+  authHeader?: string;
+  extraHeaders?: Record<string, string>;
+}
+
+export interface RawCompatInput {
+  thinkingFormat?: unknown;
+  tokenLimitParam?: unknown;
+  streamUsage?: unknown;
+  authType?: unknown;
+  authHeader?: unknown;
+  extraHeaders?: unknown;
+}
+
+export interface TextContentPart {
+  type: 'text';
+  text: string;
+}
+
+export interface ImageUrlContentPart {
+  type: 'image_url';
+  image_url: { url: string };
+}
+
+export type OpenAiContentPart = TextContentPart | ImageUrlContentPart;
+
+export interface ProtocolMessage {
+  role: string;
+  content: string | OpenAiContentPart[];
+}
+
+export interface AnthropicTextBlock {
+  type: 'text';
+  text: string;
+}
+
+export interface AnthropicImageBlock {
+  type: 'image';
+  source:
+    | { type: 'base64'; media_type: string; data: string }
+    | { type: 'url'; url: string };
+}
+
+export type AnthropicContentBlock = AnthropicTextBlock | AnthropicImageBlock | OpenAiContentPart;
+
+export interface AnthropicMessage {
+  role: 'user' | 'assistant';
+  content: string | AnthropicContentBlock[];
+}
+
+export interface OllamaMessage {
+  role: string;
+  content: string;
+  images?: string[];
+}
+
+export interface SamplingOptions {
+  temperature?: number | null;
+  topP?: number | null;
+  maxTokens?: number | null;
+  reasoningEffort?: ReasoningEffort | string;
+}
+
+export interface DialectContext {
+  apiUrl: string;
+  provider: string;
+  apiFormat: string;
+  protocol: ProviderProtocol;
+  model: string;
+}
+
+export interface ProviderDialect {
+  id: string;
+  match: (ctx: DialectContext) => boolean;
+  thinkingFormat: EffectiveThinkingFormat | ((ctx: DialectContext) => EffectiveThinkingFormat);
+  streamUsage: boolean;
+  tokenLimitParam?: EffectiveTokenLimitParam;
+}
+
+export interface ResolvedDialect {
+  id: string;
+  protocol: ProviderProtocol;
+  thinkingFormat: EffectiveThinkingFormat;
+  tokenLimitParam: EffectiveTokenLimitParam;
+  streamUsage: boolean;
+}
+
+export interface RequestAdaptationResult {
+  body: Record<string, unknown>;
+  changed: true;
+  action: string;
+}
+
+export interface AdaptiveRetryParams {
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+  signal?: AbortSignal;
+  protocol?: ProviderProtocol;
+  readError: (response: Response) => Promise<string>;
+  maxRetries?: number;
+}
+
+export interface AdaptiveRetryResult {
+  response: Response | null;
+  errorDetail: string;
+  body: Record<string, unknown>;
+}
+
+/** Narrow unknown values to plain key-value records (excluding null and arrays). */
+export const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+export const isThinkingFormat = (value: unknown): value is ThinkingFormat =>
+  typeof value === 'string' && (VALID_THINKING_FORMATS as readonly string[]).includes(value);
+
+export const isTokenLimitParam = (value: unknown): value is TokenLimitParam =>
+  typeof value === 'string' && (VALID_TOKEN_LIMIT_PARAMS as readonly string[]).includes(value);
+
+export const isAuthType = (value: unknown): value is AuthType =>
+  typeof value === 'string' && (VALID_AUTH_TYPES as readonly string[]).includes(value);
 
 export const MAX_CUSTOM_HEADERS = 10;
 const MAX_HEADER_VALUE_LEN = 512;
 const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
 // Block hop-by-hop, framing, cookie, and proxy-spoofing headers (HTTP-Referer stays allowed for OpenRouter).
-export const FORBIDDEN_HEADER_NAMES = new Set([
+export const FORBIDDEN_HEADER_NAMES = new Set<string>([
   'host',
   'content-length',
   'content-type',
@@ -60,17 +199,17 @@ export const FORBIDDEN_HEADER_NAMES = new Set([
 ]);
 
 /** Validate a custom HTTP header name against RFC token syntax and forbidden headers. */
-export const isValidCustomHeaderName = (name) => {
-  const trimmed = String(name || '').trim();
+export const isValidCustomHeaderName = (name: unknown): name is string => {
+  const trimmed = String(name ?? '').trim();
   if (!HEADER_NAME_RE.test(trimmed)) return false;
   return !FORBIDDEN_HEADER_NAMES.has(trimmed.toLowerCase());
 };
 
 /** Normalize custom extra headers map, dropping invalid names, CRLF values, and excess entries. */
-export const normalizeCustomHeaders = (raw) => {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const entries = [];
-  const indexByLower = new Map();
+export const normalizeCustomHeaders = (raw: unknown): Record<string, string> => {
+  if (!isPlainObject(raw)) return {};
+  const entries: Array<[string, string]> = [];
+  const indexByLower = new Map<string, number>();
   for (const [rawKey, rawVal] of Object.entries(raw)) {
     const key = String(rawKey || '').trim();
     if (!isValidCustomHeaderName(key)) continue;
@@ -79,8 +218,9 @@ export const normalizeCustomHeaders = (raw) => {
     const trimmedVal = val.trim();
     if (!trimmedVal || trimmedVal.length > MAX_HEADER_VALUE_LEN) continue;
     const lower = key.toLowerCase();
-    if (indexByLower.has(lower)) {
-      entries[indexByLower.get(lower)] = [key, trimmedVal];
+    const existingIndex = indexByLower.get(lower);
+    if (existingIndex !== undefined) {
+      entries[existingIndex] = [key, trimmedVal];
     } else if (entries.length < MAX_CUSTOM_HEADERS) {
       indexByLower.set(lower, entries.length);
       entries.push([key, trimmedVal]);
@@ -89,42 +229,33 @@ export const normalizeCustomHeaders = (raw) => {
   return Object.fromEntries(entries);
 };
 
-const REASONING_EFFORTS = ['low', 'medium', 'high'];
+const REASONING_EFFORTS: readonly ReasoningEffort[] = ['low', 'medium', 'high'];
 const OPENAI_REASONING_ONLY_RE = /(?:^|\/)o[134](?:-|\b)/i;
 const COMPLETION_TOKENS_MODEL_RE = /(?:^|\/)(?:o[134](?:-|\b)|gpt-[5-9])/i;
 
-const normalizeEffort = (reasoningEffort) =>
-  REASONING_EFFORTS.includes(reasoningEffort) ? reasoningEffort : 'medium';
+export const isReasoningEffort = (value: unknown): value is ReasoningEffort =>
+  typeof value === 'string' && (REASONING_EFFORTS as readonly string[]).includes(value);
+
+const normalizeEffort = (reasoningEffort: unknown): ReasoningEffort =>
+  isReasoningEffort(reasoningEffort) ? reasoningEffort : 'medium';
 
 /** Normalize per-profile compatibility overrides, stripping default/invalid entries. */
-export const normalizeCompat = (raw) => {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const next = {};
-  if (
-    typeof raw.thinkingFormat === 'string' &&
-    raw.thinkingFormat !== 'auto' &&
-    VALID_THINKING_FORMATS.includes(raw.thinkingFormat)
-  ) {
+export const normalizeCompat = (raw: unknown): CompatConfig => {
+  if (!isPlainObject(raw)) return {};
+  const next: CompatConfig = {};
+  if (isThinkingFormat(raw.thinkingFormat) && raw.thinkingFormat !== 'auto') {
     next.thinkingFormat = raw.thinkingFormat;
   }
-  if (
-    typeof raw.tokenLimitParam === 'string' &&
-    raw.tokenLimitParam !== 'auto' &&
-    VALID_TOKEN_LIMIT_PARAMS.includes(raw.tokenLimitParam)
-  ) {
+  if (isTokenLimitParam(raw.tokenLimitParam) && raw.tokenLimitParam !== 'auto') {
     next.tokenLimitParam = raw.tokenLimitParam;
   }
   if (typeof raw.streamUsage === 'boolean') {
     next.streamUsage = raw.streamUsage;
   }
-  if (
-    typeof raw.authType === 'string' &&
-    raw.authType !== 'auto' &&
-    VALID_AUTH_TYPES.includes(raw.authType)
-  ) {
+  if (isAuthType(raw.authType) && raw.authType !== 'auto') {
     next.authType = raw.authType;
     if (raw.authType === 'custom' && isValidCustomHeaderName(raw.authHeader)) {
-      next.authHeader = String(raw.authHeader).trim();
+      next.authHeader = raw.authHeader.trim();
     }
   }
   const extraHeaders = normalizeCustomHeaders(raw.extraHeaders);
@@ -135,8 +266,8 @@ export const normalizeCompat = (raw) => {
 };
 
 /** Mask API key without exposing the secret body. */
-export const maskApiKey = (key) => {
-  const trimmed = String(key || '').trim();
+export const maskApiKey = (key: unknown): string => {
+  const trimmed = String(key ?? '').trim();
   if (!trimmed) return '';
   if (trimmed.length < 8) return '••••';
   return `••••${trimmed.slice(-4)}`;
@@ -147,7 +278,7 @@ const REDACT_SK_RE = /\b(?:sk|rk|pk)-[A-Za-z0-9_-]{12,}\b/gi;
 const REDACT_GOOGLE_KEY_RE = /\bAIza[A-Za-z0-9_-]{20,}\b/g;
 
 /** Scrub echoed API keys and common credential patterns from error details before displaying or storing. */
-export const redactSecrets = (text, extraSecret = '') => {
+export const redactSecrets = (text: unknown, extraSecret = ''): string => {
   let output = String(text ?? '');
   if (!output) return '';
   const trimmedSecret = String(extraSecret || '').trim();
@@ -161,24 +292,24 @@ export const redactSecrets = (text, extraSecret = '') => {
 };
 
 /** OpenAI o1/o3/o4 and GPT-5+ default to max_completion_tokens instead of max_tokens. */
-export const usesMaxCompletionTokens = (model) =>
-  COMPLETION_TOKENS_MODEL_RE.test(String(model || '').trim());
+export const usesMaxCompletionTokens = (model: unknown): boolean =>
+  COMPLETION_TOKENS_MODEL_RE.test(String(model ?? '').trim());
 
 /** Reasoning-only models (o1/o3/o4) typically reject temperature and top_p. */
-export const isOpenAiReasoningOnlyModel = (model) =>
-  OPENAI_REASONING_ONLY_RE.test(String(model || '').trim());
+export const isOpenAiReasoningOnlyModel = (model: unknown): boolean =>
+  OPENAI_REASONING_ONLY_RE.test(String(model ?? '').trim());
 
 /** Detect whether an endpoint should speak Anthropic native Messages protocol. */
-export const isAnthropicUpstream = (apiUrl, apiFormatOrProvider = '') =>
-  apiFormatOrProvider === 'anthropic' || /api\.anthropic\.com/i.test(String(apiUrl || ''));
+export const isAnthropicUpstream = (apiUrl: unknown, apiFormatOrProvider = ''): boolean =>
+  apiFormatOrProvider === 'anthropic' || /api\.anthropic\.com/i.test(String(apiUrl ?? ''));
 
 /** Detect whether an endpoint should speak Ollama native /api/chat protocol. */
-export const isOllamaNativeUpstream = (apiUrl, provider = '') =>
+export const isOllamaNativeUpstream = (apiUrl: unknown, provider = ''): boolean =>
   !isAnthropicUpstream(apiUrl, provider) &&
-  (provider === 'ollama' || /:11434\b/.test(String(apiUrl || '')));
+  (provider === 'ollama' || /:11434\b/.test(String(apiUrl ?? '')));
 
-const splitUrlQuery = (rawUrl) => {
-  const trimmed = String(rawUrl || '').trim();
+const splitUrlQuery = (rawUrl: unknown): { path: string; query: string } => {
+  const trimmed = String(rawUrl ?? '').trim();
   const qIndex = trimmed.indexOf('?');
   if (qIndex === -1) return { path: trimmed.replace(/\/+$/, ''), query: '' };
   return {
@@ -188,7 +319,9 @@ const splitUrlQuery = (rawUrl) => {
 };
 
 /** Normalize OpenAI-compatible base URL into base/models/chat endpoints (preserving query params like Azure api-version). */
-export const normalizeOpenAiUrls = (baseUrl) => {
+export const normalizeOpenAiUrls = (
+  baseUrl: unknown
+): { base: string; modelsUrl: string; chatUrl: string } => {
   const { path, query } = splitUrlQuery(baseUrl);
   const base = path.replace(/\/chat\/completions$/i, '');
   return {
@@ -199,7 +332,9 @@ export const normalizeOpenAiUrls = (baseUrl) => {
 };
 
 /** Normalize Anthropic Messages base URL into base/models/messages endpoints (preserving query params). */
-export const normalizeAnthropicUrls = (baseUrl) => {
+export const normalizeAnthropicUrls = (
+  baseUrl: unknown
+): { base: string; modelsUrl: string; messagesUrl: string } => {
   const { path, query } = splitUrlQuery(baseUrl);
   const base = path.replace(/\/messages$/i, '');
   return {
@@ -210,15 +345,15 @@ export const normalizeAnthropicUrls = (baseUrl) => {
 };
 
 /** Normalize Ollama base URL (with or without /v1) to native /api/chat endpoint. */
-export const normalizeOllamaChatUrl = (baseUrl) => {
-  const base = String(baseUrl || '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
+export const normalizeOllamaChatUrl = (baseUrl: unknown): string => {
+  const base = String(baseUrl ?? '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
   return base ? `${base}/api/chat` : '';
 };
 
 // Declarative soft defaults for well-known endpoints.
 // Unknown proxies/gateways never fail here — they fall back to safe minimal OpenAI defaults
 // and can be customized per profile via compat overrides or self-healed on HTTP 400.
-export const PROVIDER_DIALECTS = [
+export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   {
     id: 'anthropic-native',
     match: ({ apiUrl, protocol, apiFormat, provider }) =>
@@ -286,13 +421,20 @@ export const resolveDialect = ({
   apiUrl = '',
   provider = '',
   apiFormat = '',
-  protocol = '',
+  protocol,
   model = '',
   compat = {},
-} = {}) => {
+}: {
+  apiUrl?: string;
+  provider?: string;
+  apiFormat?: string;
+  protocol?: ProviderProtocol | '';
+  model?: string;
+  compat?: CompatConfig | RawCompatInput;
+} = {}): ResolvedDialect => {
   const safeUrl = String(apiUrl || '');
   const normalizedCompat = normalizeCompat(compat);
-  const resolvedProtocol =
+  const resolvedProtocol: ProviderProtocol =
     protocol ||
     (isAnthropicUpstream(safeUrl, apiFormat || provider)
       ? 'anthropic'
@@ -300,17 +442,18 @@ export const resolveDialect = ({
       ? 'ollama'
       : 'openai');
 
-  const ctx = { apiUrl: safeUrl, provider, apiFormat, protocol: resolvedProtocol, model };
+  const ctx: DialectContext = { apiUrl: safeUrl, provider, apiFormat, protocol: resolvedProtocol, model };
   const matched = PROVIDER_DIALECTS.find((entry) => entry.match(ctx)) || null;
 
-  const defaultThinking =
+  const defaultThinking: EffectiveThinkingFormat =
     typeof matched?.thinkingFormat === 'function'
       ? matched.thinkingFormat(ctx)
       : matched?.thinkingFormat || 'none';
-  const defaultTokenParam =
+  const defaultTokenParam: EffectiveTokenLimitParam =
     resolvedProtocol === 'anthropic'
       ? 'max_tokens'
-      : matched?.tokenLimitParam || (usesMaxCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens');
+      : matched?.tokenLimitParam ||
+        (usesMaxCompletionTokens(model) ? 'max_completion_tokens' : 'max_tokens');
   const defaultStreamUsage = matched?.streamUsage ?? false;
 
   return {
@@ -326,18 +469,18 @@ export const resolveDialect = ({
 };
 
 /** Whether stream_options.include_usage should be included for this endpoint/profile. */
-export const supportsStreamUsage = (apiUrl, compat = {}) =>
+export const supportsStreamUsage = (apiUrl: string, compat: CompatConfig = {}): boolean =>
   resolveDialect({ apiUrl, compat }).streamUsage;
 
 /** Build vendor-specific thinking control params from declarative dialect rules. */
 export const buildProviderThinkParams = (
-  apiUrl,
-  thinkEnabled,
-  reasoningEffort = 'medium',
+  apiUrl: string,
+  thinkEnabled: boolean,
+  reasoningEffort: ReasoningEffort | string = 'medium',
   model = '',
-  compat = {},
-  meta = {}
-) => {
+  compat: CompatConfig = {},
+  meta: { provider?: string; apiFormat?: string; protocol?: ProviderProtocol | '' } = {}
+): Record<string, unknown> => {
   const enabled = Boolean(thinkEnabled);
   const effort = normalizeEffort(reasoningEffort);
   const { thinkingFormat } = resolveDialect({
@@ -381,8 +524,15 @@ export const buildSamplingParams = ({
   apiFormat = '',
   protocol = '',
   compat = {},
-} = {}) => {
-  const params = {};
+}: SamplingOptions & {
+  model?: string;
+  apiUrl?: string;
+  provider?: string;
+  apiFormat?: string;
+  protocol?: ProviderProtocol | '';
+  compat?: CompatConfig;
+} = {}): Record<string, number> => {
+  const params: Record<string, number> = {};
   const dialect = resolveDialect({ apiUrl, provider, apiFormat, protocol, model, compat });
   const skipReasoningSampling =
     dialect.protocol !== 'anthropic' && isOpenAiReasoningOnlyModel(model);
@@ -410,10 +560,16 @@ export const buildProviderHeaders = ({
   includeJson = true,
   directBrowser = false,
   compat = {},
-} = {}) => {
+}: {
+  protocol?: ProviderProtocol;
+  apiKey?: string;
+  includeJson?: boolean;
+  directBrowser?: boolean;
+  compat?: CompatConfig;
+} = {}): Record<string, string> => {
   const normalizedCompat = normalizeCompat(compat);
   const extraHeaders = normalizedCompat.extraHeaders || {};
-  const headers = { ...extraHeaders };
+  const headers: Record<string, string> = { ...extraHeaders };
 
   if (includeJson) headers['Content-Type'] = 'application/json';
   if (protocol === 'anthropic') {
@@ -456,7 +612,7 @@ export const buildProviderHeaders = ({
   return headers;
 };
 
-const toAnthropicBlocks = (content) =>
+const toAnthropicBlocks = (content: string | AnthropicContentBlock[]): AnthropicContentBlock[] =>
   typeof content === 'string'
     ? content
       ? [{ type: 'text', text: content }]
@@ -469,9 +625,11 @@ const toAnthropicBlocks = (content) =>
  * Convert OpenAI-style messages (including system + vision blocks) into Anthropic Messages payload.
  * Drops empty entries and leading assistant turns, and merges consecutive same-role messages.
  */
-export const toAnthropicMessages = (messages = []) => {
-  const systemParts = [];
-  const converted = [];
+export const toAnthropicMessages = (
+  messages: readonly (ProtocolMessage | null | undefined)[] = []
+): { system: string; messages: AnthropicMessage[] } => {
+  const systemParts: string[] = [];
+  const converted: AnthropicMessage[] = [];
 
   for (const msg of messages) {
     if (!msg) continue;
@@ -481,13 +639,13 @@ export const toAnthropicMessages = (messages = []) => {
       continue;
     }
 
-    const role = msg.role === 'assistant' ? 'assistant' : 'user';
-    let content = null;
+    const role: 'user' | 'assistant' = msg.role === 'assistant' ? 'assistant' : 'user';
+    let content: string | AnthropicContentBlock[] | null = null;
     if (typeof msg.content === 'string') {
       if (!msg.content.trim()) continue;
       content = msg.content;
     } else if (Array.isArray(msg.content)) {
-      const blocks = [];
+      const blocks: AnthropicContentBlock[] = [];
       for (const part of msg.content) {
         if (!part) continue;
         if (part.type === 'text') {
@@ -529,17 +687,17 @@ export const toAnthropicMessages = (messages = []) => {
 };
 
 /** Convert OpenAI-style message (with optional vision array) to Ollama native format. */
-export const toOllamaMessage = (msg) => {
+export const toOllamaMessage = (msg: ProtocolMessage): OllamaMessage => {
   if (typeof msg?.content === 'string') return { role: msg.role, content: msg.content };
   const parts = Array.isArray(msg?.content) ? msg.content : [];
   const text = parts
-    .filter((p) => p?.type === 'text' && p.text)
+    .filter((p): p is TextContentPart => p?.type === 'text' && Boolean(p.text))
     .map((p) => p.text)
     .join('\n');
   const images = parts
-    .filter((p) => p?.type === 'image_url')
+    .filter((p): p is ImageUrlContentPart => p?.type === 'image_url')
     .map((p) => p.image_url?.url?.replace(/^data:[^,]+,/, ''))
-    .filter(Boolean);
+    .filter((u): u is string => Boolean(u));
   return {
     role: msg?.role,
     content: text,
@@ -558,7 +716,17 @@ export const buildOpenAiChatBody = ({
   think = false,
   options = {},
   compat = {},
-} = {}) => {
+}: {
+  apiUrl?: string;
+  provider?: string;
+  apiFormat?: string;
+  model?: string;
+  messages?: readonly ProtocolMessage[];
+  stream?: boolean;
+  think?: boolean;
+  options?: SamplingOptions;
+  compat?: CompatConfig;
+} = {}): Record<string, unknown> => {
   const dialect = resolveDialect({
     apiUrl,
     provider,
@@ -600,7 +768,15 @@ export const buildAnthropicMessagesBody = ({
   think = false,
   options = {},
   compat = {},
-} = {}) => {
+}: {
+  apiUrl?: string;
+  model?: string;
+  messages?: readonly ProtocolMessage[];
+  stream?: boolean;
+  think?: boolean;
+  options?: SamplingOptions;
+  compat?: CompatConfig;
+} = {}): Record<string, unknown> => {
   const thinkEnabled = Boolean(think);
   const effort = normalizeEffort(options.reasoningEffort);
   const budgetTokens = THINK_BUDGET_BY_EFFORT[effort];
@@ -624,7 +800,7 @@ export const buildAnthropicMessagesBody = ({
       : requestedMaxTokens;
 
   const { system, messages: anthropicMessages } = toAnthropicMessages(messages);
-  const body = {
+  const body: Record<string, unknown> = {
     model,
     max_tokens: maxTokens,
     stream,
@@ -656,7 +832,13 @@ export const buildProtocolProbeBody = ({
   provider = '',
   model = '',
   compat = {},
-} = {}) => {
+}: {
+  protocol?: ProviderProtocol;
+  apiUrl?: string;
+  provider?: string;
+  model?: string;
+  compat?: CompatConfig;
+} = {}): Record<string, unknown> => {
   if (protocol === 'anthropic') {
     return buildAnthropicMessagesBody({
       apiUrl,
@@ -702,12 +884,12 @@ const OPTIONAL_STRIP_ORDER = [
   'think',
   'top_p',
   'temperature',
-];
+] as const;
 
-const hasParamMention = (detail, param) =>
+const hasParamMention = (detail: string, param: string): boolean =>
   new RegExp(`(?:^|[^a-z0-9_])${param}(?:$|[^a-z0-9_])`, 'i').test(detail);
 
-const extractMaxTokenCeiling = (detail) => {
+const extractMaxTokenCeiling = (detail: string): number | null => {
   const patterns = [
     /(?:<=|≤|at\s+most|less\s+than\s+or\s+equal\s+to|must\s+not\s+exceed|not\s+exceed|cannot\s+exceed)\s*(\d{1,7})\b/i,
     /maximum(?:\s+allowed)?(?:\s+output)?(?:\s+tokens?|\s+value|\s+limit)?(?:\s+is|\s+of|:)?\s*(\d{1,7})\b/i,
@@ -730,22 +912,26 @@ const extractMaxTokenCeiling = (detail) => {
  * (clamp oversized max_tokens/max_completion_tokens, swap max_tokens <-> max_completion_tokens,
  * resolve temperature/top_p conflict, or drop an unsupported optional field). Never mutates model/messages/stream.
  */
-export const adaptRequestBodyOn400 = (body, status, errorDetail, { protocol = 'openai' } = {}) => {
-  if (status !== 400 || !body || typeof body !== 'object') return null;
-  const detail = String(errorDetail || '');
+export const adaptRequestBodyOn400 = (
+  body: Record<string, unknown>,
+  status: number,
+  errorDetail: unknown,
+  { protocol = 'openai' }: { protocol?: ProviderProtocol } = {}
+): RequestAdaptationResult | null => {
+  if (status !== 400 || !isPlainObject(body)) return null;
+  const detail = String(errorDetail ?? '');
   if (!detail) return null;
 
   // 0. Clamp oversized token limit before attempting any field-name swap.
-  for (const tokenField of ['max_tokens', 'max_completion_tokens']) {
+  for (const tokenField of ['max_tokens', 'max_completion_tokens'] as const) {
     const sent = body[tokenField];
     if (typeof sent === 'number' && Number.isFinite(sent) && hasParamMention(detail, tokenField)) {
       const ceiling = extractMaxTokenCeiling(detail);
       if (ceiling !== null && ceiling < sent) {
-        const next = { ...body, [tokenField]: ceiling };
+        const next: Record<string, unknown> = { ...body, [tokenField]: ceiling };
         if (
           protocol === 'anthropic' &&
-          next.thinking &&
-          typeof next.thinking === 'object' &&
+          isPlainObject(next.thinking) &&
           typeof next.thinking.budget_tokens === 'number' &&
           next.thinking.budget_tokens >= ceiling
         ) {
@@ -767,17 +953,17 @@ export const adaptRequestBodyOn400 = (body, status, errorDetail, { protocol = 'o
 
     if (mentionsMaxTokens && mentionsMaxCompletion) {
       if (body.max_tokens !== undefined) {
-        const next = { ...body, max_completion_tokens: body.max_tokens };
+        const next: Record<string, unknown> = { ...body, max_completion_tokens: body.max_tokens };
         delete next.max_tokens;
         return { body: next, changed: true, action: 'swap:max_tokens->max_completion_tokens' };
       }
       if (body.max_completion_tokens !== undefined) {
-        const next = { ...body, max_tokens: body.max_completion_tokens };
+        const next: Record<string, unknown> = { ...body, max_tokens: body.max_completion_tokens };
         delete next.max_completion_tokens;
         return { body: next, changed: true, action: 'swap:max_completion_tokens->max_tokens' };
       }
     } else if (mentionsMaxTokens && body.max_tokens !== undefined && INCOMPAT_PARAM_RE.test(detail)) {
-      const next = { ...body, max_completion_tokens: body.max_tokens };
+      const next: Record<string, unknown> = { ...body, max_completion_tokens: body.max_tokens };
       delete next.max_tokens;
       return { body: next, changed: true, action: 'swap:max_tokens->max_completion_tokens' };
     } else if (
@@ -785,7 +971,7 @@ export const adaptRequestBodyOn400 = (body, status, errorDetail, { protocol = 'o
       body.max_completion_tokens !== undefined &&
       INCOMPAT_PARAM_RE.test(detail)
     ) {
-      const next = { ...body, max_tokens: body.max_completion_tokens };
+      const next: Record<string, unknown> = { ...body, max_tokens: body.max_completion_tokens };
       delete next.max_completion_tokens;
       return { body: next, changed: true, action: 'swap:max_completion_tokens->max_tokens' };
     }
@@ -793,7 +979,7 @@ export const adaptRequestBodyOn400 = (body, status, errorDetail, { protocol = 'o
 
   // 2. stream_options rejected by gateway/model
   if (body.stream_options !== undefined && hasParamMention(detail, 'stream_options')) {
-    const next = { ...body };
+    const next: Record<string, unknown> = { ...body };
     delete next.stream_options;
     return { body: next, changed: true, action: 'drop:stream_options' };
   }
@@ -805,7 +991,7 @@ export const adaptRequestBodyOn400 = (body, status, errorDetail, { protocol = 'o
     hasParamMention(detail, 'temperature') &&
     hasParamMention(detail, 'top_p')
   ) {
-    const next = { ...body };
+    const next: Record<string, unknown> = { ...body };
     delete next.top_p;
     return { body: next, changed: true, action: 'drop:top_p' };
   }
@@ -814,7 +1000,7 @@ export const adaptRequestBodyOn400 = (body, status, errorDetail, { protocol = 'o
   if (INCOMPAT_PARAM_RE.test(detail)) {
     for (const key of OPTIONAL_STRIP_ORDER) {
       if (body[key] !== undefined && hasParamMention(detail, key)) {
-        const next = { ...body };
+        const next: Record<string, unknown> = { ...body };
         delete next[key];
         return { body: next, changed: true, action: `drop:${key}` };
       }
@@ -838,9 +1024,9 @@ export const fetchJsonWithAdaptiveRetry = async ({
   protocol = 'openai',
   readError,
   maxRetries = 3,
-}) => {
+}: AdaptiveRetryParams): Promise<AdaptiveRetryResult> => {
   let currentBody = body;
-  const seen = new Set([JSON.stringify(currentBody)]);
+  const seen = new Set<string>([JSON.stringify(currentBody)]);
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const response = await fetchImpl(url, {

@@ -8,12 +8,20 @@ RUN apt-get update \
 COPY server/package*.json ./
 RUN npm ci --omit=dev
 
+FROM node:22-bookworm-slim AS builder
+WORKDIR /app/server
+COPY server/package*.json server/tsconfig.json ./
+RUN npm ci
+COPY server/src ./src
+COPY server/test ./test
+COPY shared /app/shared
+RUN npm run build
+
 FROM node:22-bookworm-slim
 WORKDIR /app/server
 COPY server/package.json ./
 COPY --from=deps /app/server/node_modules ./node_modules
-COPY server/src ./src
-COPY shared /app/shared
+COPY --from=builder /app/server/dist ./dist
 
 # SQLite 数据目录，运行时挂载数据卷持久化
 RUN mkdir -p /app/data
@@ -24,4 +32,4 @@ ENV PORT=3000
 ENV DB_PATH=/app/data/app.sqlite
 EXPOSE 3000
 
-CMD ["node", "src/index.js"]
+CMD ["node", "dist/server/src/index.js"]

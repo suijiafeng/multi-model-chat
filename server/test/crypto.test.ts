@@ -1,4 +1,3 @@
-// API Key 加解密模块测试：往返一致性、占位密钥拒绝、格式/篡改容错。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -29,9 +28,9 @@ test('拒绝 .env.example 的占位密钥（全 0）', async () => {
 
 test('拒绝非 hex 或长度不对的密钥', async () => {
   const { encrypt } = await import('../src/crypto.js');
-  process.env.ENCRYPTION_KEY = 'zz'.repeat(32); // 长度对但非 hex
+  process.env.ENCRYPTION_KEY = 'zz'.repeat(32);
   assert.throws(() => encrypt('x'), /64 位十六进制/);
-  process.env.ENCRYPTION_KEY = 'abc'; // 太短
+  process.env.ENCRYPTION_KEY = 'abc';
   assert.throws(() => encrypt('x'), /64 位十六进制/);
 });
 
