@@ -153,10 +153,17 @@ export const NumberInput = ({
   id,
   ariaLabel,
 }: NumberInputProps) => {
-  const displayValue = value === null || Number.isNaN(value) ? '' : String(value);
+  const [draft, setDraft] = useState<string | null>(null);
+  const displayValue =
+    draft !== null ? draft : value === null || Number.isNaN(value) ? '' : String(value);
+
+  const handleFocus = () => {
+    setDraft(value === null || Number.isNaN(value) ? '' : String(value));
+  };
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const raw = event.target.value;
+    setDraft(raw);
     if (raw.trim() === '') {
       onChange(null);
       return;
@@ -167,6 +174,7 @@ export const NumberInput = ({
   };
 
   const handleBlur = () => {
+    setDraft(null);
     if (value === null || Number.isNaN(value)) return;
     let next = value;
     if (typeof min === 'number' && next < min) next = min;
@@ -180,6 +188,7 @@ export const NumberInput = ({
       type="number"
       size={size}
       value={displayValue}
+      onFocus={handleFocus}
       onChange={handleChange}
       onBlur={handleBlur}
       min={min}
@@ -304,7 +313,8 @@ export const SegmentedRadio = ({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={`grid grid-cols-3 gap-2 w-full ${className}`}
+      style={{ gridTemplateColumns: `repeat(${Math.max(1, options.length)}, minmax(0, 1fr))` }}
+      className={`grid gap-2 w-full ${className}`}
     >
       {options.map((opt) => {
         const checked = value === opt.value;
@@ -373,11 +383,13 @@ export const TagMultiSelect = ({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
   const listId = useId();
 
   const setOpenState = (next: boolean) => {
     setOpen((prev) => {
-      if (prev !== next) onOpenChange?.(next);
+      if (prev !== next) onOpenChangeRef.current?.(next);
       return next;
     });
   };
@@ -388,12 +400,14 @@ export const TagMultiSelect = ({
 
     const handlePointerDown = (event: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpenState(false);
+        setOpen((prev) => {
+          if (prev) onOpenChangeRef.current?.(false);
+          return false;
+        });
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -414,6 +428,12 @@ export const TagMultiSelect = ({
     ...(canCreateCustom ? [{ value: query.trim(), label: query.trim(), isNew: true }] : []),
     ...filteredOptions.map((opt) => ({ value: opt.value, label: opt.label })),
   ];
+  const clampedActiveIndex =
+    visibleEntries.length > 0 ? Math.min(activeIndex, visibleEntries.length - 1) : 0;
+  const activeOptionId =
+    open && !disabled && !loading && visibleEntries.length > 0
+      ? `${listId}-opt-${clampedActiveIndex}`
+      : undefined;
 
   const addValues = (rawTokens: string[]) => {
     const clean = rawTokens.map((item) => item.trim()).filter(Boolean);
@@ -476,8 +496,8 @@ export const TagMultiSelect = ({
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (open && visibleEntries[activeIndex]) {
-        const picked = visibleEntries[activeIndex];
+      if (open && visibleEntries[clampedActiveIndex]) {
+        const picked = visibleEntries[clampedActiveIndex];
         if (picked.isNew) {
           addValues([picked.value]);
           setQuery('');
@@ -545,6 +565,7 @@ export const TagMultiSelect = ({
           aria-label={ariaLabel}
           aria-expanded={open}
           aria-controls={listId}
+          aria-activedescendant={activeOptionId}
           aria-autocomplete="list"
           value={query}
           disabled={disabled}
@@ -590,10 +611,11 @@ export const TagMultiSelect = ({
           ) : (
             visibleEntries.map((entry, idx) => {
               const selected = value.includes(entry.value);
-              const active = idx === activeIndex;
+              const active = idx === clampedActiveIndex;
               return (
                 <li
                   key={`${entry.isNew ? 'new:' : ''}${entry.value}`}
+                  id={`${listId}-opt-${idx}`}
                   role="option"
                   aria-selected={selected}
                   onMouseEnter={() => setActiveIndex(idx)}

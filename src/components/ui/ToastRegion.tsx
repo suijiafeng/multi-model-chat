@@ -84,13 +84,17 @@ const ToastRegion = () => {
     const priority = announcement.priority === 'assertive' ? 'high' : 'normal';
     if (tryAriaNotify(announcement.text, priority)) return;
 
+    let frameId: number | undefined;
     if (announcement.priority === 'assertive') {
       setLiveAssertive('');
-      requestAnimationFrame(() => setLiveAssertive(announcement.text));
+      frameId = requestAnimationFrame(() => setLiveAssertive(announcement.text));
     } else {
       setLivePolite('');
-      requestAnimationFrame(() => setLivePolite(announcement.text));
+      frameId = requestAnimationFrame(() => setLivePolite(announcement.text));
     }
+    return () => {
+      if (frameId !== undefined) cancelAnimationFrame(frameId);
+    };
   }, [announcement]);
 
   return (

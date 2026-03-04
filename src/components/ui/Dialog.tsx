@@ -149,7 +149,11 @@ const Dialog = ({
 
   if (!rendered && !open) return null;
 
-  const closedByValue = lightDismiss ? 'any' : closeOnEsc ? 'closerequest' : 'none';
+  const closedByValue = lightDismiss
+    ? 'any'
+    : closeOnEsc || Boolean(onCancelBlocked)
+      ? 'closerequest'
+      : 'none';
   const surfaceClass = isDark
     ? 'bg-[#252320] text-[#f3efe7] border-[rgba(243,239,231,0.12)]'
     : 'bg-[#fdfcf8] text-[#1f1d1a] border-[rgba(31,29,26,0.12)]';

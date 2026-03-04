@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isPointerOutsideDialog, isPopoverOpen, positionFloatingPopover } from './topLayer';
+import { closeTopLayer, isPointerOutsideDialog, isPopoverOpen, positionFloatingPopover } from './topLayer';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -53,5 +53,100 @@ describe('topLayer helpers', () => {
 
     expect(isPopoverOpen(el)).toBe(true);
     expect(isPopoverOpen(null)).toBe(false);
+  });
+
+  it('ignores infinite animations and exits promptly in closeTopLayer fallback', async () => {
+    vi.stubGlobal('window', {
+      CSS: { supports: () => false },
+      setTimeout: globalThis.setTimeout,
+    });
+    vi.stubGlobal('document', { body: {} });
+    class FakeDialog {
+      open = true;
+      attrs = new Set<string>();
+      closed = false;
+      setAttribute(name: string) {
+        this.attrs.add(name);
+      }
+      hasAttribute(name: string) {
+        return this.attrs.has(name);
+      }
+      removeAttribute(name: string) {
+        this.attrs.delete(name);
+      }
+      close() {
+        this.closed = true;
+        this.open = false;
+      }
+      getAnimations() {
+        return [
+          {
+            effect: { getComputedTiming: () => ({ endTime: Infinity }) },
+            finished: new Promise<void>(() => {}),
+          },
+          {
+            effect: { getComputedTiming: () => ({ endTime: 150 }) },
+            finished: Promise.resolve(),
+          },
+        ];
+      }
+    }
+    vi.stubGlobal('HTMLDialogElement', FakeDialog);
+
+    const dialog = new FakeDialog();
+    const start = Date.now();
+    await closeTopLayer(dialog as unknown as HTMLDialogElement, 'dialog');
+    const elapsed = Date.now() - start;
+
+    expect(dialog.closed).toBe(true);
+    expect(dialog.hasAttribute('data-closing')).toBe(false);
+    expect(elapsed).toBeLessThan(150);
+  });
+
+  it('aborts closeTopLayer if data-closing is cleared mid-transition', async () => {
+    vi.stubGlobal('window', {
+      CSS: { supports: () => false },
+      setTimeout: globalThis.setTimeout,
+    });
+    vi.stubGlobal('document', { body: {} });
+    let resolveFinish!: () => void;
+    class FakeDialog {
+      open = true;
+      attrs = new Set<string>();
+      closed = false;
+      setAttribute(name: string) {
+        this.attrs.add(name);
+      }
+      hasAttribute(name: string) {
+        return this.attrs.has(name);
+      }
+      removeAttribute(name: string) {
+        this.attrs.delete(name);
+      }
+      close() {
+        this.closed = true;
+        this.open = false;
+      }
+      getAnimations() {
+        return [
+          {
+            effect: { getComputedTiming: () => ({ endTime: 150 }) },
+            finished: new Promise<void>((resolve) => {
+              resolveFinish = resolve;
+            }),
+          },
+        ];
+      }
+    }
+    vi.stubGlobal('HTMLDialogElement', FakeDialog);
+
+    const dialog = new FakeDialog();
+    const pending = closeTopLayer(dialog as unknown as HTMLDialogElement, 'dialog');
+    dialog.removeAttribute('data-closing');
+    resolveFinish();
+    await pending;
+
+    expect(dialog.closed).toBe(false);
+    expect(dialog.open).toBe(true);
   });
 });

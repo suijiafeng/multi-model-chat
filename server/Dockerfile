@@ -11,7 +11,7 @@ RUN npm ci --omit=dev
 FROM node:22-bookworm-slim AS builder
 WORKDIR /app/server
 COPY server/package*.json server/tsconfig.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 COPY server/src ./src
 COPY server/test ./test
 COPY shared /app/shared

@@ -77,7 +77,13 @@ export async function closeTopLayer(element: HTMLElement | null, kind: 'dialog' 
 
   if (!supportsTopLayerExit()) {
     element.setAttribute('data-closing', '');
-    const animations = typeof element.getAnimations === 'function' ? element.getAnimations({ subtree: true }) : [];
+    const animations =
+      typeof element.getAnimations === 'function'
+        ? element.getAnimations({ subtree: true }).filter((anim) => {
+            const endTime = anim.effect?.getComputedTiming?.().endTime;
+            return typeof endTime !== 'number' || Number.isFinite(endTime);
+          })
+        : [];
     if (animations.length > 0) {
       await Promise.race([
         Promise.allSettled(animations.map((a) => a.finished)),

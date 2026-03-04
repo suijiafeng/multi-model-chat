@@ -109,12 +109,13 @@ html.dark-theme {
   }
 }
 
-/* Progressive enhancement: auto-sizing textarea without JS layout thrashing */
+/* Progressive enhancement: auto-sizing textarea without JS layout thrashing.
+   Max height and scrolling live on the outer wrapper so overflow-hidden on textarea never traps lines 9+. */
 .chat-composer-textarea {
   width: 100%;
   height: auto;
+  min-height: 1.5rem;
   min-block-size: 1lh;
-  max-block-size: 8lh;
 }
 
 @supports (field-sizing: content) {
@@ -503,7 +504,7 @@ body {
   .lr-select {
     display: inline-flex;
     align-items: center;
-    padding-inline-end: 0.75rem;
+    overflow: hidden;
   }
 
   .lr-select::picker-icon {

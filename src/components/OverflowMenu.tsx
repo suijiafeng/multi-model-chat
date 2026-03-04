@@ -60,12 +60,13 @@ const OverflowMenu = ({
     const panel = popoverRef.current;
     if (!panel) return;
     const handleToggle = (event: Event) => {
-      const nextOpen = (event as Event & { newState?: string }).newState === 'open' || isPopoverOpen(panel);
+      const newState = (event as Event & { newState?: string }).newState;
+      const nextOpen = typeof newState === 'string' ? newState === 'open' : isPopoverOpen(panel);
       setOpen(nextOpen);
       onOpenChangeRef.current?.(nextOpen);
       if (nextOpen) {
+        repositionRef.current();
         requestAnimationFrame(() => {
-          repositionRef.current();
           const firstItem = menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
           firstItem?.focus({ preventScroll: true });
         });
@@ -90,22 +91,41 @@ const OverflowMenu = ({
       hidePopoverSafe(popoverRef.current);
     };
 
+    const handleScroll = (event: Event) => {
+      if (supportsAnchorPositioning()) return;
+      const target = event.target;
+      if (target instanceof Node && popoverRef.current?.contains(target)) return;
+      repositionRef.current();
+    };
+
     document.addEventListener('keydown', handleEscape, true);
     window.addEventListener('blur', close);
     window.addEventListener('resize', close);
+    window.addEventListener('scroll', handleScroll, true);
     return () => {
       document.removeEventListener('keydown', handleEscape, true);
       window.removeEventListener('blur', close);
       window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', handleScroll, true);
     };
   }, [open]);
 
   const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (hasFocusGroup) return;
     const items = Array.from(
       menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []
     );
     if (!items.length) return;
+    if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus({ preventScroll: true });
+      return;
+    }
+    if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus({ preventScroll: true });
+      return;
+    }
+    if (hasFocusGroup) return;
     const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -113,12 +133,6 @@ const OverflowMenu = ({
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       items[(currentIdx - 1 + items.length) % items.length]?.focus({ preventScroll: true });
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      items[0]?.focus({ preventScroll: true });
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      items[items.length - 1]?.focus({ preventScroll: true });
     }
   };
 

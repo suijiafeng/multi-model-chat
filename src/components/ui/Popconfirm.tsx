@@ -6,7 +6,6 @@ import {
   hidePopoverSafe,
   isPopoverOpen,
   positionFloatingPopover,
-  showPopoverSafe,
   supportsAnchorPositioning,
 } from '../../utils/topLayer';
 import { Button } from './Controls';
@@ -18,7 +17,7 @@ export interface PopconfirmProps {
   cancelText?: string;
   danger?: boolean;
   onConfirm: () => void;
-  children: ReactElement<{ onClick?: (e: React.MouseEvent<HTMLElement>) => void; ref?: React.Ref<HTMLElement> }>;
+  children: ReactElement<{ onClick?: (e: React.MouseEvent<HTMLElement>) => void; style?: React.CSSProperties }>;
 }
 
 const Popconfirm = ({
@@ -33,8 +32,9 @@ const Popconfirm = ({
   const { isDark, classes } = useTheme();
   const { t } = useLanguage();
   const popoverId = useId();
+  const titleId = useId();
   const safeAnchor = `--lr-pc-${popoverId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -53,10 +53,11 @@ const Popconfirm = ({
     if (!panel) return;
 
     const handleToggle = (event: Event) => {
-      const nextOpen = (event as Event & { newState?: string }).newState === 'open' || isPopoverOpen(panel);
+      const newState = (event as Event & { newState?: string }).newState;
+      const nextOpen = typeof newState === 'string' ? newState === 'open' : isPopoverOpen(panel);
       setOpen(nextOpen);
       if (nextOpen) {
-        requestAnimationFrame(() => repositionRef.current());
+        repositionRef.current();
       }
     };
 
@@ -76,7 +77,7 @@ const Popconfirm = ({
     };
 
     const handleOutsideOrResize = () => {
-      if (!supportsAnchorPositioning()) reposition();
+      if (!supportsAnchorPositioning()) repositionRef.current();
     };
 
     const handleBlur = () => hidePopoverSafe(popoverRef.current);
@@ -97,18 +98,10 @@ const Popconfirm = ({
     if (isValidElement(children) && typeof children.props.onClick === 'function') {
       children.props.onClick(event);
     }
-    const panel = popoverRef.current;
-    if (!panel) return;
-    if (isPopoverOpen(panel)) {
-      void closeTopLayer(panel, 'popover');
-    } else {
-      showPopoverSafe(panel);
-      requestAnimationFrame(reposition);
-    }
   };
 
   const handleConfirm = () => {
-    void closeTopLayer(popoverRef.current, 'popover');
+    hidePopoverSafe(popoverRef.current);
     onConfirm();
   };
 
@@ -117,14 +110,28 @@ const Popconfirm = ({
     triggerRef.current?.focus({ preventScroll: true });
   };
 
+  const childRef = isValidElement(children)
+    ? (children as ReactElement & { ref?: React.Ref<HTMLElement> }).ref
+    : undefined;
+
+  const setTriggerRef = (node: HTMLElement | null) => {
+    triggerRef.current = node;
+    if (typeof childRef === 'function') {
+      childRef(node);
+    } else if (childRef && typeof childRef === 'object' && 'current' in childRef) {
+      (childRef as React.MutableRefObject<HTMLElement | null>).current = node;
+    }
+  };
+
   const triggerElement = isValidElement(children)
     ? cloneElement(children, {
-        ref: triggerRef,
+        ref: setTriggerRef,
         onClick: handleToggleClick,
+        popovertarget: popoverId,
         'aria-expanded': open,
         'aria-controls': popoverId,
         style: {
-          ...((children.props as { style?: React.CSSProperties }).style || {}),
+          ...(children.props.style || {}),
           anchorName: safeAnchor,
         } as React.CSSProperties,
       } as Record<string, unknown>)
@@ -140,11 +147,12 @@ const Popconfirm = ({
       <div
         ref={popoverRef}
         id={popoverId}
+        aria-labelledby={titleId}
         {...({ popover: 'auto' } as Record<string, string>)}
         style={{ positionAnchor: safeAnchor } as React.CSSProperties}
         className={`lr-popover lr-popconfirm w-64 max-w-[calc(100vw-24px)] rounded-[14px] border p-3 ${surfaceClass}`}
       >
-        <div className="text-sm font-medium leading-5">{title}</div>
+        <div id={titleId} className="text-sm font-medium leading-5">{title}</div>
         {description && (
           <div className={`mt-1 text-xs leading-5 ${classes.mutedText}`}>{description}</div>
         )}
