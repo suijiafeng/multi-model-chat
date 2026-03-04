@@ -548,16 +548,21 @@ describe('isSameOrigin', () => {
     expect(isSameOrigin('https://API.EXAMPLE.COM:443/v1', '  https://api.example.com/v1  ')).toBe(true);
     expect(isSameOrigin('http://localhost:80/v1', 'http://localhost/v1')).toBe(true);
     expect(isSameOrigin('http://127.0.0.1:11434/v1', 'http://127.0.0.1:11434/api/chat')).toBe(true);
+    expect(isSameOrigin('http://[::1]:11434/v1', 'http://[::1]:11434/api/chat')).toBe(true);
   });
 
-  it('rejects mismatched schemes, hosts, ports, invalid/empty inputs, and opaque origins', () => {
+  it('rejects mismatched schemes, hosts, ports, invalid/empty inputs, blob URLs, and opaque origins', () => {
     expect(isSameOrigin('http://api.example.com/v1', 'https://api.example.com/v1')).toBe(false);
     expect(isSameOrigin('https://api.example.com/v1', 'https://other.example.com/v1')).toBe(false);
     expect(isSameOrigin('http://localhost:11434/v1', 'http://localhost:11435/v1')).toBe(false);
+    expect(isSameOrigin('http://[::1]:11434/v1', 'http://[::1]:11435/v1')).toBe(false);
     expect(isSameOrigin('', 'https://api.example.com/v1')).toBe(false);
     expect(isSameOrigin(null, undefined)).toBe(false);
+    expect(isSameOrigin({ toString() { throw new Error('boom'); } }, 'https://api.example.com/v1')).toBe(false);
     expect(isSameOrigin('not-a-url', 'not-a-url')).toBe(false);
     expect(isSameOrigin('/relative/path', '/relative/path')).toBe(false);
+    expect(isSameOrigin('blob:https://api.example.com/123', 'https://api.example.com/v1')).toBe(false);
+    expect(isSameOrigin('blob:https://api.example.com/123', 'blob:https://api.example.com/456')).toBe(false);
     expect(isSameOrigin('file:///tmp/a', 'file:///tmp/b')).toBe(false);
     expect(isSameOrigin('data:text/plain,a', 'data:text/plain,b')).toBe(false);
   });

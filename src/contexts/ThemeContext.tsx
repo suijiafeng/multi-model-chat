@@ -53,6 +53,7 @@ const applyThemeToDocument = (nextDark: boolean): void => {
   root.style.removeProperty('color-scheme');
   root.style.removeProperty('--page-bg');
   root.style.removeProperty('--ink');
+  if (root.style.length === 0) root.removeAttribute('style');
   const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
   if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', nextDark ? 'dark' : 'light');
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
@@ -69,8 +70,19 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     }
   });
   const isDarkRef = useRef(isDark);
-  isDarkRef.current = isDark;
   const activeTransitionCountRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (activeTransitionCountRef.current > 0) {
+        activeTransitionCountRef.current = 0;
+        document.documentElement.classList.remove('lr-theme-transitioning');
+      }
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -83,6 +95,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
 
   const toggleTheme = useCallback(() => {
     const nextDark = !isDarkRef.current;
+    // Update ref synchronously so rapid toggles before startViewTransition's async callback still alternate.
+    isDarkRef.current = nextDark;
     const root = document.documentElement;
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -93,32 +107,38 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         : undefined;
 
     if (prefersReducedMotion || document.visibilityState === 'hidden' || !startViewTransition) {
-      isDarkRef.current = nextDark;
       setIsDark(nextDark);
       return;
     }
 
     activeTransitionCountRef.current += 1;
     root.classList.add('lr-theme-transitioning');
-    let transition: { finished: Promise<void> };
+    let transition: {
+      ready?: Promise<void>;
+      updateCallbackDone?: Promise<void>;
+      finished: Promise<void>;
+    };
     try {
       transition = startViewTransition(() => {
-        isDarkRef.current = nextDark;
+        if (!mountedRef.current) return;
+        const targetDark = isDarkRef.current;
         flushSync(() => {
-          setIsDark(nextDark);
+          setIsDark(targetDark);
         });
-        applyThemeToDocument(nextDark);
+        applyThemeToDocument(targetDark);
       });
     } catch {
       activeTransitionCountRef.current = Math.max(0, activeTransitionCountRef.current - 1);
       if (activeTransitionCountRef.current === 0) {
         root.classList.remove('lr-theme-transitioning');
       }
-      isDarkRef.current = nextDark;
-      setIsDark(nextDark);
+      setIsDark(isDarkRef.current);
       return;
     }
 
+    // Skipped transitions reject ready (and updateCallbackDone if the callback throws) with AbortError.
+    void transition.ready?.catch(() => {});
+    void transition.updateCallbackDone?.catch(() => {});
     void transition.finished
       .catch(() => {})
       .finally(() => {

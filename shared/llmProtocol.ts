@@ -350,12 +350,17 @@ export const normalizeOllamaChatUrl = (baseUrl: unknown): string => {
   return base ? `${base}/api/chat` : '';
 };
 
-/** Return true when both values are valid non-opaque URLs with the exact same origin. */
+/** Return true when both values are valid non-opaque, non-blob URLs with the exact same scheme and origin. */
 export const isSameOrigin = (urlA: unknown, urlB: unknown): boolean => {
   try {
-    const originA = new URL(String(urlA ?? '').trim()).origin;
-    const originB = new URL(String(urlB ?? '').trim()).origin;
-    return originA !== 'null' && originA === originB;
+    const parsedA = new URL(String(urlA ?? '').trim());
+    const parsedB = new URL(String(urlB ?? '').trim());
+    return (
+      parsedA.origin !== 'null' &&
+      parsedA.protocol !== 'blob:' &&
+      parsedA.protocol === parsedB.protocol &&
+      parsedA.origin === parsedB.origin
+    );
   } catch {
     return false;
   }
