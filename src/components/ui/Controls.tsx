@@ -12,6 +12,7 @@ import {
 import { ChevronDown, Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../hooks';
+import { shouldDismissOnEscape, shouldSubmitOnEnter } from '../../utils/ime';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'default' | 'primary' | 'danger' | 'ghost';
@@ -411,8 +412,21 @@ export const TagMultiSelect = ({
         });
       }
     };
+    const handleCaptureEscape = (event: KeyboardEvent) => {
+      if (!shouldDismissOnEscape(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen((prev) => {
+        if (prev) onOpenChangeRef.current?.(false);
+        return false;
+      });
+    };
     document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleCaptureEscape, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleCaptureEscape, true);
+    };
   }, [open]);
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -475,14 +489,6 @@ export const TagMultiSelect = ({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') {
-      if (open) {
-        event.preventDefault();
-        event.stopPropagation();
-        setOpenState(false);
-      }
-      return;
-    }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       if (!open) {
@@ -500,6 +506,7 @@ export const TagMultiSelect = ({
       return;
     }
     if (event.key === 'Enter') {
+      if (!shouldSubmitOnEnter(event)) return;
       event.preventDefault();
       if (open && visibleEntries[clampedActiveIndex]) {
         const picked = visibleEntries[clampedActiveIndex];

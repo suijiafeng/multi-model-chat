@@ -9,7 +9,7 @@ import {
   subscribeToasts,
   type ToastItem,
 } from '../../utils/toast';
-import { hidePopoverSafe, showPopoverSafe, tryAriaNotify } from '../../utils/topLayer';
+import { ensurePopoverPolyfill, hidePopoverSafe, showPopoverSafe, tryAriaNotify } from '../../utils/topLayer';
 
 const ToastCard = ({ item }: { item: ToastItem }) => {
   const { isDark, classes } = useTheme();
@@ -71,11 +71,37 @@ const ToastRegion = () => {
   useEffect(() => {
     const el = regionRef.current;
     if (!el) return;
+    let cancelled = false;
+
+    const show = () => {
+      if (typeof (el as HTMLElement & { showPopover?: () => void }).showPopover === 'function') {
+        el.removeAttribute('data-popover-fallback');
+        showPopoverSafe(el);
+      } else {
+        // Keep early toasts visible while @oddbird/popover-polyfill is still loading (or fails offline).
+        el.setAttribute('data-popover-fallback', '');
+        void ensurePopoverPolyfill()
+          .then(() => {
+            if (cancelled) return;
+            if (typeof (el as HTMLElement & { showPopover?: () => void }).showPopover === 'function') {
+              el.removeAttribute('data-popover-fallback');
+              showPopoverSafe(el);
+            }
+          })
+          .catch(() => {});
+      }
+    };
+
     if (toasts.length > 0) {
-      showPopoverSafe(el);
+      show();
     } else {
+      el.removeAttribute('data-popover-fallback');
       hidePopoverSafe(el);
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [toasts.length]);
 
   useEffect(() => {

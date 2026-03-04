@@ -1,14 +1,28 @@
 // Modern Web Guidance top-layer, popover, anchor-positioning, and live-region helpers.
 
-let popoverPolyfillLoaded = false;
+let popoverPolyfillPromise: Promise<void> | null = null;
 
 /** Conditionally load @oddbird/popover-polyfill only when native Popover API is unavailable. */
-export function ensurePopoverPolyfill(): void {
-  if (popoverPolyfillLoaded) return;
-  if (typeof window === 'undefined' || typeof HTMLElement === 'undefined') return;
+export function ensurePopoverPolyfill(): Promise<void> {
+  if (popoverPolyfillPromise) return popoverPolyfillPromise;
+  if (typeof window === 'undefined' || typeof HTMLElement === 'undefined') {
+    return Promise.resolve();
+  }
   if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
-    popoverPolyfillLoaded = true;
-    void import('@oddbird/popover-polyfill');
+    popoverPolyfillPromise = import('@oddbird/popover-polyfill').then(() => undefined);
+    return popoverPolyfillPromise;
+  }
+  popoverPolyfillPromise = Promise.resolve();
+  return popoverPolyfillPromise;
+}
+
+/** Return true when any auto-dismiss popover (menu/popconfirm) is open, ignoring popover="manual" toasts. */
+export function hasOpenAutoPopover(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    return Boolean(document.querySelector('[popover="auto"]:popover-open, [popover=""]:popover-open'));
+  } catch {
+    return Boolean(document.querySelector('[popover="auto"].\\:popover-open, [popover=""].\\:popover-open'));
   }
 }
 

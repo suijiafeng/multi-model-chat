@@ -38,6 +38,7 @@ export interface ThemeClasses {
 
 export interface ThemeContextValue {
   isDark: boolean;
+  setTheme: (nextDark: boolean) => void;
   toggleTheme: () => void;
   classes: ThemeClasses;
 }
@@ -93,8 +94,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     applyThemeToDocument(isDark);
   }, [isDark]);
 
-  const toggleTheme = useCallback(() => {
-    const nextDark = !isDarkRef.current;
+  const setTheme = useCallback((nextDark: boolean) => {
+    if (nextDark === isDarkRef.current) return;
     // Update ref synchronously so rapid toggles before startViewTransition's async callback still alternate.
     isDarkRef.current = nextDark;
     const root = document.documentElement;
@@ -149,9 +150,14 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       });
   }, []);
 
+  const toggleTheme = useCallback(() => {
+    setTheme(!isDarkRef.current);
+  }, [setTheme]);
+
   const theme = useMemo<ThemeContextValue>(
     () => ({
       isDark,
+      setTheme,
       toggleTheme,
       classes: {
         themeTransition:
@@ -189,7 +195,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         accentDot: 'bg-[var(--accent)]',
       },
     }),
-    [isDark, toggleTheme]
+    [isDark, setTheme, toggleTheme]
   );
 
   return (

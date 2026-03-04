@@ -5,11 +5,11 @@
   "type": "module",
   "description": "登录注册 + LLM 请求代理后端，配套 Loftroom 前端使用",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "npm run build && node --watch dist/server/src/index.js",
     "start": "node dist/server/src/index.js",
-    "test": "npm run build && node --test dist/server/test/*.test.js"
+    "test": "tsc -p tsconfig.json && node --test dist/server/test/*.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

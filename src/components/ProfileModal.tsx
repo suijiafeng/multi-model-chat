@@ -71,7 +71,7 @@ const ProfileModal = ({
   onChatsUpdated,
   onOpenModelSettings,
 }: ProfileModalProps) => {
-  const { classes, isDark, toggleTheme } = useTheme();
+  const { classes, isDark, setTheme } = useTheme();
   const { t, language, changeLanguage } = useLanguage();
   const profile = useUserProfile();
   const [nameDraft, setNameDraft] = useState(profile?.name || '');
@@ -278,7 +278,7 @@ const ProfileModal = ({
             icon={isDark ? Moon : Sun}
             label={t('theme')}
             value={isDark ? 'dark' : 'light'}
-            onChange={toggleTheme}
+            onChange={(next) => setTheme(next === 'dark')}
           >
             <option value="light">{t('lightTheme')}</option>
             <option value="dark">{t('darkTheme')}</option>

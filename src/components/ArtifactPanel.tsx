@@ -28,6 +28,7 @@ import MermaidBlock from './markdown/MermaidBlock';
 import { lowlight } from './markdown/rehypeHighlightLite';
 import { copyText } from '../utils/clipboard';
 import { shouldDismissOnEscape } from '../utils/ime';
+import { hasOpenAutoPopover } from '../utils/topLayer';
 import { inferCodeFilename } from '../utils/modelCapabilities';
 import {
   isPreviewableKind,
@@ -208,10 +209,10 @@ const ArtifactPanel = ({
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [switcherOpen]);
 
@@ -221,6 +222,7 @@ const ArtifactPanel = ({
         shouldDismissOnEscape(e) &&
         !switcherOpen &&
         !drawerOpen &&
+        !hasOpenAutoPopover() &&
         !document.querySelector('dialog[open]')
       ) {
         e.preventDefault();

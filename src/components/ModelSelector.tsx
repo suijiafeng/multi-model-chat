@@ -5,6 +5,7 @@ import SettingsModal from './SettingsModal';
 import { useLanguage } from '../hooks';
 import { useAvailableModels, type ModelGroup } from '../hooks/useAvailableModels';
 import { isLikelyVisionModel, isLikelyReasoningModel } from '../utils/modelCapabilities';
+import { shouldDismissOnEscape } from '../utils/ime';
 import {
   useLlmConfig,
   setCurrentModel,
@@ -368,17 +369,17 @@ const ModelSelector = React.memo(() => {
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (shouldDismissOnEscape(e)) {
         e.preventDefault();
         e.stopPropagation();
         closePicker();
       }
     };
     document.addEventListener('mousedown', onClickOutside);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('mousedown', onClickOutside);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [isOpen, closePicker]);
 

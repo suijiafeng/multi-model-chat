@@ -28,6 +28,7 @@ import { isGuestSession, userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { APP_NAME } from '../constants';
 import { shouldDismissOnEscape, shouldSubmitOnEnter } from '../utils/ime';
+import { hasOpenAutoPopover } from '../utils/topLayer';
 import { classifyError } from '../utils/errorDisplay';
 import { groupSessionsByTime } from '../utils/sessionGroups';
 import { toast } from '../utils/toast';
@@ -210,11 +211,11 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
 
     document.addEventListener('pointerdown', closeIfOutside);
     document.addEventListener('focusin', closeIfOutside);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', closeIfOutside);
       document.removeEventListener('focusin', closeIfOutside);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [isOpen, openMenuSessionId]);
 
@@ -357,6 +358,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
         !isProfileOpen &&
         !confirmDeleteId &&
         !confirmSignOutOpen &&
+        !hasOpenAutoPopover() &&
         !document.querySelector('dialog[open]')
       ) {
         e.preventDefault();

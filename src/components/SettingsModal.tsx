@@ -1044,6 +1044,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
         onClose={handleRequestClose}
         lightDismiss={false}
         closeOnEsc={!dirty}
+        onCancelBlocked={handleRequestClose}
         splitBody
         widthClass="max-w-[780px]"
         title={t('settings')}

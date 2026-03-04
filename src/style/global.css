@@ -558,12 +558,16 @@ html.lr-theme-transitioning *::after {
   max-width: calc(100vw - 24px);
 }
 
-.lr-toast-region:not(:popover-open):not(.\:popover-open) {
+.lr-toast-region[data-popover-fallback] {
+  z-index: 2147483647;
+}
+
+.lr-toast-region:not(:popover-open):not(.\:popover-open):not([data-popover-fallback]) {
   display: none;
 }
 
 @supports not selector(:popover-open) {
-  .lr-toast-region:not(.\:popover-open) {
+  .lr-toast-region:not(.\:popover-open):not([data-popover-fallback]) {
     display: none;
   }
 }

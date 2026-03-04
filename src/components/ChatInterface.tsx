@@ -11,6 +11,7 @@ import {
 import { captureChatTarget } from '../apis/chat';
 import { classifyError } from '../utils/errorDisplay';
 import { shouldDismissOnEscape } from '../utils/ime';
+import { hasOpenAutoPopover } from '../utils/topLayer';
 import { extractArtifactsFromText } from '../utils/artifacts';
 import { estimateContentTokens } from '../utils/context';
 import {
@@ -580,6 +581,7 @@ const ChatInterface = () => {
         !activeArtifact &&
         !isSystemPromptOpen &&
         !isSettingsOpen &&
+        !hasOpenAutoPopover() &&
         !document.querySelector('dialog[open]')
       ) {
         cancelChatCompletion();

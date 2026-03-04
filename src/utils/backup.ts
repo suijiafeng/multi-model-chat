@@ -15,6 +15,67 @@ import {
 
 export const BACKUP_VERSION = 1;
 
+const normalizeImageAttachment = (raw: unknown): ImageAttachment | null => {
+  if (!isRecord(raw) || typeof raw.dataUrl !== 'string' || !raw.dataUrl) return null;
+  return {
+    name: typeof raw.name === 'string' ? raw.name : '',
+    dataUrl: raw.dataUrl,
+  };
+};
+
+const normalizeFileAttachment = (raw: unknown): FileAttachment | null => {
+  if (!isRecord(raw) || typeof raw.name !== 'string' || typeof raw.textContent !== 'string') {
+    return null;
+  }
+  const kind = raw.kind === 'pdf' ? 'pdf' : raw.kind === 'text' ? 'text' : null;
+  if (!kind) return null;
+  return {
+    name: raw.name,
+    size: typeof raw.size === 'number' && Number.isFinite(raw.size) && raw.size >= 0 ? raw.size : 0,
+    kind,
+    textContent: raw.textContent,
+    truncated: Boolean(raw.truncated),
+  };
+};
+
+const normalizeTokenUsage = (raw: unknown): TokenUsage | null => {
+  if (!isRecord(raw)) return null;
+  const usage: TokenUsage = {};
+  if (typeof raw.promptTokens === 'number' && Number.isFinite(raw.promptTokens)) {
+    usage.promptTokens = raw.promptTokens;
+  }
+  if (typeof raw.completionTokens === 'number' && Number.isFinite(raw.completionTokens)) {
+    usage.completionTokens = raw.completionTokens;
+  }
+  if (typeof raw.totalTokens === 'number' && Number.isFinite(raw.totalTokens)) {
+    usage.totalTokens = raw.totalTokens;
+  }
+  if (typeof raw.estimated === 'boolean') {
+    usage.estimated = raw.estimated;
+  }
+  if (typeof raw.durationMs === 'number' && Number.isFinite(raw.durationMs)) {
+    usage.durationMs = raw.durationMs;
+  }
+  return Object.keys(usage).length > 0 ? usage : null;
+};
+
+const normalizeVersionSnapshot = (raw: unknown): MessageVersionSnapshot | null => {
+  if (!isRecord(raw)) return null;
+  return {
+    text: typeof raw.text === 'string' ? raw.text : '',
+    reasoning: typeof raw.reasoning === 'string' ? raw.reasoning : '',
+    thinkingMs:
+      typeof raw.thinkingMs === 'number' && Number.isFinite(raw.thinkingMs) && raw.thinkingMs >= 0
+        ? raw.thinkingMs
+        : null,
+    model: typeof raw.model === 'string' ? raw.model : '',
+    errorMessage: typeof raw.errorMessage === 'string' ? raw.errorMessage : '',
+    isError: Boolean(raw.isError),
+    interrupted: Boolean(raw.interrupted),
+    usage: normalizeTokenUsage(raw.usage),
+  };
+};
+
 export const validateBackupPayload = (raw: unknown): BackupSession[] => {
   if (!isRecord(raw) || !Array.isArray(raw.sessions)) {
     throw new Error('备份文件格式无效：缺少 sessions 列表');
@@ -26,31 +87,43 @@ export const validateBackupPayload = (raw: unknown): BackupSession[] => {
       const messages: BackupMessage[] = Array.isArray(s.messages)
         ? s.messages
             .filter(isRecord)
-            .map((m): BackupMessage => ({
-              id: typeof m.id === 'string' ? m.id : '',
-              isUser: Boolean(m.isUser),
-              text: typeof m.text === 'string' ? m.text : '',
-              ...(typeof m.reasoning === 'string' && m.reasoning ? { reasoning: m.reasoning } : {}),
-              ...(typeof m.thinkingMs === 'number' && m.thinkingMs > 0 ? { thinkingMs: m.thinkingMs } : {}),
-              ...(typeof m.model === 'string' && m.model ? { model: m.model } : {}),
-              ...(typeof m.errorMessage === 'string' && m.errorMessage ? { errorMessage: m.errorMessage } : {}),
-              ...(m.isError ? { isError: true } : {}),
-              ...(m.interrupted ? { interrupted: true } : {}),
-              ...(Array.isArray(m.images) && m.images.length
-                ? { images: m.images as ImageAttachment[] }
-                : {}),
-              ...(Array.isArray(m.attachments) && m.attachments.length
-                ? { attachments: m.attachments as FileAttachment[] }
-                : {}),
-              ...(isRecord(m.usage) ? { usage: m.usage as TokenUsage } : {}),
-              ...(Array.isArray(m.versions) && m.versions.length
-                ? { versions: m.versions as MessageVersionSnapshot[] }
-                : {}),
-              ...(typeof m.activeVersionIndex === 'number' && m.activeVersionIndex >= 0
-                ? { activeVersionIndex: m.activeVersionIndex }
-                : {}),
-              ...(typeof m.timestamp === 'string' ? { timestamp: m.timestamp } : {}),
-            }))
+            .map((m): BackupMessage => {
+              const images = Array.isArray(m.images)
+                ? m.images
+                    .map(normalizeImageAttachment)
+                    .filter((item): item is ImageAttachment => item !== null)
+                : [];
+              const attachments = Array.isArray(m.attachments)
+                ? m.attachments
+                    .map(normalizeFileAttachment)
+                    .filter((item): item is FileAttachment => item !== null)
+                : [];
+              const usage = normalizeTokenUsage(m.usage);
+              const versions = Array.isArray(m.versions)
+                ? m.versions
+                    .map(normalizeVersionSnapshot)
+                    .filter((item): item is MessageVersionSnapshot => item !== null)
+                : [];
+              return {
+                id: typeof m.id === 'string' ? m.id : '',
+                isUser: Boolean(m.isUser),
+                text: typeof m.text === 'string' ? m.text : '',
+                ...(typeof m.reasoning === 'string' && m.reasoning ? { reasoning: m.reasoning } : {}),
+                ...(typeof m.thinkingMs === 'number' && m.thinkingMs > 0 ? { thinkingMs: m.thinkingMs } : {}),
+                ...(typeof m.model === 'string' && m.model ? { model: m.model } : {}),
+                ...(typeof m.errorMessage === 'string' && m.errorMessage ? { errorMessage: m.errorMessage } : {}),
+                ...(m.isError ? { isError: true } : {}),
+                ...(m.interrupted ? { interrupted: true } : {}),
+                ...(images.length ? { images } : {}),
+                ...(attachments.length ? { attachments } : {}),
+                ...(usage ? { usage } : {}),
+                ...(versions.length ? { versions } : {}),
+                ...(typeof m.activeVersionIndex === 'number' && m.activeVersionIndex >= 0
+                  ? { activeVersionIndex: m.activeVersionIndex }
+                  : {}),
+                ...(typeof m.timestamp === 'string' ? { timestamp: m.timestamp } : {}),
+              };
+            })
         : [];
       return {
         id: typeof s.id === 'string' ? s.id : '',

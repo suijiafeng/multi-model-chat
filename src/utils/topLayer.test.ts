@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { closeTopLayer, isPointerOutsideDialog, isPopoverOpen, positionFloatingPopover } from './topLayer';
+import {
+  closeTopLayer,
+  hasOpenAutoPopover,
+  isPointerOutsideDialog,
+  isPopoverOpen,
+  positionFloatingPopover,
+} from './topLayer';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -148,5 +154,17 @@ describe('topLayer helpers', () => {
 
     expect(dialog.closed).toBe(false);
     expect(dialog.open).toBe(true);
+  });
+
+  it('detects open auto popovers while ignoring manual toast popovers', () => {
+    const querySelector = vi.fn().mockReturnValue({ id: 'menu' });
+    vi.stubGlobal('document', { querySelector });
+    expect(hasOpenAutoPopover()).toBe(true);
+    expect(querySelector).toHaveBeenCalledWith('[popover="auto"]:popover-open, [popover=""]:popover-open');
+
+    querySelector.mockImplementationOnce(() => {
+      throw new SyntaxError('invalid pseudo-class');
+    }).mockReturnValueOnce(null);
+    expect(hasOpenAutoPopover()).toBe(false);
   });
 });

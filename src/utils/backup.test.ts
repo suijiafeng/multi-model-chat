@@ -87,4 +87,48 @@ describe('validateBackupPayload', () => {
       compressedCount: 4,
     });
   });
+
+  it('sanitizes malformed nested images, attachments, usage, and versions', () => {
+    const out = validateBackupPayload({
+      sessions: [
+        {
+          id: 's-nested',
+          title: 'Nested validation',
+          messages: [
+            {
+              id: 'm1',
+              isUser: true,
+              text: 'check',
+              images: [null, { name: 'missing-url' }, { name: 'ok.png', dataUrl: 'data:image/png;base64,abc' }],
+              attachments: [
+                { name: 'bad-kind', kind: 'exe', textContent: 'x' },
+                { name: 'doc.pdf', kind: 'pdf', size: -5, textContent: 'hello', truncated: 1 },
+              ],
+              usage: { promptTokens: 'bad', completionTokens: 12, durationMs: Infinity },
+              versions: ['invalid', { text: 'v1', thinkingMs: 500, usage: { totalTokens: 7 } }],
+            },
+          ],
+        },
+      ],
+    });
+
+    const msg = out[0].messages[0];
+    expect(msg.images).toEqual([{ name: 'ok.png', dataUrl: 'data:image/png;base64,abc' }]);
+    expect(msg.attachments).toEqual([
+      { name: 'doc.pdf', size: 0, kind: 'pdf', textContent: 'hello', truncated: true },
+    ]);
+    expect(msg.usage).toEqual({ completionTokens: 12 });
+    expect(msg.versions).toEqual([
+      {
+        text: 'v1',
+        reasoning: '',
+        thinkingMs: 500,
+        model: '',
+        errorMessage: '',
+        isError: false,
+        interrupted: false,
+        usage: { totalTokens: 7 },
+      },
+    ]);
+  });
 });
