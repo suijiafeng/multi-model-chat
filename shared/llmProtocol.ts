@@ -350,6 +350,17 @@ export const normalizeOllamaChatUrl = (baseUrl: unknown): string => {
   return base ? `${base}/api/chat` : '';
 };
 
+/** Return true when both values are valid non-opaque URLs with the exact same origin. */
+export const isSameOrigin = (urlA: unknown, urlB: unknown): boolean => {
+  try {
+    const originA = new URL(String(urlA ?? '').trim()).origin;
+    const originB = new URL(String(urlB ?? '').trim()).origin;
+    return originA !== 'null' && originA === originB;
+  } catch {
+    return false;
+  }
+};
+
 // Declarative soft defaults for well-known endpoints.
 // Unknown proxies/gateways never fail here — they fall back to safe minimal OpenAI defaults
 // and can be customized per profile via compat overrides or self-healed on HTTP 400.

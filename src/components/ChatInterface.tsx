@@ -842,7 +842,7 @@ const ChatInterface = () => {
                   <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 pb-12 text-center">
                     <h1 className="font-editorial-serif text-2xl">{t('loadHistoryFailed')}</h1>
                     {['offline', 'storage'].includes(historyError.category) && (
-                      <p className={`max-w-sm text-sm leading-6 ${classes.mutedText}`}>{historyError.suggestion}</p>
+                      <p className={`max-w-sm text-sm leading-6 text-pretty ${classes.mutedText}`}>{historyError.suggestion}</p>
                     )}
                     <div className="flex flex-wrap justify-center gap-2">
                       <button

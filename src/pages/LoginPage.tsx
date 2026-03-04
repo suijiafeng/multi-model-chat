@@ -256,7 +256,7 @@ const LoginSignupForm = ({ WEBUI_NAME }: { WEBUI_NAME: string }) => {
           >
             {view === 'landing' ? (
               <div className="space-y-5">
-                <h2 className="text-lg font-semibold tracking-tight">{t('landingActionTitle')}</h2>
+                <h2 className="text-lg font-semibold tracking-tight text-balance">{t('landingActionTitle')}</h2>
 
                 <div className="space-y-3.5">
                   <div className="space-y-1.5">
@@ -268,7 +268,7 @@ const LoginSignupForm = ({ WEBUI_NAME }: { WEBUI_NAME: string }) => {
                       <span>{t('tryDemo')}</span>
                       <ArrowRight size={16} strokeWidth={1.7} />
                     </button>
-                    <p className={`text-xs leading-5 ${classes.tertiaryText}`}>{t('tryDemoHint')}</p>
+                    <p className={`text-xs leading-5 text-pretty ${classes.tertiaryText}`}>{t('tryDemoHint')}</p>
                   </div>
 
                   {!USE_LOCAL_DATA ? (
@@ -284,10 +284,10 @@ const LoginSignupForm = ({ WEBUI_NAME }: { WEBUI_NAME: string }) => {
                         </span>
                         <ArrowRight size={15} strokeWidth={1.6} className={classes.mutedText} />
                       </button>
-                      <p className={`text-xs leading-5 ${classes.tertiaryText}`}>{t('signInSelfHostedHint')}</p>
+                      <p className={`text-xs leading-5 text-pretty ${classes.tertiaryText}`}>{t('signInSelfHostedHint')}</p>
                     </div>
                   ) : (
-                    <p className={`pt-2 text-xs leading-5 border-t ${classes.hairline} ${classes.tertiaryText}`}>
+                    <p className={`pt-2 text-xs leading-5 text-pretty border-t ${classes.hairline} ${classes.tertiaryText}`}>
                       {t('staticServerUnavailable')}
                     </p>
                   )}

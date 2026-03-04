@@ -3,7 +3,7 @@ import { USE_LOCAL_DATA, DEFAULT_LLM_PROVIDER, DEFAULT_LLM_MODEL } from '../cons
 import { PROVIDER_PRESETS } from '../constants/providerPresets';
 import { encryptString, decryptString, isEncrypted } from '../utils/keyVault';
 import { maskApiKey } from '../utils/modelList';
-import { isReasoningEffort, normalizeCompat } from '../../shared/llmProtocol';
+import { isReasoningEffort, isSameOrigin, normalizeCompat } from '../../shared/llmProtocol';
 import {
   isStoredAuthSessionLike,
   isStoredProfileLike,
@@ -127,14 +127,6 @@ const decodeLegacyKey = (stored: string): string => {
 const keyCache = new Map<string, string>();
 let keyCacheEpoch = 0;
 let keyCachePromise: Promise<void> | null = null;
-
-const isSameOriginUrl = (urlA: string, urlB: string): boolean => {
-  try {
-    return new URL(String(urlA || '')).origin === new URL(String(urlB || '')).origin;
-  } catch {
-    return false;
-  }
-};
 
 interface StoredProfile {
   id: string;
@@ -444,7 +436,7 @@ export const saveProfiles = async (profiles: LlmProfile[], activeId?: string): P
         pendingKeys.set(p.id, plain);
       } else if (p.preserveApiKey === true && p.clearApiKey !== true) {
         const prev = prevStoredById.get(p.id);
-        if (prev?.apiKey && isSameOriginUrl(apiUrl, prev.apiUrl)) {
+        if (prev?.apiKey && isSameOrigin(apiUrl, prev.apiUrl)) {
           apiKeyStored = prev.apiKey;
           if (isEncrypted(apiKeyStored) && !keyCache.has(p.id)) {
             needsKeyCacheReload = true;

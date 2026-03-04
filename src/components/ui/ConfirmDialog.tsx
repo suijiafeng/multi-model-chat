@@ -70,7 +70,7 @@ const ConfirmDialog = ({
       }
     >
       {content && (
-        <div className={`py-3 text-sm leading-6 ${classes.mutedText}`}>
+        <div className={`py-3 text-sm leading-6 text-pretty ${classes.mutedText}`}>
           {content}
         </div>
       )}

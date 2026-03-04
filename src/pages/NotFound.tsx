@@ -20,7 +20,7 @@ const NotFound = () => {
         <div className="w-full max-w-[360px] space-y-4">
           <div className={`text-sm font-mono tabular-nums ${classes.tertiaryText}`}>404</div>
           <h1 className="font-editorial-serif text-2xl sm:text-[28px]">{t('pageNotFound')}</h1>
-          <p className={`text-sm leading-6 ${classes.mutedText}`}>{t('pageNotFoundHint')}</p>
+          <p className={`text-sm leading-6 text-pretty ${classes.mutedText}`}>{t('pageNotFoundHint')}</p>
           <div className="pt-2">
             <Link
               to="/"

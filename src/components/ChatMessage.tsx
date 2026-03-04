@@ -701,12 +701,12 @@ const ChatMessage = React.memo(
                           )}
                         </div>
                         {errorInfo.suggestion && (
-                          <div className={`text-xs leading-5 ${classes.mutedText}`}>
+                          <div className={`text-xs leading-5 text-pretty ${classes.mutedText}`}>
                             {errorInfo.suggestion}
                           </div>
                         )}
                         {bodyMarkdown && (
-                          <div className={`text-xs leading-5 ${classes.tertiaryText}`}>
+                          <div className={`text-xs leading-5 text-pretty ${classes.tertiaryText}`}>
                             {t('partialContentKept')}
                           </div>
                         )}

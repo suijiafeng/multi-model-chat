@@ -5,58 +5,122 @@
 /* Loftroom theme tokens — Warm Linen Paper & Neutral Ink */
 :root {
   color-scheme: light;
-  --page-bg: #f7f5f0;
-  --surface-sidebar: #efeae1;
-  --surface-subtle: #e9e3d8;
-  --surface-elevated: #fdfcf8;
-  --hairline: rgba(31, 29, 26, 0.08);
-  --border: rgba(31, 29, 26, 0.14);
-  --ink: #1f1d1a;
-  --ink-body: #2e2b27;
-  --ink-muted: #59544c;
-  --ink-tertiary: #6b655c;
-  --accent: #292929;
-  --accent-soft: #e6e5e2;
-  --danger: #9e3528;
-  --warning: #8a5b14;
-  --cursor-color: #1f1d1a;
-  --table-header-bg: #e9e3d8;
-  --table-row-hover: #f1ece2;
-  --shimmer-base: #59544c;
-  --shimmer-hi: #1f1d1a;
-  --scrollbar-thumb: rgba(31, 29, 26, 0.2);
+
+  /* Raw light/dark palettes (single source of truth) */
+  --page-bg-light: #f7f5f0;
+  --page-bg-dark: #191816;
+  --surface-sidebar-light: #efeae1;
+  --surface-sidebar-dark: #131210;
+  --surface-subtle-light: #e9e3d8;
+  --surface-subtle-dark: #22201d;
+  --surface-elevated-light: #fdfcf8;
+  --surface-elevated-dark: #252320;
+  --hairline-light: rgba(31, 29, 26, 0.08);
+  --hairline-dark: rgba(243, 239, 231, 0.08);
+  --border-light: rgba(31, 29, 26, 0.14);
+  --border-dark: rgba(243, 239, 231, 0.14);
+  --ink-light: #1f1d1a;
+  --ink-dark: #f3efe7;
+  --ink-body-light: #2e2b27;
+  --ink-body-dark: #e3dfd6;
+  --ink-muted-light: #59544c;
+  --ink-muted-dark: #aba59a;
+  --ink-tertiary-light: #6b655c;
+  --ink-tertiary-dark: #969085;
+  --accent-light: #292929;
+  --accent-dark: #ededed;
+  --accent-soft-light: #e6e5e2;
+  --accent-soft-dark: #353432;
+  --danger-light: #9e3528;
+  --danger-dark: #e58f82;
+  --warning-light: #8a5b14;
+  --warning-dark: #e2b969;
+  --table-row-hover-light: #f1ece2;
+  --table-row-hover-dark: #211f1c;
+  --shimmer-base-light: #59544c;
+  --shimmer-base-dark: #857f74;
+  --scrollbar-thumb-light: rgba(31, 29, 26, 0.2);
+  --scrollbar-thumb-dark: rgba(243, 239, 231, 0.18);
+  --dialog-backdrop-light: rgba(31, 29, 26, 0.30);
+  --dialog-backdrop-dark: rgba(0, 0, 0, 0.62);
+
+  /* Static light fallbacks for browsers without light-dark() */
+  --page-bg: var(--page-bg-light);
+  --surface-sidebar: var(--surface-sidebar-light);
+  --surface-subtle: var(--surface-subtle-light);
+  --surface-elevated: var(--surface-elevated-light);
+  --hairline: var(--hairline-light);
+  --border: var(--border-light);
+  --ink: var(--ink-light);
+  --ink-body: var(--ink-body-light);
+  --ink-muted: var(--ink-muted-light);
+  --ink-tertiary: var(--ink-tertiary-light);
+  --accent: var(--accent-light);
+  --accent-soft: var(--accent-soft-light);
+  --danger: var(--danger-light);
+  --warning: var(--warning-light);
+  --cursor-color: var(--ink);
+  --table-header-bg: var(--surface-subtle);
+  --table-row-hover: var(--table-row-hover-light);
+  --shimmer-base: var(--shimmer-base-light);
+  --shimmer-hi: var(--ink);
+  --scrollbar-thumb: var(--scrollbar-thumb-light);
   --scrollbar-track: transparent;
-  --dialog-backdrop: rgba(31, 29, 26, 0.30);
+  --dialog-backdrop: var(--dialog-backdrop-light);
   --dialog-shadow: 0 16px 36px -10px rgba(31, 29, 26, 0.16);
   --dialog-gutter: 16px;
   accent-color: var(--accent);
 }
 
+@supports (color: light-dark(white, black)) {
+  :root {
+    --page-bg: light-dark(var(--page-bg-light), var(--page-bg-dark));
+    --surface-sidebar: light-dark(var(--surface-sidebar-light), var(--surface-sidebar-dark));
+    --surface-subtle: light-dark(var(--surface-subtle-light), var(--surface-subtle-dark));
+    --surface-elevated: light-dark(var(--surface-elevated-light), var(--surface-elevated-dark));
+    --hairline: light-dark(var(--hairline-light), var(--hairline-dark));
+    --border: light-dark(var(--border-light), var(--border-dark));
+    --ink: light-dark(var(--ink-light), var(--ink-dark));
+    --ink-body: light-dark(var(--ink-body-light), var(--ink-body-dark));
+    --ink-muted: light-dark(var(--ink-muted-light), var(--ink-muted-dark));
+    --ink-tertiary: light-dark(var(--ink-tertiary-light), var(--ink-tertiary-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+    --danger: light-dark(var(--danger-light), var(--danger-dark));
+    --warning: light-dark(var(--warning-light), var(--warning-dark));
+    --table-row-hover: light-dark(var(--table-row-hover-light), var(--table-row-hover-dark));
+    --shimmer-base: light-dark(var(--shimmer-base-light), var(--shimmer-base-dark));
+    --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+    --dialog-backdrop: light-dark(var(--dialog-backdrop-light), var(--dialog-backdrop-dark));
+  }
+}
+
 html.dark-theme {
   color-scheme: dark;
-  --page-bg: #191816;
-  --surface-sidebar: #131210;
-  --surface-subtle: #22201d;
-  --surface-elevated: #252320;
-  --hairline: rgba(243, 239, 231, 0.08);
-  --border: rgba(243, 239, 231, 0.14);
-  --ink: #f3efe7;
-  --ink-body: #e3dfd6;
-  --ink-muted: #aba59a;
-  --ink-tertiary: #969085;
-  --accent: #ededed;
-  --accent-soft: #353432;
-  --danger: #e58f82;
-  --warning: #e2b969;
-  --cursor-color: #f3efe7;
-  --table-header-bg: #22201d;
-  --table-row-hover: #211f1c;
-  --shimmer-base: #857f74;
-  --shimmer-hi: #f3efe7;
-  --scrollbar-thumb: rgba(243, 239, 231, 0.18);
-  --scrollbar-track: transparent;
-  --dialog-backdrop: rgba(0, 0, 0, 0.62);
   --dialog-shadow: 0 18px 42px -10px rgba(0, 0, 0, 0.58);
+}
+
+@supports not (color: light-dark(white, black)) {
+  html.dark-theme {
+    --page-bg: var(--page-bg-dark);
+    --surface-sidebar: var(--surface-sidebar-dark);
+    --surface-subtle: var(--surface-subtle-dark);
+    --surface-elevated: var(--surface-elevated-dark);
+    --hairline: var(--hairline-dark);
+    --border: var(--border-dark);
+    --ink: var(--ink-dark);
+    --ink-body: var(--ink-body-dark);
+    --ink-muted: var(--ink-muted-dark);
+    --ink-tertiary: var(--ink-tertiary-dark);
+    --accent: var(--accent-dark);
+    --accent-soft: var(--accent-soft-dark);
+    --danger: var(--danger-dark);
+    --warning: var(--warning-dark);
+    --table-row-hover: var(--table-row-hover-dark);
+    --shimmer-base: var(--shimmer-base-dark);
+    --scrollbar-thumb: var(--scrollbar-thumb-dark);
+    --dialog-backdrop: var(--dialog-backdrop-dark);
+  }
 }
 
 /* 整屏高度：移动端软键盘弹出时动态视口（dvh）会收缩，
@@ -204,6 +268,7 @@ html.dark-theme ::selection {
   font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "Iowan Old Style", Georgia, serif;
   font-weight: 500;
   letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 .thinking-shimmer {
@@ -229,6 +294,7 @@ html.dark-theme ::selection {
 
 body {
   margin: 0;
+  background-color: var(--page-bg);
   font-family:
     "Noto Sans SC",
     "PingFang SC",
@@ -242,6 +308,19 @@ body {
   transition:
     background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
     color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Restrained theme-toggle View Transition (snapshots must not fight element color transitions) */
+html.lr-theme-transitioning *,
+html.lr-theme-transitioning *::before,
+html.lr-theme-transitioning *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Native <dialog> modal styling & top-layer transitions (Modern Web Guidance) */
@@ -736,6 +815,11 @@ html:not(.dark-theme) .markdown-body code.hljs { color: #24292e; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
   .thinking-shimmer {
     animation: none;
     background: none;

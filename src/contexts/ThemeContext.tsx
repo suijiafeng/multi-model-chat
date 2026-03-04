@@ -1,4 +1,14 @@
-import { createContext, useContext, useState, useEffect, useMemo, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { flushSync } from 'react-dom';
 import ToastRegion from '../components/ui/ToastRegion';
 
 export interface ThemeClasses {
@@ -34,8 +44,20 @@ export interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
-const accent = (isDark: boolean): string => (isDark ? '#ededed' : '#292929');
-const accentSoft = (isDark: boolean): string => (isDark ? '#353432' : '#e6e5e2');
+const applyThemeToDocument = (nextDark: boolean): void => {
+  const page = nextDark ? '#191816' : '#f7f5f0';
+  const root = document.documentElement;
+  root.classList.toggle('dark-theme', nextDark);
+  // Clear inline overrides written by public/theme-init.js so global.css stays the single source of truth.
+  root.style.removeProperty('background');
+  root.style.removeProperty('color-scheme');
+  root.style.removeProperty('--page-bg');
+  root.style.removeProperty('--ink');
+  const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+  if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', nextDark ? 'dark' : 'light');
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) themeColorMeta.setAttribute('content', page);
+};
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -46,38 +68,66 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       return false;
     }
   });
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
+  const activeTransitionCountRef = useRef(0);
 
   useEffect(() => {
-    const page = isDark ? '#191816' : '#f7f5f0';
-    const root = document.documentElement;
-    localStorage.setItem('isDarkTheme', JSON.stringify(isDark));
-    document.body.style.background = page;
-    root.style.background = page;
-    root.classList.toggle('dark-theme', isDark);
-    root.style.colorScheme = isDark ? 'dark' : 'light';
-    root.style.setProperty('--cursor-color', isDark ? '#f3efe7' : '#1f1d1a');
-    root.style.setProperty('--page-bg', page);
-    root.style.setProperty('--ink', isDark ? '#f3efe7' : '#1f1d1a');
-    root.style.setProperty('--accent', accent(isDark));
-    root.style.setProperty('--accent-soft', accentSoft(isDark));
-    root.style.setProperty('--surface-sidebar', isDark ? '#131210' : '#efeae1');
-    root.style.setProperty('--surface-subtle', isDark ? '#22201d' : '#e9e3d8');
-    root.style.setProperty('--surface-elevated', isDark ? '#252320' : '#fdfcf8');
-    root.style.setProperty('--table-header-bg', isDark ? '#22201d' : '#e9e3d8');
-    root.style.setProperty('--table-row-hover', isDark ? '#211f1c' : '#f1ece2');
-    root.style.setProperty('--shimmer-base', isDark ? '#857f74' : '#59544c');
-    root.style.setProperty('--shimmer-hi', isDark ? '#f3efe7' : '#1f1d1a');
-    root.style.setProperty(
-      '--scrollbar-thumb',
-      isDark ? 'rgba(243,239,231,0.18)' : 'rgba(31,29,26,0.2)'
-    );
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', page);
+    try {
+      localStorage.setItem('isDarkTheme', JSON.stringify(isDark));
+    } catch {
+      // Ignore storage errors so theme switching still applies to the document.
+    }
+    applyThemeToDocument(isDark);
   }, [isDark]);
 
-  const toggleTheme = () => {
-    setIsDark((prev) => !prev);
-  };
+  const toggleTheme = useCallback(() => {
+    const nextDark = !isDarkRef.current;
+    const root = document.documentElement;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    const startViewTransition =
+      typeof document.startViewTransition === 'function'
+        ? document.startViewTransition.bind(document)
+        : undefined;
+
+    if (prefersReducedMotion || document.visibilityState === 'hidden' || !startViewTransition) {
+      isDarkRef.current = nextDark;
+      setIsDark(nextDark);
+      return;
+    }
+
+    activeTransitionCountRef.current += 1;
+    root.classList.add('lr-theme-transitioning');
+    let transition: { finished: Promise<void> };
+    try {
+      transition = startViewTransition(() => {
+        isDarkRef.current = nextDark;
+        flushSync(() => {
+          setIsDark(nextDark);
+        });
+        applyThemeToDocument(nextDark);
+      });
+    } catch {
+      activeTransitionCountRef.current = Math.max(0, activeTransitionCountRef.current - 1);
+      if (activeTransitionCountRef.current === 0) {
+        root.classList.remove('lr-theme-transitioning');
+      }
+      isDarkRef.current = nextDark;
+      setIsDark(nextDark);
+      return;
+    }
+
+    void transition.finished
+      .catch(() => {})
+      .finally(() => {
+        activeTransitionCountRef.current = Math.max(0, activeTransitionCountRef.current - 1);
+        if (activeTransitionCountRef.current === 0) {
+          root.classList.remove('lr-theme-transitioning');
+        }
+      });
+  }, []);
 
   const theme = useMemo<ThemeContextValue>(
     () => ({
@@ -119,7 +169,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         accentDot: 'bg-[var(--accent)]',
       },
     }),
-    [isDark]
+    [isDark, toggleTheme]
   );
 
   return (

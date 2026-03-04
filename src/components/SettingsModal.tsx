@@ -17,7 +17,7 @@ import {
 import { USE_LOCAL_DATA } from '../constants';
 import { PROVIDER_PRESETS, VENDOR_PRESETS, type ProviderPreset, type VendorPreset } from '../constants/providerPresets';
 import { WebCryptoUnavailableError } from '../utils/keyVault';
-import { normalizeCompat } from '../../shared/llmProtocol';
+import { isSameOrigin, normalizeCompat } from '../../shared/llmProtocol';
 import { filterChatModels, pickProbeModel } from '../utils/modelList';
 import { toast } from '../utils/toast';
 import {
@@ -108,14 +108,6 @@ const snapshotOf = ({
 
 let customSeq = 0;
 const newCustomId = (): string => `custom-${Date.now()}-${customSeq++}`;
-
-const isSameOrigin = (urlA: string, urlB: string): boolean => {
-  try {
-    return new URL(String(urlA || '')).origin === new URL(String(urlB || '')).origin;
-  } catch {
-    return false;
-  }
-};
 
 const normalizeVendorUrl = (url: string, stripV1 = false): string => {
   const clean = String(url || '').trim().replace(/\/+$/, '').toLowerCase();

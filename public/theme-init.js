@@ -3,15 +3,16 @@
 // 独立成外部文件是为了兼容 CSP script-src 'self'（不允许内联脚本）。
 (function () {
   try {
-    var isDark = JSON.parse(localStorage.getItem('isDarkTheme') || 'false');
+    var isDark = Boolean(JSON.parse(localStorage.getItem('isDarkTheme') || 'false'));
     var page = isDark ? '#191816' : '#f7f5f0';
+    var scheme = isDark ? 'dark' : 'light';
     document.documentElement.style.background = page;
-    document.documentElement.style.setProperty('--page-bg', page);
-    document.documentElement.style.setProperty('--ink', isDark ? '#f3efe7' : '#1f1d1a');
     if (isDark) document.documentElement.classList.add('dark-theme');
-    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', page);
+    document.documentElement.style.colorScheme = scheme;
+    var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+    if (schemeMeta) schemeMeta.setAttribute('content', scheme);
+    var themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', page);
   } catch {
     // 读取失败按浅色主题处理，不影响后续 React 正常接管
   }

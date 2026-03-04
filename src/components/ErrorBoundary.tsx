@@ -73,7 +73,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           }}
         >
           <div style={{ width: '100%', maxWidth: 420 }}>
-            <h1 className="font-editorial-serif" style={{ fontSize: 24, margin: 0 }}>
+            <h1 className="font-editorial-serif" style={{ fontSize: 24, margin: 0, textWrap: 'balance' }}>
               {tr('errorBoundaryTitle', '页面未能加载')}
             </h1>
             <p
@@ -82,6 +82,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 marginBottom: 20,
                 fontSize: 14,
                 lineHeight: 1.6,
+                textWrap: 'pretty',
                 color: 'var(--shimmer-base, #63615b)',
               }}
             >

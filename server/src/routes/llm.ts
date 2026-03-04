@@ -17,6 +17,7 @@ import {
   fetchJsonWithAdaptiveRetry,
   isAnthropicUpstream,
   isOllamaNativeUpstream,
+  isSameOrigin,
   maskApiKey,
   normalizeAnthropicUrls,
   normalizeCompat,
@@ -77,14 +78,6 @@ const sendUpstreamError = (
     return;
   }
   res.status(status >= 400 ? status : 502).json({ message: `${label} (${status}): ${detail}` });
-};
-
-const isSameOrigin = (urlA: unknown, urlB: unknown): boolean => {
-  try {
-    return new URL(String(urlA || '')).origin === new URL(String(urlB || '')).origin;
-  } catch {
-    return false;
-  }
 };
 
 const getErrorMessage = (error: unknown): string =>

@@ -152,9 +152,9 @@ const Popconfirm = ({
         style={{ positionAnchor: safeAnchor } as React.CSSProperties}
         className={`lr-popover lr-popconfirm w-64 max-w-[calc(100vw-24px)] rounded-[14px] border p-3 ${surfaceClass}`}
       >
-        <div id={titleId} className="text-sm font-medium leading-5">{title}</div>
+        <div id={titleId} className="text-sm font-medium leading-5 text-balance">{title}</div>
         {description && (
-          <div className={`mt-1 text-xs leading-5 ${classes.mutedText}`}>{description}</div>
+          <div className={`mt-1 text-xs leading-5 text-pretty ${classes.mutedText}`}>{description}</div>
         )}
         <div className="mt-3 flex items-center justify-end gap-2">
           <Button size="sm" onClick={handleCancel}>

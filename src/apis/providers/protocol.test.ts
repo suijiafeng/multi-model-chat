@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   normalizeCompat,
   normalizeCustomHeaders,
+  isSameOrigin,
   isValidCustomHeaderName,
   normalizeOpenAiUrls,
   normalizeAnthropicUrls,
@@ -538,5 +539,26 @@ describe('official vendor dialect fixes & max_tokens clamping', () => {
     expect(clean).not.toContain('AIzaSyB12345678901234567890');
     expect(clean).not.toContain('custom-secret-xyz');
     expect(clean).toContain('[REDACTED]');
+  });
+});
+
+describe('isSameOrigin', () => {
+  it('matches identical HTTP(S) origins across paths, queries, casing, whitespace, and default ports', () => {
+    expect(isSameOrigin('https://api.example.com/v1', 'https://api.example.com/v2/chat?k=1')).toBe(true);
+    expect(isSameOrigin('https://API.EXAMPLE.COM:443/v1', '  https://api.example.com/v1  ')).toBe(true);
+    expect(isSameOrigin('http://localhost:80/v1', 'http://localhost/v1')).toBe(true);
+    expect(isSameOrigin('http://127.0.0.1:11434/v1', 'http://127.0.0.1:11434/api/chat')).toBe(true);
+  });
+
+  it('rejects mismatched schemes, hosts, ports, invalid/empty inputs, and opaque origins', () => {
+    expect(isSameOrigin('http://api.example.com/v1', 'https://api.example.com/v1')).toBe(false);
+    expect(isSameOrigin('https://api.example.com/v1', 'https://other.example.com/v1')).toBe(false);
+    expect(isSameOrigin('http://localhost:11434/v1', 'http://localhost:11435/v1')).toBe(false);
+    expect(isSameOrigin('', 'https://api.example.com/v1')).toBe(false);
+    expect(isSameOrigin(null, undefined)).toBe(false);
+    expect(isSameOrigin('not-a-url', 'not-a-url')).toBe(false);
+    expect(isSameOrigin('/relative/path', '/relative/path')).toBe(false);
+    expect(isSameOrigin('file:///tmp/a', 'file:///tmp/b')).toBe(false);
+    expect(isSameOrigin('data:text/plain,a', 'data:text/plain,b')).toBe(false);
   });
 });

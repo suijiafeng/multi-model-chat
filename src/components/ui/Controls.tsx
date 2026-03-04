@@ -1,4 +1,5 @@
 import {
+  forwardRef,
   useEffect,
   useId,
   useRef,
@@ -19,17 +20,20 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: ReactNode;
 }
 
-export const Button = ({
-  variant = 'default',
-  size = 'md',
-  loading = false,
-  icon,
-  disabled,
-  className = '',
-  children,
-  type = 'button',
-  ...props
-}: ButtonProps) => {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    variant = 'default',
+    size = 'md',
+    loading = false,
+    icon,
+    disabled,
+    className = '',
+    children,
+    type = 'button',
+    ...props
+  },
+  ref
+) {
   const { isDark, classes } = useTheme();
   const isDisabled = Boolean(disabled || loading);
 
@@ -55,6 +59,7 @@ export const Button = ({
 
   return (
     <button
+      ref={ref}
       type={type}
       disabled={isDisabled}
       className={`inline-flex items-center justify-center font-medium transition-colors duration-150 ease-out disabled:cursor-not-allowed ${classes.focusRing} ${sizeClass} ${variantClass} ${className}`}
@@ -64,7 +69,7 @@ export const Button = ({
       {children}
     </button>
   );
-};
+});
 
 export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
   size?: 'sm' | 'md';
