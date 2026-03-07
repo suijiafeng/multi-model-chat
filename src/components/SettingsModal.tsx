@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { CheckCircle2, ChevronRight, Trash2 } from 'lucide-react';
+import { CheckCircle2, Trash2 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import {
@@ -15,7 +15,7 @@ import {
   testBackendLlmConfig,
 } from '../apis/llm';
 import { USE_LOCAL_DATA } from '../constants';
-import { PROVIDER_PRESETS, VENDOR_PRESETS, type ProviderPreset, type VendorPreset } from '../constants/providerPresets';
+import { PROVIDER_PRESETS, type ProviderPreset, type VendorPreset } from '../constants/providerPresets';
 import { WebCryptoUnavailableError } from '../utils/keyVault';
 import { isSameOrigin, normalizeCompat } from '../../shared/llmProtocol';
 import { filterChatModels, pickProbeModel } from '../utils/modelList';
@@ -23,115 +23,25 @@ import { toast } from '../utils/toast';
 import {
   getErrorMessage,
   getErrorStatus,
-  isRecord,
   type LlmProfile,
-  type ProfileProviderType,
   type ReasoningEffort,
 } from '../types';
 import { fetchOpenAiModelIds, probeModelCompletion } from './settings/directClient';
+import AddProviderPane from './settings/AddProviderPane';
 import CompatSection from './settings/CompatSection';
 import GenerationParamsPane from './settings/GenerationParamsPane';
 import { ProviderFields, TestConnection } from './settings/ProviderFields';
 import SettingsNav, { type SettingsPane } from './settings/SettingsNav';
+import {
+  getResponseErrorCode,
+  getResponseErrorDetail,
+  newCustomId,
+  newHostedId,
+  normalizeVendorUrl,
+  snapshotOf,
+  toProfileProvider,
+} from './settings/settingsHelpers';
 import { Button, ConfirmDialog, Dialog, Input, Popconfirm, SegmentedRadio, Select } from './ui';
-
-interface SnapshotInput {
-  provider: string;
-  contextTokens: number;
-  autoCompress: boolean;
-  compressThreshold: number;
-  think: boolean;
-  temperature: number | null;
-  topP: number | null;
-  maxTokens: number | null;
-  reasoningEffort: ReasoningEffort;
-  selectedId: string;
-  profiles: LlmProfile[];
-  backendActiveId: string;
-  backendProfiles: LlmProfile[];
-}
-
-const snapshotOf = ({
-  provider,
-  contextTokens,
-  autoCompress,
-  compressThreshold,
-  think,
-  temperature,
-  topP,
-  maxTokens,
-  reasoningEffort,
-  selectedId,
-  profiles,
-  backendActiveId,
-  backendProfiles,
-}: SnapshotInput): string =>
-  JSON.stringify({
-    provider,
-    contextTokens,
-    autoCompress,
-    compressThreshold,
-    think,
-    temperature,
-    topP,
-    maxTokens,
-    reasoningEffort,
-    selectedId,
-    profiles: (profiles || []).map((p) => ({
-      id: p.id,
-      name: p.name,
-      provider: p.provider || '',
-      apiFormat: p.apiFormat || '',
-      compat: normalizeCompat(p.compat),
-      apiUrl: p.apiUrl,
-      apiKey: p.apiKey,
-      clearApiKey: Boolean(p.clearApiKey),
-      models: p.models,
-      enabledModels: p.enabledModels,
-    })),
-    backend: {
-      backendActiveId,
-      backendProfiles: (backendProfiles || []).map((p) => ({
-        id: p.id,
-        name: p.name,
-        provider: p.provider,
-        compat: normalizeCompat(p.compat),
-        apiUrl: p.apiUrl,
-        apiKey: p.apiKey,
-        clearApiKey: Boolean(p.clearApiKey),
-        models: p.models,
-        enabledModels: p.enabledModels,
-        model: p.model,
-      })),
-    },
-  });
-
-let customSeq = 0;
-const newCustomId = (): string => `custom-${Date.now()}-${customSeq++}`;
-
-const normalizeVendorUrl = (url: string, stripV1 = false): string => {
-  const clean = String(url || '').trim().replace(/\/+$/, '').toLowerCase();
-  return stripV1 ? clean.replace(/\/v1$/, '') : clean;
-};
-
-const toProfileProvider = (value: unknown): ProfileProviderType =>
-  value === 'custom' || value === 'ollama' || value === 'anthropic' ? value : 'custom';
-
-const getResponseErrorDetail = (error: unknown, fallback: string): string => {
-  if (isRecord(error) && isRecord(error.response) && isRecord(error.response.data)) {
-    if (typeof error.response.data.message === 'string' && error.response.data.message) {
-      return error.response.data.message;
-    }
-  }
-  return getErrorMessage(error, fallback);
-};
-
-const getResponseErrorCode = (error: unknown): string | undefined => {
-  if (isRecord(error) && isRecord(error.response) && isRecord(error.response.data)) {
-    if (typeof error.response.data.code === 'string') return error.response.data.code;
-  }
-  return undefined;
-};
 
 interface ModalNotice {
   kind: 'warning' | 'error';
@@ -561,7 +471,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
   };
 
   const addBackendProfile = () => {
-    const id = `hosted-${Date.now()}-${customSeq++}`;
+    const id = newHostedId();
     setBackendProfiles((prev) => [
       ...prev,
       {
@@ -756,7 +666,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
       if (existing) {
         setBackendActiveId(existing.id);
       } else {
-        const id = `hosted-${Date.now()}-${customSeq++}`;
+        const id = newHostedId();
         setBackendProfiles((prev) => [
           ...prev,
           {
@@ -996,7 +906,6 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
       ? 'add'
       : activePane;
   const labelCls = `block text-xs font-medium ${classes.mutedText}`;
-  const helpTextCls = `text-xs leading-relaxed ${classes.mutedText}`;
   const successTextCls = classes.accentText;
   const errorTextCls = isDark ? 'text-red-400' : 'text-red-600';
 
@@ -1119,32 +1028,11 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
                 disabled={!isHostedMode && nothingConfigured}
               />
             ) : pane === 'add' ? (
-              <div>
-                {!isHostedMode && !profiles.length && (
-                  <p className={`mb-3 ${helpTextCls}`}>{t('demoHint')}</p>
-                )}
-                <div className="grid grid-cols-2 gap-x-3 sm:gap-x-5">
-                  {VENDOR_PRESETS.map((vendor) => (
-                    <button
-                      key={vendor.id}
-                      type="button"
-                      onClick={() => addVendorProfile(vendor)}
-                      className={`flex min-h-11 sm:min-h-12 items-center justify-between gap-1 border-b px-1 sm:px-2 text-left text-sm ${classes.hairline} ${classes.buttonHover} ${classes.focusRing}`}
-                    >
-                      {vendor.name}
-                      <ChevronRight aria-hidden="true" size={15} strokeWidth={1.6} className={`shrink-0 ${classes.tertiaryText}`} />
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={isHostedMode ? addBackendProfile : addCustomProfile}
-                  className={`mt-2 flex min-h-11 w-full items-center justify-between rounded-lg px-1 sm:px-2 text-sm ${classes.buttonHover} ${classes.focusRing}`}
-                >
-                  {t('set.customProviderDefaultName')}
-                  <ChevronRight aria-hidden="true" size={15} strokeWidth={1.6} className={classes.tertiaryText} />
-                </button>
-              </div>
+              <AddProviderPane
+                showDemoHint={!isHostedMode && !profiles.length}
+                onAddVendor={addVendorProfile}
+                onAddCustom={isHostedMode ? addBackendProfile : addCustomProfile}
+              />
             ) : (
               <div className="space-y-4">
                 {provider === 'custom' && selected && (

@@ -1,4 +1,4 @@
-import { useCallback, useState, useLayoutEffect, useEffect, useRef, useMemo, type DragEvent, type FormEvent } from 'react';
+import { useCallback, useState, useLayoutEffect, useEffect, useRef, useMemo, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ChevronDown, Upload, Wifi, WifiOff, RefreshCw, Plus, Loader2 } from 'lucide-react';
 import {
@@ -12,7 +12,6 @@ import { captureChatTarget } from '../apis/chat';
 import { classifyError } from '../utils/errorDisplay';
 import { shouldDismissOnEscape } from '../utils/ime';
 import { hasOpenAutoPopover } from '../utils/topLayer';
-import { extractArtifactsFromText } from '../utils/artifacts';
 import { estimateContentTokens } from '../utils/context';
 import {
   readImageFile,
@@ -30,6 +29,8 @@ import SystemPromptModal from './SystemPromptModal';
 import SettingsModal from './SettingsModal';
 import ArtifactPanel from './ArtifactPanel';
 import ContextSummaryBar from './ContextSummaryBar';
+import { useArtifactPanel } from './chat/useArtifactPanel';
+import { useFileDrop } from './chat/useFileDrop';
 import { useTheme } from '../contexts/ThemeContext';
 import { createSession, setSessionSystemPrompt } from '../store/db';
 import {
@@ -43,7 +44,6 @@ import { getPromptTemplates } from '../constants/promptTemplates';
 import { useLanguage } from '../hooks';
 import {
   getErrorMessage,
-  type ArtifactItem,
   type ConversationMessage,
   type FileAttachment,
   type ImageAttachment,
@@ -51,14 +51,6 @@ import {
 } from '../types';
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebar_collapsed';
-
-interface ReadingAnchor {
-  sessionId: string | undefined;
-  atBottom: boolean;
-  row?: Element;
-  gap?: number;
-  progress?: number;
-}
 
 const ChatInterface = () => {
   const { chatId } = useParams();
@@ -94,19 +86,9 @@ const ChatInterface = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [sysPreviewOpen, setSysPreviewOpen] = useState(false);
   const [composerFocusSignal, setComposerFocusSignal] = useState(0);
-  const [activeArtifactId, setActiveArtifactId] = useState<string | null>(null);
-  const [manualArtifact, setManualArtifact] = useState<ArtifactItem | null>(null);
-  const [isArtifactWide, setIsArtifactWide] = useState(false);
-  const dismissedArtifactsRef = useRef(new Set<string>());
-  const autoOpenedArtifactsRef = useRef(new Set<string>());
 
   useEffect(() => {
     setSysPreviewOpen(false);
-    setActiveArtifactId(null);
-    setManualArtifact(null);
-    setIsArtifactWide(false);
-    dismissedArtifactsRef.current.clear();
-    autoOpenedArtifactsRef.current.clear();
     if (!sessionId && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
       setComposerFocusSignal((n) => n + 1);
     }
@@ -176,131 +158,30 @@ const ChatInterface = () => {
     [branchFromMessage, navigate, t]
   );
 
-  const conversationArtifacts = useMemo<ArtifactItem[]>(() => {
-    const list: ArtifactItem[] = [];
-    for (let i = 0; i < messages.length; i++) {
-      const msg = messages[i];
-      if (!msg || msg.isUser || !msg.text) continue;
-      const isMsgStreaming = isStreaming && i === messages.length - 1;
-      const extracted = extractArtifactsFromText(msg.text, msg.id);
-      for (const art of extracted) {
-        if (art.collapsed || art.kind !== 'code' || art.id === activeArtifactId) {
-          list.push({
-            ...art,
-            isComplete: isMsgStreaming ? art.isComplete : true,
-          });
-        }
-      }
-    }
-    return list;
-  }, [messages, isStreaming, activeArtifactId]);
-
-  const activeArtifact = useMemo<ArtifactItem | null>(() => {
-    if (!activeArtifactId) return null;
-    const fromConv = conversationArtifacts.find((a) => a.id === activeArtifactId);
-    if (fromConv) return fromConv;
-    if (manualArtifact?.id === activeArtifactId) {
-      const msgIdx = messages.findIndex((m) => m.id === manualArtifact.messageId);
-      if (msgIdx !== -1 && messages[msgIdx]?.text) {
-        const fresh = extractArtifactsFromText(messages[msgIdx].text, manualArtifact.messageId).find(
-          (a) => a.id === activeArtifactId
-        );
-        if (fresh) {
-          const isMsgStreaming = isStreaming && msgIdx === messages.length - 1;
-          return { ...fresh, isComplete: isMsgStreaming ? fresh.isComplete : true };
-        }
-      }
-      return manualArtifact;
-    }
-    return null;
-  }, [activeArtifactId, conversationArtifacts, manualArtifact, messages, isStreaming]);
-
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const panelAnchorRef = useRef<ReadingAnchor | null>(null);
-  const panelTriggerRef = useRef<HTMLElement | null>(null);
-  const previewOpen = Boolean(activeArtifact);
-  const [panelFullscreen, setPanelFullscreen] = useState(false);
-
-  const rememberReadingPosition = useCallback(() => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= 1;
-    panelAnchorRef.current = { sessionId, atBottom };
-    if (atBottom) return;
-
-    const top = container.getBoundingClientRect().top;
-    for (const row of container.querySelectorAll('.message-row')) {
-      const rect = row.getBoundingClientRect();
-      if (rect.bottom <= top || !rect.height) continue;
-      const gap = Math.max(0, rect.top - top);
-      const progress = Math.max(0, top - rect.top) / rect.height;
-      panelAnchorRef.current = { sessionId, atBottom: false, row, gap, progress };
-      break;
-    }
-  }, [sessionId]);
-
-  const openArtifact = useCallback(
-    (artifact: ArtifactItem) => {
-      if (!artifact?.id) return;
-      if (!previewOpen) {
-        panelTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        rememberReadingPosition();
-      }
-      dismissedArtifactsRef.current.delete(artifact.id);
-      setManualArtifact(artifact);
-      setActiveArtifactId(artifact.id);
-    },
-    [previewOpen, rememberReadingPosition]
-  );
-
-  const closeArtifactPanel = useCallback(() => {
-    rememberReadingPosition();
-    if (activeArtifactId) {
-      dismissedArtifactsRef.current.add(activeArtifactId);
-    }
-    setActiveArtifactId(null);
-    setManualArtifact(null);
-    setIsArtifactWide(false);
-  }, [activeArtifactId, rememberReadingPosition]);
-
-  const toggleArtifactPanel = useCallback(() => {
-    if (activeArtifact) {
-      closeArtifactPanel();
-      return;
-    }
-    const latest = conversationArtifacts[conversationArtifacts.length - 1];
-    if (latest) openArtifact(latest);
-  }, [activeArtifact, conversationArtifacts, closeArtifactPanel, openArtifact]);
-
-  useEffect(() => {
-    if (!isStreaming) return;
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
-    const lastMsg = messages[messages.length - 1];
-    if (!lastMsg || lastMsg.isUser || !lastMsg.text) return;
-    const newest = extractArtifactsFromText(lastMsg.text, lastMsg.id).filter((a) => a.collapsed);
-    const target = newest[newest.length - 1];
-    if (!target) return;
-    if (dismissedArtifactsRef.current.has(target.id) || autoOpenedArtifactsRef.current.has(target.id)) {
-      return;
-    }
-    autoOpenedArtifactsRef.current.add(target.id);
-    if (!previewOpen) rememberReadingPosition();
-    setActiveArtifactId(target.id);
-    setManualArtifact(target);
-  }, [messages, isStreaming, previewOpen, rememberReadingPosition]);
+  const {
+    activeArtifactId,
+    conversationArtifacts,
+    activeArtifact,
+    previewOpen,
+    isArtifactWide,
+    setIsArtifactWide,
+    panelFullscreen,
+    setPanelFullscreen,
+    rememberReadingPosition,
+    openArtifact,
+    closeArtifactPanel,
+    toggleArtifactPanel,
+  } = useArtifactPanel({ sessionId, messages, isStreaming, scrollContainerRef });
 
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [pendingFiles, setPendingFiles] = useState<FileAttachment[]>([]);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
-  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
-  const dragDepthRef = useRef(0);
   const prevSessionIdRef = useRef<string | undefined>(sessionId);
 
   useEffect(() => {
     const prev = prevSessionIdRef.current;
     prevSessionIdRef.current = sessionId;
-    dragDepthRef.current = 0;
-    setIsDraggingFiles(false);
     if (prev !== sessionId && (prev !== undefined || !sessionId)) {
       setPendingImages([]);
       setPendingFiles([]);
@@ -540,32 +421,7 @@ const ChatInterface = () => {
       desktop.removeEventListener('change', applyLayout);
       threeColumns.removeEventListener('change', applyLayout);
     };
-  }, [previewOpen, isArtifactWide]);
-
-  useLayoutEffect(() => {
-    const anchor = panelAnchorRef.current;
-    panelAnchorRef.current = null;
-    const container = scrollContainerRef.current;
-    if (!previewOpen) {
-      if (anchor?.sessionId === sessionId && document.activeElement === document.body) {
-        panelTriggerRef.current?.focus({ preventScroll: true });
-      }
-      panelTriggerRef.current = null;
-    }
-    if (!container || !anchor || anchor.sessionId !== sessionId) return;
-    const restore = () => {
-      if (anchor.atBottom) {
-        container.scrollTop = container.scrollHeight;
-      } else if (anchor.row && container.contains(anchor.row)) {
-        const rect = anchor.row.getBoundingClientRect();
-        const offset = rect.top - container.getBoundingClientRect().top;
-        container.scrollTop += offset + rect.height * (anchor.progress ?? 0) - (anchor.gap ?? 0);
-      }
-    };
-    restore();
-    const frame = requestAnimationFrame(restore);
-    return () => cancelAnimationFrame(frame);
-  }, [previewOpen, isArtifactWide, sessionId]);
+  }, [previewOpen, isArtifactWide, setPanelFullscreen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -714,39 +570,19 @@ const ChatInterface = () => {
     }
   }, [autoFollowRef]);
 
-  const hasDragFiles = (e: DragEvent<HTMLDivElement>) => Array.from(e.dataTransfer?.types || []).includes('Files');
-
-  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
-    if (!hasDragFiles(e)) return;
-    e.preventDefault();
-    if (!initialLoaded) return;
-    dragDepthRef.current += 1;
-    setIsDraggingFiles(true);
-  };
-
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
-    if (!hasDragFiles(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = initialLoaded ? 'copy' : 'none';
-  };
-
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    if (!hasDragFiles(e)) return;
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) {
-      setIsDraggingFiles(false);
-    }
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    if (!hasDragFiles(e)) return;
-    e.preventDefault();
-    dragDepthRef.current = 0;
-    setIsDraggingFiles(false);
-    if (initialLoaded && e.dataTransfer?.files?.length) {
-      void addFiles(e.dataTransfer.files);
-    }
-  };
+  const {
+    isDraggingFiles,
+    handleDragEnter,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+  } = useFileDrop({
+    enabled: initialLoaded,
+    sessionId,
+    onDropFiles: (files) => {
+      void addFiles(files);
+    },
+  });
 
   const providerMode = resolveProviderName();
   const isDemo = providerMode === 'demo';
