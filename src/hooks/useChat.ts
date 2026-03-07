@@ -28,6 +28,22 @@ import { toast } from '../utils/toast';
 import i18n from '../locales/i18n';
 import { EMPTY_COMPRESSION, readSummary, updateSessionSummary } from './sessionSummary';
 import {
+  extractVersionSnapshot,
+  getActiveVersionIndex,
+  getMessageVersions,
+  popVersionAndRestore,
+  pushNewMessageVersion,
+  selectMessageVersion,
+} from './chatVersions';
+import {
+  buildContinueConversation,
+  isStaleSessionRequest,
+  messagesReducer,
+  toConversation,
+  withSystemPrompt,
+  type MessagesAction,
+} from './chatReducer';
+import {
   getErrorMessage,
   getErrorStatus,
   isRecord,
@@ -41,6 +57,21 @@ import {
   type MessageVersionSnapshot,
   type TokenUsage,
 } from '../types';
+
+export {
+  extractVersionSnapshot,
+  getActiveVersionIndex,
+  getMessageVersions,
+  popVersionAndRestore,
+  pushNewMessageVersion,
+  selectMessageVersion,
+  buildContinueConversation,
+  isStaleSessionRequest,
+  messagesReducer,
+  toConversation,
+  withSystemPrompt,
+  type MessagesAction,
+};
 
 const persistMessage = async (msg: ChatMessage, sessionId: string): Promise<boolean> => {
   try {
@@ -57,265 +88,6 @@ const persistMessage = async (msg: ChatMessage, sessionId: string): Promise<bool
     return false;
   }
 };
-
-const MAX_MESSAGE_VERSIONS = 20;
-
-export const extractVersionSnapshot = (msg: ChatMessage | null | undefined): MessageVersionSnapshot => ({
-  text: msg?.text || '',
-  reasoning: msg?.reasoning || '',
-  thinkingMs: msg?.thinkingMs ?? null,
-  model: msg?.model || '',
-  errorMessage: msg?.errorMessage || '',
-  isError: Boolean(msg?.isError),
-  interrupted: Boolean(msg?.interrupted),
-  usage: msg?.usage || null,
-});
-
-export const getMessageVersions = (msg: ChatMessage): MessageVersionSnapshot[] =>
-  Array.isArray(msg?.versions) && msg.versions.length > 0
-    ? msg.versions
-    : [extractVersionSnapshot(msg)];
-
-export const getActiveVersionIndex = (msg: ChatMessage): number => {
-  if (!Array.isArray(msg?.versions) || msg.versions.length === 0) return 0;
-  const raw = typeof msg.activeVersionIndex === 'number' ? msg.activeVersionIndex : msg.versions.length - 1;
-  return Math.max(0, Math.min(raw, msg.versions.length - 1));
-};
-
-const syncActiveVersion = (msg: ChatMessage): ChatMessage => {
-  if (!Array.isArray(msg?.versions) || msg.versions.length === 0) return msg;
-  const idx = getActiveVersionIndex(msg);
-  const nextVersions = msg.versions.map((v, i) => (i === idx ? extractVersionSnapshot(msg) : v));
-  return { ...msg, versions: nextVersions, activeVersionIndex: idx };
-};
-
-export const pushNewMessageVersion = (msg: ChatMessage, nextModel = ''): ChatMessage => {
-  const existing = getMessageVersions(msg);
-  const activeIdx = getActiveVersionIndex(msg);
-  const synced = existing.map((v, i) => (i === activeIdx ? extractVersionSnapshot(msg) : v));
-  const emptyVersion: MessageVersionSnapshot = {
-    text: '',
-    reasoning: '',
-    thinkingMs: null,
-    model: nextModel || msg.model || '',
-    errorMessage: '',
-    isError: false,
-    interrupted: false,
-    usage: null,
-  };
-  let nextVersions = [...synced, emptyVersion];
-  if (nextVersions.length > MAX_MESSAGE_VERSIONS) {
-    nextVersions = nextVersions.slice(nextVersions.length - MAX_MESSAGE_VERSIONS);
-  }
-  return {
-    ...msg,
-    ...emptyVersion,
-    versions: nextVersions,
-    activeVersionIndex: nextVersions.length - 1,
-  };
-};
-
-export const selectMessageVersion = (msg: ChatMessage, nextIndex: number): ChatMessage => {
-  const versions = getMessageVersions(msg);
-  if (versions.length <= 1) return msg;
-  const activeIdx = getActiveVersionIndex(msg);
-  const synced = versions.map((v, i) => (i === activeIdx ? extractVersionSnapshot(msg) : v));
-  const targetIdx = Math.max(0, Math.min(nextIndex, synced.length - 1));
-  const target = synced[targetIdx];
-  return {
-    ...msg,
-    text: target.text || '',
-    reasoning: target.reasoning || '',
-    thinkingMs: target.thinkingMs ?? null,
-    model: target.model || '',
-    errorMessage: target.errorMessage || '',
-    isError: Boolean(target.isError),
-    interrupted: Boolean(target.interrupted),
-    usage: target.usage || null,
-    versions: synced,
-    activeVersionIndex: targetIdx,
-  };
-};
-
-export const popVersionAndRestore = (
-  msg: ChatMessage,
-  restoreIndex: number | null = null
-): ChatMessage => {
-  const versions = getMessageVersions(msg);
-  if (versions.length <= 1) return msg;
-  const nextVersions = versions.slice(0, -1);
-  const targetIdx =
-    typeof restoreIndex === 'number'
-      ? Math.max(0, Math.min(restoreIndex, nextVersions.length - 1))
-      : nextVersions.length - 1;
-  const target = nextVersions[targetIdx];
-  return {
-    ...msg,
-    text: target.text || '',
-    reasoning: target.reasoning || '',
-    thinkingMs: target.thinkingMs ?? null,
-    model: target.model || '',
-    errorMessage: target.errorMessage || '',
-    isError: Boolean(target.isError),
-    interrupted: Boolean(target.interrupted),
-    usage: target.usage || null,
-    versions: nextVersions,
-    activeVersionIndex: targetIdx,
-  };
-};
-
-export type MessagesAction =
-  | { type: 'SET_MESSAGES'; payload: ChatMessage[] }
-  | { type: 'ADD_MESSAGE'; payload: ChatMessage }
-  | { type: 'PREPEND_MESSAGES'; payload: ChatMessage[] }
-  | { type: 'UPDATE_MESSAGE'; id: string; payload: string }
-  | { type: 'UPDATE_REASONING'; id: string; payload: string }
-  | { type: 'APPEND_ERROR'; id: string; payload: string }
-  | { type: 'SET_TEXT'; id: string; payload: string; model?: string }
-  | { type: 'PUSH_VERSION'; id: string; model?: string }
-  | { type: 'SELECT_VERSION'; id: string; index: number }
-  | { type: 'POP_VERSION'; id: string; restoreIndex?: number | null }
-  | { type: 'SET_META'; id: string; payload: Partial<ChatMessage> }
-  | { type: 'SET_USAGE'; id: string; payload: TokenUsage }
-  | { type: 'REMOVE_MESSAGE'; id: string }
-  | { type: 'TRUNCATE_AFTER'; id: string }
-  | { type: 'CLEAR_HISTORY' };
-
-export const messagesReducer = (state: ChatMessage[], action: MessagesAction): ChatMessage[] => {
-  switch (action.type) {
-    case 'SET_MESSAGES':
-      return action.payload;
-    case 'ADD_MESSAGE':
-      return [...state, action.payload];
-    case 'PREPEND_MESSAGES':
-      return [...action.payload, ...state];
-    case 'UPDATE_MESSAGE':
-      return state.map((msg) =>
-        msg.id === action.id ? syncActiveVersion({ ...msg, text: msg.text + action.payload }) : msg
-      );
-    case 'UPDATE_REASONING':
-      return state.map((msg) =>
-        msg.id === action.id
-          ? syncActiveVersion({ ...msg, reasoning: `${msg.reasoning || ''}${action.payload}` })
-          : msg
-      );
-    case 'APPEND_ERROR':
-      return state.map((msg) =>
-        msg.id === action.id
-          ? syncActiveVersion({
-              ...msg,
-              errorMessage: msg.errorMessage
-                ? `${msg.errorMessage}\n${action.payload}`
-                : action.payload,
-              isError: true,
-            })
-          : msg
-      );
-    case 'SET_TEXT':
-      return state.map((msg) => {
-        if (msg.id !== action.id) return msg;
-        const next: ChatMessage = {
-          ...msg,
-          text: action.payload,
-          isError: false,
-          ...(msg.isUser
-            ? {}
-            : {
-                errorMessage: '',
-                reasoning: '',
-                thinkingMs: null,
-                usage: null,
-                interrupted: false,
-                ...(action.model !== undefined ? { model: action.model } : {}),
-              }),
-        };
-        return msg.isUser ? next : syncActiveVersion(next);
-      });
-    case 'PUSH_VERSION':
-      return state.map((msg) =>
-        msg.id === action.id ? pushNewMessageVersion(msg, action.model) : msg
-      );
-    case 'SELECT_VERSION':
-      return state.map((msg) =>
-        msg.id === action.id ? selectMessageVersion(msg, action.index) : msg
-      );
-    case 'POP_VERSION':
-      return state.map((msg) =>
-        msg.id === action.id ? popVersionAndRestore(msg, action.restoreIndex ?? null) : msg
-      );
-    case 'SET_META':
-      return state.map((msg) =>
-        msg.id === action.id ? syncActiveVersion({ ...msg, ...action.payload }) : msg
-      );
-    case 'SET_USAGE':
-      return state.map((msg) =>
-        msg.id === action.id ? syncActiveVersion({ ...msg, usage: action.payload }) : msg
-      );
-    case 'REMOVE_MESSAGE':
-      return state.filter((msg) => msg.id !== action.id);
-    case 'TRUNCATE_AFTER': {
-      const idx = state.findIndex((msg) => msg.id === action.id);
-      return idx === -1 ? state : state.slice(0, idx + 1);
-    }
-    case 'CLEAR_HISTORY':
-      return [];
-    default:
-      return state;
-  }
-};
-
-export const toConversation = (msgs: ChatMessage[] | null | undefined): ConversationMessage[] =>
-  (msgs || [])
-    .filter((msg) => msg && !msg.isError)
-    .map<ConversationMessage>((msg) =>
-      msg.isUser
-        ? { role: 'user', content: buildUserContent(msg.text, msg.images, msg.attachments) }
-        : { role: 'assistant', content: msg.text }
-    )
-    .filter((msg) =>
-      typeof msg.content === 'string'
-        ? msg.content.trim().length > 0
-        : Array.isArray(msg.content) && msg.content.length > 0
-    );
-
-export const buildContinueConversation = (
-  msgs: ChatMessage[],
-  continuePrompt: string = i18n.t('continuePrompt')
-): ConversationMessage[] => {
-  const conversation = toConversation(msgs);
-  if (
-    conversation.length > 0 &&
-    conversation[conversation.length - 1].role === 'assistant' &&
-    continuePrompt?.trim()
-  ) {
-    return [...conversation, { role: 'user', content: continuePrompt.trim() }];
-  }
-  return conversation;
-};
-
-export const withSystemPrompt = (
-  conversation: ConversationMessage[],
-  systemPrompt?: string
-): ConversationMessage[] => {
-  const trimmed = (systemPrompt || '').trim();
-  if (!trimmed) return conversation;
-  return [{ role: 'system', content: trimmed }, ...conversation];
-};
-
-export const isStaleSessionRequest = ({
-  cancelled = false,
-  currentVersion,
-  requestVersion,
-  currentSessionId,
-  requestSessionId,
-}: {
-  cancelled?: boolean;
-  currentVersion: number;
-  requestVersion: number;
-  currentSessionId: string | undefined;
-  requestSessionId: string | undefined;
-}): boolean =>
-  cancelled || currentVersion !== requestVersion || currentSessionId !== requestSessionId;
 
 interface PendingStream {
   messageId: string;
