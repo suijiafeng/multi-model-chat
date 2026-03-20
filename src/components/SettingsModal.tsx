@@ -47,7 +47,7 @@ export interface SettingsModalProps {
 }
 
 const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
-  const { isDark, classes } = useTheme();
+  const { classes } = useTheme();
   const { t } = useLanguage();
   const isHostedMode = isServerAccountSession();
 
@@ -732,14 +732,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     resetTest(true);
   };
 
-  const noticeClass =
-    notice?.kind === 'error'
-      ? isDark
-        ? 'border-[#5a3b34] bg-[#2a1f1c] text-[#f3dcd6]'
-        : 'border-[#e4cbc4] bg-[#f8efec] text-[#7a291e]'
-      : isDark
-        ? 'border-[#4f422b] bg-[#2a251c] text-[#e2b969]'
-        : 'border-[#e7dac0] bg-[#fbf7ee] text-[#8a5b14]';
+  const noticeClass = notice?.kind === 'error' ? classes.errorNotice : classes.warnNotice;
 
   return (
     <>

@@ -170,11 +170,7 @@ const SidebarSessionItem = ({
         <button
           type="button"
           onClick={() => onDelete(session.id)}
-          className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
-            isDark
-              ? 'text-[#e58f82] hover:bg-[#e58f82]/10'
-              : 'text-[#9e3528] hover:bg-[#9e3528]/8'
-          }`}
+          className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.dangerMenuItem}`}
         >
           <Trash2 size={15} strokeWidth={1.6} />
           <span>{t('delete')}</span>

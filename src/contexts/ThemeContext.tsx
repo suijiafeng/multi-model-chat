@@ -34,6 +34,10 @@ export interface ThemeClasses {
   accentSoft: string;
   accentText: string;
   accentDot: string;
+  dangerText: string;
+  dangerMenuItem: string;
+  warnNotice: string;
+  errorNotice: string;
 }
 
 export interface ThemeContextValue {
@@ -193,6 +197,16 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         accentSoft: 'bg-[var(--accent-soft)] text-[color:var(--accent)]',
         accentText: 'text-[color:var(--accent)]',
         accentDot: 'bg-[var(--accent)]',
+        dangerText: isDark ? 'text-[#e58f82]' : 'text-[#9e3528]',
+        dangerMenuItem: isDark
+          ? 'text-[#e58f82] hover:bg-[#e58f82]/10'
+          : 'text-[#9e3528] hover:bg-[#9e3528]/8',
+        warnNotice: isDark
+          ? 'border-[#4f422b] bg-[#2a251c] text-[#e2b969]'
+          : 'border-[#e7dac0] bg-[#fbf7ee] text-[#8a5b14]',
+        errorNotice: isDark
+          ? 'border-[#5a3b34] bg-[#2a1f1c] text-[#f3dcd6]'
+          : 'border-[#e4cbc4] bg-[#f8efec] text-[#7a291e]',
       },
     }),
     [isDark, setTheme, toggleTheme]

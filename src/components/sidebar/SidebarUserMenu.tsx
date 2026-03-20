@@ -7,7 +7,6 @@ export interface SidebarUserMenuProps {
   userProfile: UserProfile;
   accountLabel: string;
   isOpen: boolean;
-  isDark: boolean;
   classes: ThemeClasses;
   t: (key: string) => string;
   userMenuRef: MutableRefObject<HTMLDivElement | null>;
@@ -22,7 +21,6 @@ const SidebarUserMenu = ({
   userProfile,
   accountLabel,
   isOpen,
-  isDark,
   classes,
   t,
   userMenuRef,
@@ -52,11 +50,7 @@ const SidebarUserMenu = ({
               <button
                 type="button"
                 onClick={onSignOut}
-                className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.focusRing} ${classes.themeTransition} ${
-                  isDark
-                    ? 'text-[#e58f82] hover:bg-[#e58f82]/10'
-                    : 'text-[#9e3528] hover:bg-[#9e3528]/8'
-                }`}
+                className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.focusRing} ${classes.themeTransition} ${classes.dangerMenuItem}`}
               >
                 <LogOut size={15} strokeWidth={1.6} />
                 <span>{t('signOut')}</span>

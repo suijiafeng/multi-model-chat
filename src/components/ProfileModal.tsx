@@ -189,13 +189,9 @@ const ProfileModal = ({
 
   const noticeClass =
     notice?.kind === 'error'
-      ? isDark
-        ? 'border-[#5a3b34] bg-[#2a1f1c] text-[#f3dcd6]'
-        : 'border-[#e4cbc4] bg-[#f8efec] text-[#7a291e]'
+      ? classes.errorNotice
       : notice?.kind === 'warning'
-        ? isDark
-          ? 'border-[#4f422b] bg-[#2a251c] text-[#e2b969]'
-          : 'border-[#e7dac0] bg-[#fbf7ee] text-[#8a5b14]'
+        ? classes.warnNotice
         : `${classes.border} ${classes.subtle} ${classes.text}`;
 
   return (
@@ -384,14 +380,14 @@ const ProfileModal = ({
               <button
                 type="button"
                 onClick={() => setPendingAction('chats')}
-                className={`${actionRowClass} ${isDark ? 'text-[#e58f82]' : 'text-[#9e3528]'}`}
+                className={`${actionRowClass} ${classes.dangerText}`}
               >
                 <Trash2 size={16} strokeWidth={1.6} />
                 <span>{t('clearAll')}</span>
               </button>
             ) : (
               <div ref={confirmationRef} className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
-                <span className={isDark ? 'text-[#e58f82]' : 'text-[#9e3528]'}>
+                <span className={classes.dangerText}>
                   {t('clearAllInlineConfirm')}
                 </span>
                 <div className="ml-auto flex max-w-full items-center gap-2 max-sm:[&>button]:min-h-10">

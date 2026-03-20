@@ -182,11 +182,7 @@ const OverflowMenu = ({
                 run();
               }}
               className={`flex min-h-10 sm:min-h-9 w-full items-center gap-2 rounded-[8px] px-2.5 text-left text-sm transition-colors ${classes.focusRing} ${
-                danger
-                  ? isDark
-                    ? 'text-[#e58f82] hover:bg-[#352623]'
-                    : 'text-[#9e3528] hover:bg-[#f5eae8]'
-                  : `${classes.text} ${classes.buttonHover}`
+                danger ? classes.dangerMenuItem : `${classes.text} ${classes.buttonHover}`
               }`}
             >
               <Icon size={16} strokeWidth={1.6} className="shrink-0" />

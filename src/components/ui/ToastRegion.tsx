@@ -26,7 +26,7 @@ const ToastCard = ({ item }: { item: ToastItem }) => {
     item.kind === 'success' ? (
       <CheckCircle2 size={15} strokeWidth={1.7} className={`shrink-0 ${classes.accentText}`} />
     ) : item.kind === 'error' ? (
-      <AlertCircle size={15} strokeWidth={1.7} className={`shrink-0 ${isDark ? 'text-[#e58f82]' : 'text-[#9e3528]'}`} />
+      <AlertCircle size={15} strokeWidth={1.7} className={`shrink-0 ${classes.dangerText}`} />
     ) : item.kind === 'warning' ? (
       <AlertCircle size={15} strokeWidth={1.7} className={`shrink-0 ${isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}`} />
     ) : (
