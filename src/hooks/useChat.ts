@@ -7,7 +7,6 @@ import {
 } from '../apis/chat';
 import {
   saveMessageToDB,
-  loadMessagesBySessionPaged,
   loadAllMessagesForSession,
   updateSessionTitle,
   touchSession,
@@ -43,6 +42,7 @@ import {
   withSystemPrompt,
   type MessagesAction,
 } from './chatReducer';
+import { useSessionHistory } from './useSessionHistory';
 import {
   getErrorMessage,
   getErrorStatus,
@@ -188,16 +188,7 @@ export const useChat = (
     systemPromptRef.current = systemPrompt;
   }, [systemPrompt]);
 
-  const [hasMore, setHasMore] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [reloadSeq, setReloadSeq] = useState(0);
-  const retryLoadMessages = useCallback(() => {
-    setReloadSeq((n) => n + 1);
-  }, []);
-  const [initialLoaded, setInitialLoaded] = useState(!sessionId);
   const loadVersionRef = useRef(0);
-  const loadingMoreRef = useRef(false);
   const actionInFlightRef = useRef(false);
 
   const summaryRequestRef = useRef<AbortController | null>(null);
@@ -303,179 +294,26 @@ export const useChat = (
     setCanContinue(false);
   }, [sessionId, abortAndPersistPending]);
 
-  useEffect(() => {
-    sessionIdRef.current = sessionId;
-    const version = ++loadVersionRef.current;
-    loadingMoreRef.current = false;
-    let cancelled = false;
-    const skipLoad = Boolean(sessionId && skipNextLoadRef.current === sessionId);
-    skipNextLoadRef.current = null;
-    if (!skipLoad) unsavedIdsRef.current.clear();
-
-    if (!sessionId) {
-      setSystemPrompt('');
-      applySummary(EMPTY_COMPRESSION);
-      dispatchMessages({ type: 'CLEAR_HISTORY' });
-      setHasMore(false);
-      setIsLoadingMore(false);
-      setLoadError(null);
-      setInitialLoaded(true);
-      return () => {
-        cancelled = true;
-      };
-    }
-    if (skipLoad) {
-      setHasMore(false);
-      setIsLoadingMore(false);
-      setLoadError(null);
-      setInitialLoaded(true);
-      return () => {
-        cancelled = true;
-      };
-    }
-    setSystemPrompt('');
-    applySummary(EMPTY_COMPRESSION);
-    setInitialLoaded(false);
-    setLoadError(null);
-    dispatchMessages({ type: 'CLEAR_HISTORY' });
-    setHasMore(true);
-    const targetSessionId = sessionId;
-    const load = async () => {
-      setIsLoadingMore(true);
-      try {
-        await replyWritesRef.current.get(targetSessionId);
-        if (cancelled) return;
-        const PAGE_SIZE = 30;
-        const BOUNDARY_PAGE_SIZE = 200;
-        const [sessionMeta, firstPage] = await Promise.all([
-          getSessionById(targetSessionId),
-          loadMessagesBySessionPaged(targetSessionId, PAGE_SIZE, 0),
-        ]);
-        if (!sessionMeta) throw new Error(i18n.t('loadHistoryFailed'));
-        let history = firstPage;
-        let gotFullPage = history.length === PAGE_SIZE;
-
-        const boundaryId = sessionMeta?.contextSummary ? sessionMeta?.compressedUntilId || '' : '';
-        while (boundaryId && gotFullPage && !history.some((m) => m && m.id === boundaryId)) {
-          if (
-            isStaleSessionRequest({
-              cancelled,
-              currentVersion: loadVersionRef.current,
-              requestVersion: version,
-              currentSessionId: sessionIdRef.current,
-              requestSessionId: targetSessionId,
-            })
-          ) {
-            return;
-          }
-          const older = await loadMessagesBySessionPaged(
-            targetSessionId,
-            BOUNDARY_PAGE_SIZE,
-            history.length
-          );
-          if (!older.length) {
-            gotFullPage = false;
-            break;
-          }
-          history = [...older, ...history];
-          gotFullPage = older.length === BOUNDARY_PAGE_SIZE;
-        }
-
-        if (
-          isStaleSessionRequest({
-            cancelled,
-            currentVersion: loadVersionRef.current,
-            requestVersion: version,
-            currentSessionId: sessionIdRef.current,
-            requestSessionId: targetSessionId,
-          })
-        ) {
-          return;
-        }
-        applySummary(readSummary(sessionMeta));
-        setSystemPrompt(sessionMeta.systemPrompt || '');
-        dispatchMessages({ type: 'SET_MESSAGES', payload: history });
-        setHasMore(gotFullPage);
-        const last = history[history.length - 1];
-        if (last && !last.isUser && last.interrupted && last.text) {
-          setCanContinue(true);
-        }
-      } catch (error: unknown) {
-        if (
-          !isStaleSessionRequest({
-            cancelled,
-            currentVersion: loadVersionRef.current,
-            requestVersion: version,
-            currentSessionId: sessionIdRef.current,
-            requestSessionId: targetSessionId,
-          })
-        ) {
-          console.error('Error loading initial messages:', error);
-          setLoadError(error);
-        }
-      } finally {
-        if (
-          !isStaleSessionRequest({
-            cancelled,
-            currentVersion: loadVersionRef.current,
-            requestVersion: version,
-            currentSessionId: sessionIdRef.current,
-            requestSessionId: targetSessionId,
-          })
-        ) {
-          setIsLoadingMore(false);
-          setInitialLoaded(true);
-        }
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId, reloadSeq, applySummary]);
-
-  const loadMoreMessages = useCallback(async (): Promise<number> => {
-    if (!sessionId || loadingMoreRef.current || isLoadingMore || !hasMore) return 0;
-    const targetSessionId = sessionId;
-    const version = loadVersionRef.current;
-    loadingMoreRef.current = true;
-    setIsLoadingMore(true);
-    try {
-      const PAGE_SIZE = 30;
-      const olderMessages = await loadMessagesBySessionPaged(
-        targetSessionId,
-        PAGE_SIZE,
-        messages.length
-      );
-      if (
-        isStaleSessionRequest({
-          currentVersion: loadVersionRef.current,
-          requestVersion: version,
-          currentSessionId: sessionIdRef.current,
-          requestSessionId: targetSessionId,
-        })
-      ) {
-        return 0;
-      }
-      setHasMore(olderMessages.length === PAGE_SIZE);
-      if (olderMessages.length > 0) {
-        dispatchMessages({ type: 'PREPEND_MESSAGES', payload: olderMessages });
-      }
-      return olderMessages.length;
-    } catch (error: unknown) {
-      console.error('Error loading older messages:', error);
-      toast.error(i18n.t('loadMoreFailed'));
-      return 0;
-    } finally {
-      if (
-        loadVersionRef.current === version &&
-        sessionIdRef.current === targetSessionId
-      ) {
-        loadingMoreRef.current = false;
-        setIsLoadingMore(false);
-      }
-    }
-  }, [sessionId, isLoadingMore, hasMore, messages.length]);
+  const {
+    hasMore,
+    isLoadingMore,
+    loadError,
+    initialLoaded,
+    loadMoreMessages,
+    retryLoadMessages,
+  } = useSessionHistory({
+    sessionId,
+    messagesLength: messages.length,
+    sessionIdRef,
+    loadVersionRef,
+    skipNextLoadRef,
+    unsavedIdsRef,
+    replyWritesRef,
+    applySummary,
+    setSystemPrompt,
+    setCanContinue,
+    dispatchMessages,
+  });
 
   useEffect(() => {
     return () => {

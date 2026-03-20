@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { CheckCircle2, Trash2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import {
@@ -9,31 +9,24 @@ import {
   ensureKeyCacheReady,
   isServerAccountSession,
 } from '../store/llmConfig';
-import {
-  getBackendLlmProfiles,
-  saveBackendLlmProfiles,
-  testBackendLlmConfig,
-} from '../apis/llm';
+import { getBackendLlmProfiles, saveBackendLlmProfiles } from '../apis/llm';
 import { USE_LOCAL_DATA } from '../constants';
 import { PROVIDER_PRESETS, type ProviderPreset, type VendorPreset } from '../constants/providerPresets';
 import { WebCryptoUnavailableError } from '../utils/keyVault';
 import { isSameOrigin, normalizeCompat } from '../../shared/llmProtocol';
-import { filterChatModels, pickProbeModel } from '../utils/modelList';
+import { filterChatModels } from '../utils/modelList';
 import { toast } from '../utils/toast';
-import {
-  getErrorMessage,
-  getErrorStatus,
-  type LlmProfile,
-  type ReasoningEffort,
-} from '../types';
-import { fetchOpenAiModelIds, probeModelCompletion } from './settings/directClient';
+import { getErrorMessage, getErrorStatus, type LlmProfile, type ReasoningEffort } from '../types';
 import AddProviderPane from './settings/AddProviderPane';
-import CompatSection from './settings/CompatSection';
 import GenerationParamsPane from './settings/GenerationParamsPane';
-import { ProviderFields, TestConnection } from './settings/ProviderFields';
+import ProviderEditorPane from './settings/ProviderEditorPane';
 import SettingsNav, { type SettingsPane } from './settings/SettingsNav';
 import {
-  getResponseErrorCode,
+  backendProfileAdapter,
+  directProfileAdapter,
+  runConnectionProbe,
+} from './settings/profileAdapters';
+import {
   getResponseErrorDetail,
   newCustomId,
   newHostedId,
@@ -41,7 +34,7 @@ import {
   snapshotOf,
   toProfileProvider,
 } from './settings/settingsHelpers';
-import { Button, ConfirmDialog, Dialog, Input, Popconfirm, SegmentedRadio, Select } from './ui';
+import { Button, ConfirmDialog, Dialog } from './ui';
 
 interface ModalNotice {
   kind: 'warning' | 'error';
@@ -72,31 +65,26 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
   const [testState, setTestState] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle');
   const [testMessage, setTestMessage] = useState('');
   const [modelsAutoLoading, setModelsAutoLoading] = useState(false);
-  const lastFetchSigRef = useRef(new Map<string, string>());
+  const lastFetchSigRef = useRef<Map<string, string>>(new Map());
   const [baseline, setBaseline] = useState<string | null>(null);
-  const [notice, setNotice] = useState<ModalNotice | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
-
+  const [notice, setNotice] = useState<ModalNotice | null>(null);
   const verifyAbortRef = useRef<AbortController | null>(null);
 
   const [backendProfiles, setBackendProfiles] = useState<LlmProfile[]>([]);
   const [backendActiveId, setBackendActiveId] = useState('');
   const [backendLoading, setBackendLoading] = useState(false);
   const [backendLoadError, setBackendLoadError] = useState('');
-  const [backendTestState, setBackendTestState] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle');
-  const [backendTestMessage, setBackendTestMessage] = useState('');
-  const [backendModelsLoading, setBackendModelsLoading] = useState(false);
-  const lastBackendFetchSigRef = useRef(new Map<string, string>());
 
   const selected = profiles.find((p) => p.id === selectedId) || null;
   const selectedBackend =
     backendProfiles.find((p) => p.id === backendActiveId) || backendProfiles[0] || null;
-
   const provider = isHostedMode ? 'backend' : 'custom';
-  const nothingConfigured =
-    provider === 'backend'
-      ? !backendProfiles.some((p) => p.apiUrl?.trim())
-      : !profiles.some((p) => p.apiUrl?.trim());
+  const activeAdapter = isHostedMode ? backendProfileAdapter : directProfileAdapter;
+  const activeProfile = isHostedMode ? selectedBackend : selected;
+  const nothingConfigured = isHostedMode
+    ? !backendProfiles.some((p) => p.apiUrl?.trim())
+    : !profiles.some((p) => p.apiUrl?.trim());
 
   const effectiveKey = (profile: LlmProfile): string => {
     if (profile.clearApiKey) return '';
@@ -108,45 +96,50 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     return saved.apiKey;
   };
 
+  const resolveAdapterKey = async (profile: LlmProfile): Promise<string> => {
+    if (isHostedMode) {
+      return profile.clearApiKey ? '' : profile.apiKey?.trim() || '';
+    }
+    await ensureKeyCacheReady();
+    return effectiveKey(profile);
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     const config = getConfig();
     const nextProfiles: LlmProfile[] = config.profiles.map((p) => ({
       ...p,
       apiKey: '',
-      apiKeyMask: p.apiKeyMask || '',
-      hasApiKey: Boolean(p.hasApiKey || p.apiKey),
-      clearApiKey: false,
-      models: [...p.models],
-      enabledModels: [...(p.enabledModels || [])],
       compat: normalizeCompat(p.compat),
+      hasApiKey: Boolean(p.hasApiKey),
+      apiKeyMask: p.apiKeyMask || '',
+      clearApiKey: false,
     }));
     const hosted = isServerAccountSession();
-    const nextSelectedId = hosted ? '' : config.activeProfileId || config.profiles[0]?.id || '';
-    const nextProvider = hosted ? 'backend' : 'custom';
+    const nextSelectedId = config.activeProfileId || nextProfiles[0]?.id || '';
     setProfiles(nextProfiles);
     setSelectedId(nextSelectedId);
     setActivePane('provider');
-    setContextTokens(config.contextTokens);
+    setContextTokens(config.contextTokens || 8000);
     setAutoCompress(Boolean(config.autoCompress));
     setCompressThreshold(config.compressThreshold ?? 0.8);
-    setThink(config.think);
+    setThink(Boolean(config.think));
     setTemperature(config.temperature ?? null);
     setTopP(config.topP ?? null);
     setMaxTokens(config.maxTokens ?? null);
     setReasoningEffort(config.reasoningEffort || 'medium');
     setTestState('idle');
     setTestMessage('');
-    setBackendLoadError('');
     setNotice(null);
     setDiscardOpen(false);
+    setBackendLoadError('');
     setBaseline(
       snapshotOf({
-        provider: nextProvider,
-        contextTokens: config.contextTokens,
+        provider: hosted ? 'backend' : 'custom',
+        contextTokens: config.contextTokens || 8000,
         autoCompress: Boolean(config.autoCompress),
         compressThreshold: config.compressThreshold ?? 0.8,
-        think: config.think,
+        think: Boolean(config.think),
         temperature: config.temperature ?? null,
         topP: config.topP ?? null,
         maxTokens: config.maxTokens ?? null,
@@ -158,12 +151,9 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
       })
     );
     lastFetchSigRef.current = new Map();
-    lastBackendFetchSigRef.current = new Map();
 
     if (hosted && !USE_LOCAL_DATA) {
       setBackendLoading(true);
-      setBackendTestState('idle');
-      setBackendTestMessage('');
       getBackendLlmProfiles()
         .then((res) => {
           const loaded: LlmProfile[] = (res.data?.profiles || []).map((p) => ({
@@ -219,6 +209,12 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
+  useEffect(() => {
+    verifyAbortRef.current?.abort();
+    setTestState('idle');
+    setTestMessage('');
+  }, [selectedId, backendActiveId, isOpen]);
+
   const formSnapshot = snapshotOf({
     provider,
     contextTokens,
@@ -236,9 +232,51 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
   });
   const dirty = baseline !== null && baseline !== formSnapshot;
 
-  const updateSelected = (patch: Partial<LlmProfile>) => {
-    setProfiles((prev) => prev.map((p) => (p.id === selectedId ? { ...p, ...patch } : p)));
+  const resetTest = (clearMsg?: boolean) => {
+    setTestState('idle');
+    if (clearMsg) setTestMessage('');
+  };
+
+  const patchActiveProfile = (patch: Partial<LlmProfile>) => {
+    if (isHostedMode) {
+      const targetId = selectedBackend?.id || backendActiveId;
+      setBackendProfiles((prev) => prev.map((p) => (p.id === targetId ? { ...p, ...patch } : p)));
+    } else {
+      setProfiles((prev) => prev.map((p) => (p.id === selectedId ? { ...p, ...patch } : p)));
+    }
     setNotice(null);
+  };
+
+  const applyFetchedModelsToProfile = (targetId: string, ids: string[], pruneModel: boolean) => {
+    const list = filterChatModels(ids);
+    const updater = (prev: LlmProfile[]) =>
+      prev.map((p) => {
+        if (p.id !== targetId) return p;
+        const enabled = p.enabledModels || [];
+        return {
+          ...p,
+          models: [...new Set([...list, ...enabled])],
+          enabledModels: enabled,
+          ...(pruneModel ? { model: enabled.includes(p.model) ? p.model : enabled[0] || '' } : {}),
+        };
+      });
+    if (isHostedMode) setBackendProfiles(updater);
+    else setProfiles(updater);
+  };
+
+  const autoEnableModelOnProfile = (targetId: string, model: string) => {
+    const updater = (prev: LlmProfile[]) =>
+      prev.map((p) => {
+        if (p.id !== targetId || (p.enabledModels || []).length > 0) return p;
+        return {
+          ...p,
+          models: [...new Set([...(p.models || []), model])],
+          enabledModels: [model],
+          model,
+        };
+      });
+    if (isHostedMode) setBackendProfiles(updater);
+    else setProfiles(updater);
   };
 
   const applyPreset = (preset: ProviderPreset) => {
@@ -266,74 +304,92 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
       ]);
       setSelectedId(preset.id);
     }
-    setTestState('idle');
-    setTestMessage('');
+    resetTest(true);
     setNotice(null);
   };
 
   const addCustomProfile = () => {
-    const customCount = profiles.filter(
-      (p) => !PROVIDER_PRESETS.some((preset) => preset.id === p.id)
-    ).length;
-    if (customCount >= 10) {
-      setNotice({ kind: 'warning', text: t('set.maxCustomProviders') });
-      return;
+    if (isHostedMode) {
+      const id = newHostedId();
+      setBackendProfiles((prev) => [
+        ...prev,
+        {
+          id,
+          name: t('set.customProviderDefaultName'),
+          provider: 'custom',
+          apiUrl: '',
+          apiKey: '',
+          apiKeyMask: '',
+          hasApiKey: false,
+          clearApiKey: false,
+          models: [],
+          enabledModels: [],
+          model: '',
+          compat: {},
+        },
+      ]);
+      setBackendActiveId(id);
+    } else {
+      const customCount = profiles.filter(
+        (p) => !PROVIDER_PRESETS.some((preset) => preset.id === p.id)
+      ).length;
+      if (customCount >= 10) {
+        setNotice({ kind: 'warning', text: t('set.maxCustomProviders') });
+        return;
+      }
+      const id = newCustomId();
+      setProfiles((prev) => [
+        ...prev,
+        {
+          id,
+          name: t('set.customProviderDefaultName'),
+          provider: 'custom',
+          apiFormat: '',
+          apiUrl: '',
+          apiKey: '',
+          apiKeyMask: '',
+          hasApiKey: false,
+          clearApiKey: false,
+          models: [],
+          enabledModels: [],
+          model: '',
+          compat: {},
+        },
+      ]);
+      setSelectedId(id);
     }
-    const id = newCustomId();
-    setProfiles((prev) => [
-      ...prev,
-      {
-        id,
-        name: t('set.customProviderDefaultName'),
-        provider: 'custom',
-        apiFormat: '',
-        apiUrl: '',
-        apiKey: '',
-        apiKeyMask: '',
-        hasApiKey: false,
-        clearApiKey: false,
-        models: [],
-        enabledModels: [],
-        model: '',
-        compat: {},
-      },
-    ]);
-    setSelectedId(id);
     setActivePane('provider');
-    setTestState('idle');
-    setTestMessage('');
+    resetTest(true);
     setNotice(null);
   };
 
-  const removeSelected = () => {
-    setProfiles((prev) => {
-      const next = prev.filter((p) => p.id !== selectedId);
-      setSelectedId(next[0]?.id || '');
-      return next;
-    });
-    setTestState('idle');
-    setTestMessage('');
+  const removeActiveProfile = () => {
+    if (!activeProfile) return;
+    const targetId = activeProfile.id;
+    if (isHostedMode) {
+      setBackendProfiles((prev) => {
+        const next = prev.filter((p) => p.id !== targetId);
+        setBackendActiveId(next[0]?.id || '');
+        return next;
+      });
+    } else {
+      setProfiles((prev) => {
+        const next = prev.filter((p) => p.id !== targetId);
+        setSelectedId(next[0]?.id || '');
+        return next;
+      });
+    }
+    resetTest(true);
     setNotice(null);
-  };
-
-  const applyFetchedModels = (ids: string[]) => {
-    const list = filterChatModels(ids);
-    setProfiles((prev) =>
-      prev.map((p) => {
-        if (p.id !== selectedId) return p;
-        const enabled = p.enabledModels || [];
-        return {
-          ...p,
-          models: [...new Set([...list, ...enabled])],
-          enabledModels: enabled,
-          model: enabled.includes(p.model) ? p.model : enabled[0] || '',
-        };
-      })
-    );
   };
 
   const handleTest = async () => {
-    if (!selected) return;
+    if (!activeProfile) return;
+    if (isHostedMode && !activeProfile.apiUrl?.trim()) {
+      setNotice({ kind: 'warning', text: t('set.fillApiUrlFirst') });
+      return;
+    }
+    setNotice(null);
     setTestState('testing');
     setTestMessage('');
 
@@ -341,308 +397,60 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     const controller = new AbortController();
     verifyAbortRef.current = controller;
 
-    await ensureKeyCacheReady();
+    const apiKey = await resolveAdapterKey(activeProfile);
     if (controller.signal.aborted) return;
-    const apiKey = effectiveKey(selected);
-    let fetchedIds: string[] = [];
-    let modelsError: unknown = null;
-    try {
-      fetchedIds = await fetchOpenAiModelIds(
-        selected.apiUrl,
-        apiKey,
-        selected.apiFormat || selected.provider,
-        selected.compat,
-        controller.signal
-      );
-      if (controller.signal.aborted) return;
-      if (fetchedIds.length > 0) {
-        applyFetchedModels(fetchedIds);
-        lastFetchSigRef.current.set(
-          selected.id,
-          `${selected.apiUrl.trim()}|${apiKey}|${JSON.stringify(normalizeCompat(selected.compat))}`
-        );
-      }
-    } catch (error: unknown) {
-      if (controller.signal.aborted) return;
-      modelsError = error;
-    }
 
-    const preset = PROVIDER_PRESETS.find((p) => p.id === selected.id);
-    const modelToProbe = pickProbeModel({
-      selectedModel: selected.model,
-      enabledModels: selected.enabledModels,
-      fetchedIds,
+    const preset = !isHostedMode ? PROVIDER_PRESETS.find((p) => p.id === activeProfile.id) : undefined;
+    const result = await runConnectionProbe({
+      adapter: activeAdapter,
+      profile: activeProfile,
+      apiKey,
       fallbackModels: preset?.fallbackModels,
+      signal: controller.signal,
+      t,
     });
-    if (!modelToProbe) {
-      if (modelsError) {
-        setTestState('fail');
-        setTestMessage(t('set.connFailedBrowser', { msg: getErrorMessage(modelsError) }));
-      } else {
-        setTestState('ok');
-        setTestMessage(t('set.connOkNoModel'));
-      }
-      return;
-    }
+    if (!result || controller.signal.aborted) return;
 
-    try {
-      const elapsedMs = await probeModelCompletion(
-        selected.apiUrl,
-        apiKey,
-        modelToProbe,
-        controller.signal,
-        selected.apiFormat || selected.provider,
-        selected.compat
-      );
-      if (controller.signal.aborted) return;
-      const needAutoEnable = !(selected.enabledModels || []).length;
-      if (needAutoEnable) {
-        const targetId = selected.id;
-        setProfiles((prev) =>
-          prev.map((p) => {
-            if (p.id !== targetId || (p.enabledModels || []).length > 0) return p;
-            return {
-              ...p,
-              models: [...new Set([...(p.models || []), modelToProbe])],
-              enabledModels: [modelToProbe],
-              model: modelToProbe,
-            };
-          })
-        );
-      }
-      setTestState('ok');
-      setTestMessage(
-        needAutoEnable
-          ? t('set.modelUsableAutoEnabled', { model: modelToProbe, ms: elapsedMs })
-          : t('set.modelUsable', { model: modelToProbe, ms: elapsedMs })
-      );
-    } catch (error: unknown) {
-      if (controller.signal.aborted) return;
-      setTestState('fail');
-      setTestMessage(
-        modelsError
-          ? t('set.connFailedBrowser', { msg: getErrorMessage(error) })
-          : t('set.modelCallFailed', { model: modelToProbe, msg: getErrorMessage(error) })
-      );
+    if (result.fetchedIds.length > 0) {
+      applyFetchedModelsToProfile(activeProfile.id, result.fetchedIds, !isHostedMode);
     }
+    if (result.fetchSig) {
+      lastFetchSigRef.current.set(`${activeAdapter.mode}:${activeProfile.id}`, result.fetchSig);
+    }
+    if (result.autoEnableModel) {
+      autoEnableModelOnProfile(activeProfile.id, result.autoEnableModel);
+    }
+    setTestState(result.state);
+    setTestMessage(result.message);
   };
 
-  useEffect(() => {
-    verifyAbortRef.current?.abort();
-    setTestState('idle');
-    setTestMessage('');
-  }, [selectedId, backendActiveId, isOpen]);
-
   const loadModelsOnDemand = async () => {
-    if (provider !== 'custom' || !selected) return;
-    const base = selected.apiUrl?.trim();
-    if (!base) return;
-    await ensureKeyCacheReady();
-    const apiKey = effectiveKey(selected);
-    const sig = `${base}|${apiKey}|${JSON.stringify(normalizeCompat(selected.compat))}`;
-    if (sig === lastFetchSigRef.current.get(selected.id)) return;
+    if (!activeProfile || (isHostedMode && USE_LOCAL_DATA)) return;
+    if (!activeProfile.apiUrl?.trim()) return;
+    const apiKey = await resolveAdapterKey(activeProfile);
+    const cacheKey = `${activeAdapter.mode}:${activeProfile.id}`;
+    const sig = activeAdapter.getFetchSignature(activeProfile, apiKey);
+    if (sig === lastFetchSigRef.current.get(cacheKey)) return;
 
     setModelsAutoLoading(true);
     try {
-      const ids = await fetchOpenAiModelIds(
-        selected.apiUrl,
-        apiKey,
-        selected.apiFormat || selected.provider,
-        selected.compat
-      );
-      lastFetchSigRef.current.set(selected.id, sig);
-      if (ids.length) {
-        applyFetchedModels(ids);
+      const rawIds = await activeAdapter.fetchModels(activeProfile, apiKey);
+      lastFetchSigRef.current.set(cacheKey, sig);
+      const ids = isHostedMode ? filterChatModels(rawIds) : rawIds;
+      if (ids.length > 0) {
+        applyFetchedModelsToProfile(activeProfile.id, ids, !isHostedMode);
         setTestState('ok');
         setTestMessage(t('set.modelsFetched', { n: ids.length }));
       }
-    } catch {
-      lastFetchSigRef.current.set(selected.id, sig);
+    } catch (error: unknown) {
+      if (isHostedMode) {
+        setTestState('fail');
+        setTestMessage(t('set.connFailed', { msg: getErrorMessage(error) }));
+      } else {
+        lastFetchSigRef.current.set(cacheKey, sig);
+      }
     } finally {
       setModelsAutoLoading(false);
-    }
-  };
-
-  const updateSelectedBackend = (patch: Partial<LlmProfile>) => {
-    setBackendProfiles((prev) =>
-      prev.map((p) => (p.id === (selectedBackend?.id || backendActiveId) ? { ...p, ...patch } : p))
-    );
-    setNotice(null);
-  };
-
-  const addBackendProfile = () => {
-    const id = newHostedId();
-    setBackendProfiles((prev) => [
-      ...prev,
-      {
-        id,
-        name: t('set.customProviderDefaultName'),
-        provider: 'custom',
-        apiUrl: '',
-        apiKey: '',
-        apiKeyMask: '',
-        hasApiKey: false,
-        clearApiKey: false,
-        models: [],
-        enabledModels: [],
-        model: '',
-        compat: {},
-      },
-    ]);
-    setBackendActiveId(id);
-    setActivePane('provider');
-    setBackendTestState('idle');
-    setBackendTestMessage('');
-    setNotice(null);
-  };
-
-  const removeSelectedBackend = () => {
-    if (!selectedBackend) return;
-    setBackendProfiles((prev) => {
-      const next = prev.filter((p) => p.id !== selectedBackend.id);
-      setBackendActiveId(next[0]?.id || '');
-      return next;
-    });
-    setBackendTestState('idle');
-    setBackendTestMessage('');
-    setNotice(null);
-  };
-
-  const loadBackendModelsOnDemand = async () => {
-    if (provider !== 'backend' || USE_LOCAL_DATA || !selectedBackend) return;
-    const base = selectedBackend.apiUrl?.trim();
-    if (!base) return;
-    const compatPayload = normalizeCompat(selectedBackend.compat);
-    const sig = `${base}|${selectedBackend.clearApiKey ? 'cleared' : selectedBackend.apiKey?.trim() || ''}|${selectedBackend.provider}|${JSON.stringify(compatPayload)}`;
-    if (sig === lastBackendFetchSigRef.current.get(selectedBackend.id)) return;
-
-    setBackendModelsLoading(true);
-    try {
-      const res = await testBackendLlmConfig({
-        apiUrl: base,
-        apiKey: selectedBackend.clearApiKey ? '' : selectedBackend.apiKey?.trim() || '',
-        clearApiKey: selectedBackend.clearApiKey,
-        provider: selectedBackend.provider,
-        profileId: selectedBackend.id,
-        compat: compatPayload,
-      });
-      lastBackendFetchSigRef.current.set(selectedBackend.id, sig);
-      const ids = filterChatModels(
-        (res.data?.data || [])
-          .map((m) => m.id)
-          .filter((id): id is string => typeof id === 'string' && Boolean(id))
-      );
-      if (ids.length) {
-        const targetId = selectedBackend.id;
-        setBackendProfiles((prev) =>
-          prev.map((p) =>
-            p.id === targetId
-              ? { ...p, models: [...new Set([...ids, ...(p.enabledModels || [])])] }
-              : p
-          )
-        );
-        setBackendTestState('ok');
-        setBackendTestMessage(t('set.modelsFetched', { n: ids.length }));
-      }
-    } catch (error: unknown) {
-      setBackendTestState('fail');
-      setBackendTestMessage(t('set.connFailed', { msg: getErrorMessage(error) }));
-    } finally {
-      setBackendModelsLoading(false);
-    }
-  };
-
-  const handleBackendTest = async () => {
-    if (!selectedBackend?.apiUrl?.trim()) {
-      setNotice({ kind: 'warning', text: t('set.fillApiUrlFirst') });
-      return;
-    }
-    setNotice(null);
-    setBackendTestState('testing');
-    setBackendTestMessage('');
-    const targetId = selectedBackend.id;
-    const apiUrlTrimmed = selectedBackend.apiUrl.trim();
-    const apiKeyTrimmed = selectedBackend.clearApiKey ? '' : selectedBackend.apiKey?.trim() || '';
-    try {
-      let fetchedIds: string[] = [];
-      let listError: unknown = null;
-      try {
-        const res = await testBackendLlmConfig({
-          apiUrl: apiUrlTrimmed,
-          apiKey: apiKeyTrimmed,
-          clearApiKey: selectedBackend.clearApiKey,
-          provider: selectedBackend.provider,
-          profileId: targetId,
-          compat: normalizeCompat(selectedBackend.compat),
-        });
-        fetchedIds = filterChatModels(
-          (res.data?.data || [])
-            .map((m) => m.id)
-            .filter((id): id is string => typeof id === 'string' && Boolean(id))
-        );
-        if (fetchedIds.length > 0) {
-          setBackendProfiles((prev) =>
-            prev.map((p) =>
-              p.id === targetId
-                ? { ...p, models: [...new Set([...fetchedIds, ...(p.enabledModels || [])])] }
-                : p
-            )
-          );
-        }
-      } catch (error: unknown) {
-        if (getResponseErrorCode(error) === 'UPSTREAM_AUTH_FAILED' || getErrorStatus(error) === 401) {
-          throw error;
-        }
-        listError = error;
-      }
-
-      const modelToProbe = pickProbeModel({
-        selectedModel: selectedBackend.model,
-        enabledModels: selectedBackend.enabledModels,
-        fetchedIds,
-      });
-      if (modelToProbe) {
-        const probe = await testBackendLlmConfig({
-          apiUrl: apiUrlTrimmed,
-          apiKey: apiKeyTrimmed,
-          clearApiKey: selectedBackend.clearApiKey,
-          model: modelToProbe,
-          provider: selectedBackend.provider,
-          profileId: targetId,
-          compat: normalizeCompat(selectedBackend.compat),
-        });
-        const needAutoEnable = !(selectedBackend.enabledModels || []).length;
-        if (needAutoEnable) {
-          setBackendProfiles((prev) =>
-            prev.map((p) =>
-              p.id === targetId
-                ? {
-                    ...p,
-                    models: [...new Set([...(p.models || []), modelToProbe])],
-                    enabledModels: [modelToProbe],
-                    model: modelToProbe,
-                  }
-                : p
-            )
-          );
-        }
-        setBackendTestState('ok');
-        setBackendTestMessage(
-          needAutoEnable
-            ? t('set.modelUsableAutoEnabled', { model: modelToProbe, ms: probe.data?.elapsedMs ?? '?' })
-            : t('set.modelUsable', { model: modelToProbe, ms: probe.data?.elapsedMs ?? '?' })
-        );
-      } else if (listError) {
-        throw listError;
-      } else {
-        setBackendTestState('ok');
-        setBackendTestMessage(
-          fetchedIds.length > 0 ? t('set.connOkWithModels', { n: fetchedIds.length }) : t('set.connOkNoModel')
-        );
-      }
-    } catch (error: unknown) {
-      setBackendTestState('fail');
-      setBackendTestMessage(t('set.connFailed', { msg: getResponseErrorDetail(error, '') }));
     }
   };
 
@@ -650,6 +458,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     const isOllamaVendor = vendor.providerType === 'ollama';
     const isAnthropicVendor = vendor.providerType === 'anthropic';
     setNotice(null);
+
     if (isHostedMode) {
       const vUrl = normalizeVendorUrl(vendor.hostedApiUrl, isOllamaVendor);
       const existing = backendProfiles.find((p) => {
@@ -687,8 +496,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
         setBackendActiveId(id);
       }
       setActivePane('provider');
-      setBackendTestState('idle');
-      setBackendTestMessage('');
+      resetTest(true);
       return;
     }
 
@@ -749,8 +557,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
       setSelectedId(vendor.id);
     }
     setActivePane('provider');
-    setTestState('idle');
-    setTestMessage('');
+    resetTest(true);
   };
 
   const handleSave = async () => {
@@ -905,16 +712,8 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     activePane === 'provider' && !activeProviderId && !backendLoading && !backendLoadError
       ? 'add'
       : activePane;
-  const labelCls = `block text-xs font-medium ${classes.mutedText}`;
-  const successTextCls = classes.accentText;
-  const errorTextCls = isDark ? 'text-red-400' : 'text-red-600';
-
-  const selectedPreset = selected ? PROVIDER_PRESETS.find((p) => p.id === selected.id) : null;
-  const isSelectedLocalOllama = selected
-    ? selected.provider
-      ? selected.provider === 'ollama'
-      : selected.id === 'ollama' || selected.id === 'vendor-ollama'
-    : false;
+  const selectedPreset =
+    !isHostedMode && selected ? PROVIDER_PRESETS.find((p) => p.id === selected.id) : null;
   const providerChips = (isHostedMode ? backendProfiles : profiles).map((profile) => {
     const preset = !isHostedMode ? PROVIDER_PRESETS.find((p) => p.id === profile.id) : null;
     return {
@@ -928,13 +727,9 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
   const handleSelectChip = (id: string) => {
     setActivePane('provider');
     setNotice(null);
-    if (isHostedMode) {
-      setBackendActiveId(id);
-      setBackendTestState('idle');
-      setBackendTestMessage('');
-    } else {
-      setSelectedId(id);
-    }
+    if (isHostedMode) setBackendActiveId(id);
+    else setSelectedId(id);
+    resetTest(true);
   };
 
   const noticeClass =
@@ -959,11 +754,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
         title={t('settings')}
         footer={
           <div className="flex items-center justify-between gap-3">
-            <span
-              className={`inline-flex items-center gap-2 text-xs ${
-                dirty ? classes.accentText : classes.mutedText
-              }`}
-            >
+            <span className={`inline-flex items-center gap-2 text-xs ${dirty ? classes.accentText : classes.mutedText}`}>
               {dirty ? (
                 <span className="h-2 w-2 rounded-full bg-current" />
               ) : (
@@ -999,10 +790,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
             className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-5"
           >
             {notice && (
-              <div
-                role="alert"
-                className={`mb-3 rounded-[10px] border px-3 py-2 text-xs leading-5 ${noticeClass}`}
-              >
+              <div role="alert" className={`mb-3 rounded-[10px] border px-3 py-2 text-xs leading-5 ${noticeClass}`}>
                 {notice.text}
               </div>
             )}
@@ -1031,212 +819,26 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
               <AddProviderPane
                 showDemoHint={!isHostedMode && !profiles.length}
                 onAddVendor={addVendorProfile}
-                onAddCustom={isHostedMode ? addBackendProfile : addCustomProfile}
+                onAddCustom={addCustomProfile}
               />
             ) : (
-              <div className="space-y-4">
-                {provider === 'custom' && selected && (
-                  <div className="space-y-3.5">
-                    {!selectedPreset && (
-                      <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
-                        <Input
-                          aria-label={t('set.providerNamePlaceholder')}
-                          value={selected.name}
-                          onChange={(e) => updateSelected({ name: e.target.value })}
-                          placeholder={t('set.providerNamePlaceholder')}
-                        />
-                        <Popconfirm
-                          title={t('set.deleteProviderConfirm', { name: selected.name })}
-                          onConfirm={removeSelected}
-                          okText={t('delete')}
-                          cancelText={t('cancel')}
-                        >
-                          <button
-                            type="button"
-                            className={`sm:order-last inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 rounded-[8px] px-1 text-xs ${classes.focusRing} ${errorTextCls}`}
-                          >
-                            <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
-                          </button>
-                        </Popconfirm>
-                        <Select
-                          aria-label={t('set.apiFormatLabel')}
-                          value={
-                            selected.apiFormat === 'anthropic' || selected.provider === 'anthropic'
-                              ? 'anthropic'
-                              : isSelectedLocalOllama
-                                ? 'ollama'
-                                : 'openai'
-                          }
-                          onChange={(val) => {
-                            if (val === 'anthropic') {
-                              updateSelected({ apiFormat: 'anthropic', provider: 'anthropic' });
-                            } else if (val === 'ollama') {
-                              updateSelected({ apiFormat: '', provider: 'ollama' });
-                            } else {
-                              updateSelected({ apiFormat: '', provider: 'custom' });
-                            }
-                          }}
-                          wrapperClassName="max-sm:col-span-2 w-full"
-                          options={[
-                            { value: 'openai', label: t('set.openaiCompatible') },
-                            { value: 'anthropic', label: t('set.anthropicNative') },
-                            { value: 'ollama', label: t('set.ollamaProvider') },
-                          ]}
-                        />
-                      </div>
-                    )}
-
-                    <ProviderFields
-                      profile={selected}
-                      onPatch={updateSelected}
-                      onResetTest={(clearMsg) => {
-                        setTestState('idle');
-                        if (clearMsg) setTestMessage('');
-                      }}
-                      apiUrlPlaceholder={
-                        selectedPreset?.placeholder ||
-                        (isSelectedLocalOllama
-                          ? 'http://localhost:11434/v1'
-                          : selected.apiFormat === 'anthropic' || selected.provider === 'anthropic'
-                            ? 'https://api.anthropic.com/v1'
-                            : 'https://api.openai.com/v1')
-                      }
-                      keyWarning={
-                        !import.meta.env.DEV &&
-                        !USE_LOCAL_DATA && (
-                          <p
-                            className={`text-[11px] leading-relaxed ${
-                              isDark ? 'text-amber-300/90' : 'text-amber-700'
-                            }`}
-                          >
-                            {t('set.directProdWarning')}
-                          </p>
-                        )
-                      }
-                      modelsLoading={modelsAutoLoading}
-                      onOpenModels={() => void loadModelsOnDemand()}
-                    />
-
-                    <TestConnection
-                      onTest={() => void handleTest()}
-                      state={testState}
-                      message={testMessage}
-                      disabled={!selected.apiUrl?.trim()}
-                      successCls={successTextCls}
-                      errorCls={errorTextCls}
-                    />
-
-                    {!isSelectedLocalOllama && (
-                      <CompatSection
-                        profile={selected}
-                        profileKey={`custom:${selected.id}`}
-                        isOpen={isOpen}
-                        resetSignal={false}
-                        onPatch={updateSelected}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {provider === 'backend' && (
-                  <div className="space-y-4">
-                    {backendLoadError && (
-                      <div role="alert" className={`text-sm ${errorTextCls}`}>
-                        {backendLoadError}
-                      </div>
-                    )}
-
-                    {selectedBackend && (
-                      <div className="space-y-3.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex-1 max-w-xs">
-                            <Input
-                              aria-label={t('set.providerNamePlaceholder')}
-                              value={selectedBackend.name}
-                              onChange={(e) => updateSelectedBackend({ name: e.target.value })}
-                              placeholder={t('set.providerNamePlaceholder')}
-                              disabled={backendLoading}
-                            />
-                          </div>
-                          {backendProfiles.length > 1 && (
-                            <Popconfirm
-                              title={t('set.deleteProviderConfirm', { name: selectedBackend.name })}
-                              onConfirm={removeSelectedBackend}
-                              okText={t('delete')}
-                              cancelText={t('cancel')}
-                            >
-                              <button
-                                type="button"
-                                className={`inline-flex min-h-9 items-center gap-1 rounded-[8px] px-1 text-xs shrink-0 ${classes.focusRing} ${errorTextCls}`}
-                              >
-                                <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
-                              </button>
-                            </Popconfirm>
-                          )}
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className={labelCls}>{t('set.apiFormatLabel')}</label>
-                          <SegmentedRadio
-                            ariaLabel={t('set.apiFormatLabel')}
-                            value={selectedBackend.provider || 'custom'}
-                            onChange={(val) => {
-                              updateSelectedBackend({ provider: toProfileProvider(val) });
-                              setBackendTestState('idle');
-                            }}
-                            disabled={backendLoading}
-                            options={[
-                              { value: 'custom', label: t('set.openaiCompatible') },
-                              { value: 'anthropic', label: t('set.anthropicNative') },
-                              { value: 'ollama', label: t('set.ollamaProvider') },
-                            ]}
-                          />
-                        </div>
-
-                        <ProviderFields
-                          profile={selectedBackend}
-                          onPatch={updateSelectedBackend}
-                          onResetTest={(clearMsg) => {
-                            setBackendTestState('idle');
-                            if (clearMsg) setBackendTestMessage('');
-                          }}
-                          apiUrlPlaceholder={
-                            selectedBackend.provider === 'anthropic'
-                              ? 'https://api.anthropic.com/v1'
-                              : selectedBackend.provider === 'ollama'
-                                ? 'http://localhost:11434'
-                                : 'https://api.openai.com/v1'
-                          }
-                          keySavedLabel={t('set.keySavedOnServer')}
-                          modelsLoading={backendModelsLoading}
-                          onOpenModels={() => void loadBackendModelsOnDemand()}
-                          disabled={backendLoading}
-                        />
-
-                        <TestConnection
-                          onTest={() => void handleBackendTest()}
-                          state={backendTestState}
-                          message={backendTestMessage}
-                          disabled={!selectedBackend.apiUrl?.trim() || backendLoading}
-                          successCls={successTextCls}
-                          errorCls={errorTextCls}
-                        />
-
-                        {selectedBackend.provider !== 'ollama' && (
-                          <CompatSection
-                            profile={selectedBackend}
-                            profileKey={`backend:${selectedBackend.id}`}
-                            isOpen={isOpen}
-                            resetSignal={backendLoading}
-                            onPatch={updateSelectedBackend}
-                            disabled={backendLoading}
-                          />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <ProviderEditorPane
+                mode={activeAdapter.mode}
+                isOpen={isOpen}
+                profile={activeProfile}
+                preset={selectedPreset}
+                canDelete={isHostedMode ? backendProfiles.length > 1 : true}
+                disabled={isHostedMode && backendLoading}
+                loadError={isHostedMode ? backendLoadError : ''}
+                testState={testState}
+                testMessage={testMessage}
+                modelsLoading={modelsAutoLoading}
+                onPatch={patchActiveProfile}
+                onDelete={removeActiveProfile}
+                onResetTest={resetTest}
+                onOpenModels={() => void loadModelsOnDemand()}
+                onTest={() => void handleTest()}
+              />
             )}
           </div>
         </div>
