@@ -51,11 +51,20 @@ router.post('/', (req: Request, res: Response) => {
   res.json({ session });
 });
 
+const MAX_IMPORT_SESSIONS = 500;
+
+const parseStrictNonNegInt = (raw: unknown, fallback: number): number =>
+  typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : fallback;
+
 router.post('/import', (req: Request, res: Response) => {
   const body = isRecord(req.body) ? req.body : {};
   const { sessions } = body;
   if (!Array.isArray(sessions)) {
     res.status(400).json({ message: 'sessions 必须是数组' });
+    return;
+  }
+  if (sessions.length > MAX_IMPORT_SESSIONS) {
+    res.status(400).json({ message: `单次最多导入 ${MAX_IMPORT_SESSIONS} 个会话，请分批导入` });
     return;
   }
   const result = importChatSessions(req.session.userId!, sessions);
@@ -116,10 +125,8 @@ router.get('/:id/messages', (req: Request, res: Response) => {
     res.json({ messages });
     return;
   }
-  const rawLimit = typeof req.query.limit === 'string' ? req.query.limit : '';
-  const rawOffset = typeof req.query.offset === 'string' ? req.query.offset : '';
-  const limit = Math.min(Math.max(parseInt(rawLimit, 10) || 30, 1), 200);
-  const offset = Math.max(parseInt(rawOffset, 10) || 0, 0);
+  const limit = Math.min(Math.max(parseStrictNonNegInt(req.query.limit, 30), 1), 200);
+  const offset = parseStrictNonNegInt(req.query.offset, 0);
   const messages = getChatMessagesPaged(req.session.userId!, req.params.id, limit, offset);
   if (!messages) {
     res.status(404).json({ message: '会话不存在' });

@@ -1621,3 +1621,39 @@ test('摘要仅接受当前版本和同会话边界，修改已压缩历史时�
   }
   assert.deepEqual(await request(other), otherState);
 });
+
+test('畸形 JSON 返回 400 JSON、/import 限制单次会话数量、limit 参数严格校验', async () => {
+  const badJsonRes = await fetch(`${base}/auths/signin`, {
+    method: 'POST',
+    headers: json,
+    body: '{broken',
+  });
+  assert.equal(badJsonRes.status, 400);
+  const badJsonBody = await asJson<{ message?: string }>(badJsonRes);
+  assert.match(badJsonBody.message || '', /JSON/);
+
+  const su = await fetch(`${base}/auths/signup`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ name: 'lim', email: 'lim@e.com', password: 'secret1' }),
+  });
+  const cookie = cookieOf(su);
+  const tooMany = Array.from({ length: 501 }, (_, i) => ({ id: `imp-${i}`, title: `t-${i}`, messages: [] }));
+  const importRes = await fetch(`${base}/chats/import`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({ sessions: tooMany }),
+  });
+  assert.equal(importRes.status, 400);
+
+  const created = await fetch(`${base}/chats`, {
+    method: 'POST',
+    headers: { ...json, Cookie: cookie },
+    body: JSON.stringify({ title: 'strict-limit' }),
+  });
+  const { session } = await asJson<{ session: { id: string } }>(created);
+  const msgRes = await fetch(`${base}/chats/${session.id}/messages?limit=30abc&offset=-5`, {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(msgRes.status, 200);
+});

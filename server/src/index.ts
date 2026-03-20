@@ -5,6 +5,7 @@ import session from 'express-session';
 import type { AddressInfo } from 'node:net';
 import { SqliteSessionStore } from './sessionStore.js';
 import { validateEncryptionKey } from './crypto.js';
+import { db } from './db.js';
 import authRoutes from './routes/auth.js';
 import llmRoutes from './routes/llm.js';
 import chatRoutes from './routes/chats.js';
@@ -30,6 +31,9 @@ if (isProduction) {
 }
 if (!sessionSecret) {
   console.warn('[warn] 未设置 SESSION_SECRET，使用临时开发密钥——仅限本地开发，切勿用于生产');
+}
+if (isProduction && process.env.COOKIE_SECURE !== 'true') {
+  console.warn('[warn] 生产环境在 HTTPS 下部署时请设置 COOKIE_SECURE=true');
 }
 
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
@@ -86,7 +90,16 @@ app.use((err: HttpErrorLike, _req: Request, res: Response, next: NextFunction) =
     res.status(413).json({ message: '请求体过大，请减少附件或分批导入' });
     return;
   }
-  next(err);
+  if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err?.status === 400)) {
+    res.status(400).json({ message: '请求体 JSON 格式错误' });
+    return;
+  }
+  console.error('[error] 未处理的请求错误:', err);
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  res.status(500).json({ message: '服务器内部错误，请稍后重试' });
 });
 
 const rawPort = process.env.PORT?.trim();
@@ -96,4 +109,24 @@ export const server = app.listen(port, () => {
   const addr = server.address() as AddressInfo | null;
   console.log(`multi-model-chat server listening on http://localhost:${addr?.port ?? port}`);
 });
+
+let shuttingDown = false;
+const shutdown = (signal: string) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[info] 收到 ${signal}，正在关闭服务...`);
+  const forceExit = setTimeout(() => process.exit(1), 10_000);
+  if (typeof forceExit.unref === 'function') forceExit.unref();
+  server.close(() => {
+    try {
+      db.close();
+    } catch {
+      // Already closed.
+    }
+    process.exit(0);
+  });
+};
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
+
 export { app };

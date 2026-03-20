@@ -3,26 +3,22 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { findUserByEmail, findUserById, insertUser } from '../db.js';
 import { requireAuth } from '../middleware/requireAuth.js';
-import { createRateLimiter } from '../middleware/rateLimit.js';
+import { asyncHandler } from '../middleware/asyncHandler.js';
+import { createRateLimiter, envPositiveInt } from '../middleware/rateLimit.js';
 import { isRecord, type PublicUser, type UserRow } from '../types.js';
 
 const router = Router();
 
-const envInt = (name: string, fallback: number): number => {
-  const n = Number(process.env[name]);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
-};
-
 const signinLimiter = createRateLimiter({
-  windowMs: envInt('AUTH_SIGNIN_WINDOW_MS', 15 * 60 * 1000),
-  max: envInt('AUTH_SIGNIN_MAX', 10),
+  windowMs: envPositiveInt('AUTH_SIGNIN_WINDOW_MS', 15 * 60 * 1000),
+  max: envPositiveInt('AUTH_SIGNIN_MAX', 10),
   keyFn: (req) => req.ip || 'unknown',
   message: '登录尝试过于频繁',
 });
 
 const signupLimiter = createRateLimiter({
-  windowMs: envInt('AUTH_SIGNUP_WINDOW_MS', 60 * 60 * 1000),
-  max: envInt('AUTH_SIGNUP_MAX', 5),
+  windowMs: envPositiveInt('AUTH_SIGNUP_WINDOW_MS', 60 * 60 * 1000),
+  max: envPositiveInt('AUTH_SIGNUP_MAX', 5),
   keyFn: (req) => req.ip || 'unknown',
   message: '注册尝试过于频繁',
 });
@@ -47,7 +43,7 @@ const establishSession = (req: Request, res: Response, user: UserRow): void => {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-router.post('/signup', signupLimiter, async (req: Request, res: Response) => {
+router.post('/signup', signupLimiter, asyncHandler(async (req: Request, res: Response) => {
   const body = isRecord(req.body) ? req.body : {};
   const { name, email, password, profile_image_url = '' } = body;
 
@@ -102,9 +98,9 @@ router.post('/signup', signupLimiter, async (req: Request, res: Response) => {
   }
 
   establishSession(req, res, user);
-});
+}));
 
-router.post('/signin', signinLimiter, async (req: Request, res: Response) => {
+router.post('/signin', signinLimiter, asyncHandler(async (req: Request, res: Response) => {
   const body = isRecord(req.body) ? req.body : {};
   const { email, password } = body;
   if (typeof email !== 'string' || !email.trim()) {
@@ -130,7 +126,7 @@ router.post('/signin', signinLimiter, async (req: Request, res: Response) => {
   }
 
   establishSession(req, res, user);
-});
+}));
 
 router.post('/signout', (req: Request, res: Response) => {
   req.session.destroy(() => {

@@ -6,6 +6,7 @@ export const createStreamWriter = (res: Response, apiKey: string) => {
   const secret = apiKey?.trim() || '';
   const pending = new Map<string, { index: number | string; field: string; text: string }>();
   const write = (data: unknown): void => {
+    if (res.destroyed || res.writableEnded) return;
     const json = JSON.stringify(data, (_key, value: unknown) =>
       typeof value === 'string' && secret.length >= 6 ? value.replaceAll(secret, '[REDACTED]') : value
     );
@@ -95,7 +96,7 @@ export async function forwardStream(
         return;
       }
       if (data.startsWith(':')) {
-        res.write(': keep-alive\n\n');
+        if (!res.destroyed && !res.writableEnded) res.write(': keep-alive\n\n');
         return;
       }
       if (data.startsWith('data:')) data = data.slice(5).trim();
@@ -187,7 +188,7 @@ export async function forwardStream(
     if (finished) await reader.cancel().catch(() => {});
     if (!finished && (errorEvent || !hasFinishReason)) fail('上游连接中断，回复不完整');
     flush();
-    res.end('data: [DONE]\n\n');
+    if (!res.destroyed && !res.writableEnded) res.end('data: [DONE]\n\n');
   } finally {
     reader.releaseLock();
   }

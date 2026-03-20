@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, RequestHandler, Response } from 'express';
-import { createRateLimiter } from '../src/middleware/rateLimit.js';
+import { createRateLimiter, envPositiveInt } from '../src/middleware/rateLimit.js';
 
 interface MockResponse {
   headers: Record<string, string>;
@@ -90,4 +90,37 @@ test('响应头暴露配额余量', () => {
   const { res } = hit(limiter, 'q');
   assert.equal(res.headers['X-RateLimit-Limit'], '5');
   assert.equal(res.headers['X-RateLimit-Remaining'], '4');
+});
+
+test('达到上限后即使触发 429 也会清理过期或最旧条目，避免内存无限增长', async () => {
+  const limiter = createRateLimiter({
+    windowMs: 30,
+    max: 1,
+    maxEntries: 2,
+    keyFn: (req) => req.session.userId || '',
+  });
+  assert.equal(hit(limiter, 'u1').passed, true);
+  assert.equal(hit(limiter, 'u2').passed, true);
+  // 两个键均已满且 u1 触发 429 时仍会执行 prune（此处未过期，u1 仍被限流）
+  assert.equal(hit(limiter, 'u1').res.statusCode, 429);
+  // 插入新键 u3 会淘汰最旧的 u1
+  assert.equal(hit(limiter, 'u3').passed, true);
+  assert.equal(hit(limiter, 'u1').passed, true, '被淘汰的 u1 重新进入窗口');
+});
+
+test('envPositiveInt 只接受正整数，非法或负数回退默认值', () => {
+  const prev = process.env.TEST_RATE_LIMIT_INT;
+  try {
+    process.env.TEST_RATE_LIMIT_INT = '-10';
+    assert.equal(envPositiveInt('TEST_RATE_LIMIT_INT', 42), 42);
+    process.env.TEST_RATE_LIMIT_INT = '0';
+    assert.equal(envPositiveInt('TEST_RATE_LIMIT_INT', 42), 42);
+    process.env.TEST_RATE_LIMIT_INT = 'abc';
+    assert.equal(envPositiveInt('TEST_RATE_LIMIT_INT', 42), 42);
+    process.env.TEST_RATE_LIMIT_INT = '15.8';
+    assert.equal(envPositiveInt('TEST_RATE_LIMIT_INT', 42), 15);
+  } finally {
+    if (prev === undefined) delete process.env.TEST_RATE_LIMIT_INT;
+    else process.env.TEST_RATE_LIMIT_INT = prev;
+  }
 });

@@ -7,7 +7,8 @@ import {
 } from '../db.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { requireAuth } from '../middleware/requireAuth.js';
-import { createRateLimiter } from '../middleware/rateLimit.js';
+import { asyncHandler } from '../middleware/asyncHandler.js';
+import { createRateLimiter, envPositiveInt } from '../middleware/rateLimit.js';
 import { parseUpstreamUrl, UpstreamUrlError } from '../upstreamUrl.js';
 import {
   isAnthropicUpstream,
@@ -38,8 +39,8 @@ const router = Router();
 router.use(requireAuth);
 
 const chatRateLimiter = createRateLimiter({
-  windowMs: Number(process.env.LLM_RATE_WINDOW_MS) || 60 * 1000,
-  max: Number(process.env.LLM_RATE_MAX) || 30,
+  windowMs: envPositiveInt('LLM_RATE_WINDOW_MS', 60 * 1000),
+  max: envPositiveInt('LLM_RATE_MAX', 30),
   keyFn: (req) => req.session.userId || 'unknown',
   message: '模型请求过于频繁',
 });
@@ -177,7 +178,7 @@ router.put('/profiles', (req: Request, res: Response) => {
   res.json({ ok: true, activeProfileId: active?.id || '' });
 });
 
-router.get('/models', async (req: Request, res: Response) => {
+router.get('/models', asyncHandler(async (req: Request, res: Response) => {
   const profileId = typeof req.query.profileId === 'string' ? req.query.profileId.trim() : '';
   const saved = profileId
     ? getLlmProfileById(req.session.userId!, profileId)
@@ -198,9 +199,9 @@ router.get('/models', async (req: Request, res: Response) => {
     saved?.provider || '',
     normalizeCompat(saved?.compat)
   );
-});
+}));
 
-router.post('/models/test', async (req: Request, res: Response) => {
+router.post('/models/test', asyncHandler(async (req: Request, res: Response) => {
   const body = isRecord(req.body) ? req.body : {};
   const { apiUrl = '', apiKey = '', model = '', provider = '', profileId = '', compat } = body;
   const url = typeof apiUrl === 'string' ? apiUrl.trim() : '';
@@ -231,9 +232,9 @@ router.post('/models/test', async (req: Request, res: Response) => {
     return;
   }
   await fetchUpstreamModels(url, key, res, safeProvider, resolvedCompat);
-});
+}));
 
-router.post('/chat/completions', chatRateLimiter, async (req: Request, res: Response) => {
+router.post('/chat/completions', chatRateLimiter, asyncHandler(async (req: Request, res: Response) => {
   const body = isRecord(req.body) ? req.body : {};
   const { messages, model = '', think = false, options = {}, profileId = '' } = body;
   const safeProfileId = typeof profileId === 'string' ? profileId.trim() : '';
@@ -302,6 +303,6 @@ router.post('/chat/completions', chatRateLimiter, async (req: Request, res: Resp
       }
     }
   }
-});
+}));
 
 export default router;
