@@ -144,10 +144,16 @@ const LoginSignupForm = ({ WEBUI_NAME }: { WEBUI_NAME: string }) => {
   };
 
   const handleGuestEnter = () => {
-    localStorage.setItem('demo_mode', 'true');
+    let guestName: string = GUEST_ACCOUNT.name;
+    try {
+      localStorage.setItem('demo_mode', 'true');
+      guestName = localStorage.getItem('demo_name') || GUEST_ACCOUNT.name;
+    } catch {
+      // Continue entering guest mode even when storage is unavailable.
+    }
     userStore.setUser({
       email: GUEST_ACCOUNT.email,
-      name: localStorage.getItem('demo_name') || GUEST_ACCOUNT.name,
+      name: guestName,
       profile_image_url: '',
     });
     reloadForCurrentUser();

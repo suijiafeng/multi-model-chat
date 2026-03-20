@@ -397,7 +397,13 @@ const ChatInterface = () => {
   const setSidebarVisible = useCallback(
     (open: boolean) => {
       setIsSidebarOpen(open);
-      if (!sidebarAsDrawer) localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!open));
+      if (!sidebarAsDrawer) {
+        try {
+          localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!open));
+        } catch {
+          // Ignore storage restrictions in private mode or quota errors.
+        }
+      }
     },
     [sidebarAsDrawer]
   );
@@ -412,7 +418,13 @@ const ChatInterface = () => {
       const drawer = !desktop.matches || (previewOpen && (!threeColumns.matches || isArtifactWide));
       setPanelFullscreen(previewOpen && !desktop.matches);
       setSidebarAsDrawer(drawer);
-      setIsSidebarOpen(!drawer && localStorage.getItem(SIDEBAR_COLLAPSED_KEY) !== 'true');
+      let collapsed = false;
+      try {
+        collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+      } catch {
+        collapsed = false;
+      }
+      setIsSidebarOpen(!drawer && !collapsed);
     };
     applyLayout();
     desktop.addEventListener('change', applyLayout);

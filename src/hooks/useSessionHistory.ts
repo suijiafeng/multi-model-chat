@@ -81,6 +81,14 @@ export const useSessionHistory = ({
     dispatchMessages({ type: 'CLEAR_HISTORY' });
     setHasMore(true);
     const targetSessionId = sessionId;
+    const isStale = () =>
+      isStaleSessionRequest({
+        cancelled,
+        currentVersion: loadVersionRef.current,
+        requestVersion: version,
+        currentSessionId: sessionIdRef.current,
+        requestSessionId: targetSessionId,
+      });
     const load = async () => {
       setIsLoadingMore(true);
       try {
@@ -98,17 +106,7 @@ export const useSessionHistory = ({
 
         const boundaryId = sessionMeta?.contextSummary ? sessionMeta?.compressedUntilId || '' : '';
         while (boundaryId && gotFullPage && !history.some((m) => m && m.id === boundaryId)) {
-          if (
-            isStaleSessionRequest({
-              cancelled,
-              currentVersion: loadVersionRef.current,
-              requestVersion: version,
-              currentSessionId: sessionIdRef.current,
-              requestSessionId: targetSessionId,
-            })
-          ) {
-            return;
-          }
+          if (isStale()) return;
           const older = await loadMessagesBySessionPaged(
             targetSessionId,
             BOUNDARY_PAGE_SIZE,
@@ -122,17 +120,7 @@ export const useSessionHistory = ({
           gotFullPage = older.length === BOUNDARY_PAGE_SIZE;
         }
 
-        if (
-          isStaleSessionRequest({
-            cancelled,
-            currentVersion: loadVersionRef.current,
-            requestVersion: version,
-            currentSessionId: sessionIdRef.current,
-            requestSessionId: targetSessionId,
-          })
-        ) {
-          return;
-        }
+        if (isStale()) return;
         applySummary(readSummary(sessionMeta));
         setSystemPrompt(sessionMeta.systemPrompt || '');
         dispatchMessages({ type: 'SET_MESSAGES', payload: history });
@@ -142,28 +130,12 @@ export const useSessionHistory = ({
           setCanContinue(true);
         }
       } catch (error: unknown) {
-        if (
-          !isStaleSessionRequest({
-            cancelled,
-            currentVersion: loadVersionRef.current,
-            requestVersion: version,
-            currentSessionId: sessionIdRef.current,
-            requestSessionId: targetSessionId,
-          })
-        ) {
+        if (!isStale()) {
           console.error('Error loading initial messages:', error);
           setLoadError(error);
         }
       } finally {
-        if (
-          !isStaleSessionRequest({
-            cancelled,
-            currentVersion: loadVersionRef.current,
-            requestVersion: version,
-            currentSessionId: sessionIdRef.current,
-            requestSessionId: targetSessionId,
-          })
-        ) {
+        if (!isStale()) {
           setIsLoadingMore(false);
           setInitialLoaded(true);
         }
@@ -216,8 +188,17 @@ export const useSessionHistory = ({
       }
       return olderMessages.length;
     } catch (error: unknown) {
-      console.error('Error loading older messages:', error);
-      toast.error(i18n.t('loadMoreFailed'));
+      if (
+        !isStaleSessionRequest({
+          currentVersion: loadVersionRef.current,
+          requestVersion: version,
+          currentSessionId: sessionIdRef.current,
+          requestSessionId: targetSessionId,
+        })
+      ) {
+        console.error('Error loading older messages:', error);
+        toast.error(i18n.t('loadMoreFailed'));
+      }
       return 0;
     } finally {
       if (loadVersionRef.current === version && sessionIdRef.current === targetSessionId) {

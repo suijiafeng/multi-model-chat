@@ -16,7 +16,11 @@ export const useLanguage = () => {
 
   const changeLanguage = (lng: string) => {
     void i18n.changeLanguage(lng);
-    localStorage.setItem('appLanguage', lng);
+    try {
+      localStorage.setItem('appLanguage', lng);
+    } catch {
+      // Ignore storage restrictions so switching language still updates UI.
+    }
   };
 
   return {
@@ -27,13 +31,17 @@ export const useLanguage = () => {
 };
 
 const resolveAuthState = (): boolean => {
-  if (localStorage.getItem('demo_mode') === 'true') {
-    userStore.setUser({
-      email: GUEST_ACCOUNT.email,
-      name: localStorage.getItem('demo_name') || GUEST_ACCOUNT.name,
-      profile_image_url: '',
-    });
-    return true;
+  try {
+    if (localStorage.getItem('demo_mode') === 'true') {
+      userStore.setUser({
+        email: GUEST_ACCOUNT.email,
+        name: localStorage.getItem('demo_name') || GUEST_ACCOUNT.name,
+        profile_image_url: '',
+      });
+      return true;
+    }
+  } catch {
+    return false;
   }
   const session = getSession();
   if (session?.id) {

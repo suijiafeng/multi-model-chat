@@ -29,6 +29,7 @@ import { useArtifactContext } from '../contexts/ArtifactContext';
 import { useLanguage } from '../hooks';
 import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import { inferCodeFilename } from '../utils/modelCapabilities';
+import { downloadBlob } from '../utils/download';
 import {
   getArtifactKind,
   shouldCollapseAsArtifact,
@@ -40,16 +41,6 @@ import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.css';
 
 const TAIL_BLOCK_TYPES = new Set(['paragraph', 'heading', 'code', 'table']);
-
-interface NodeWithData {
-  type?: string;
-  children?: NodeWithData[];
-  meta?: string | null;
-  data?: {
-    hProperties?: Record<string, unknown>;
-    [key: string]: unknown;
-  };
-}
 
 const createRemarkCodeMeta = (offset = 0) => () => (tree: Root) => {
   let idx = offset;
@@ -67,13 +58,13 @@ const createRemarkCodeMeta = (offset = 0) => () => (tree: Root) => {
 };
 
 const remarkMarkLastBlock = () => (tree: Root) => {
-  let node: NodeWithData = tree as unknown as NodeWithData;
-  while (node && Array.isArray(node.children) && node.children.length > 0) {
+  let node: Root | Root['children'][number] = tree;
+  while ('children' in node && Array.isArray(node.children) && node.children.length > 0) {
     node = node.children[node.children.length - 1];
-    if (node.type && TAIL_BLOCK_TYPES.has(node.type)) break;
+    if (TAIL_BLOCK_TYPES.has(node.type)) break;
   }
-  if (node && node !== (tree as unknown as NodeWithData)) {
-    const data = node.data ?? {};
+  if (node !== tree) {
+    const data = (node.data ?? {}) as { hProperties?: Record<string, unknown> };
     node.data = {
       ...data,
       hProperties: {
@@ -103,15 +94,10 @@ const ARTIFACT_BADGE_BY_KIND: Record<string, string> = {
 };
 
 const triggerCodeDownload = (codeText: string, lang: string) => {
-  const blob = new Blob([codeText], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = inferCodeFilename(lang);
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  downloadBlob(
+    new Blob([codeText], { type: 'text/plain;charset=utf-8' }),
+    inferCodeFilename(lang)
+  );
 };
 
 interface ArtifactCardProps {

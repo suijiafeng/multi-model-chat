@@ -152,10 +152,12 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     );
     lastFetchSigRef.current = new Map();
 
+    let cancelled = false;
     if (hosted && !USE_LOCAL_DATA) {
       setBackendLoading(true);
       getBackendLlmProfiles()
         .then((res) => {
+          if (cancelled) return;
           const loaded: LlmProfile[] = (res.data?.profiles || []).map((p) => ({
             id: p.id,
             name: p.name || 'Custom',
@@ -175,36 +177,46 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
           setBackendActiveId(activeId);
           setBaseline((prev) => {
             if (prev === null) return prev;
-            const obj = JSON.parse(prev) as Record<string, unknown>;
-            return JSON.stringify({
-              ...obj,
-              backend: {
-                backendActiveId: activeId,
-                backendProfiles: loaded.map((p) => ({
-                  id: p.id,
-                  name: p.name,
-                  provider: p.provider,
-                  compat: normalizeCompat(p.compat),
-                  apiUrl: p.apiUrl,
-                  apiKey: '',
-                  clearApiKey: false,
-                  models: p.models,
-                  enabledModels: p.enabledModels,
-                  model: p.model,
-                })),
-              },
-            });
+            try {
+              const obj = JSON.parse(prev) as Record<string, unknown>;
+              return JSON.stringify({
+                ...obj,
+                backend: {
+                  backendActiveId: activeId,
+                  backendProfiles: loaded.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    provider: p.provider,
+                    compat: normalizeCompat(p.compat),
+                    apiUrl: p.apiUrl,
+                    apiKey: '',
+                    clearApiKey: false,
+                    models: p.models,
+                    enabledModels: p.enabledModels,
+                    model: p.model,
+                  })),
+                },
+              });
+            } catch {
+              return prev;
+            }
           });
         })
         .catch((error: unknown) => {
+          if (cancelled) return;
           setBackendLoadError(
             getErrorStatus(error) === 401
               ? t('set.loginFirstForBackend')
               : t('set.backendLoadFailed', { msg: getResponseErrorDetail(error, '') })
           );
         })
-        .finally(() => setBackendLoading(false));
+        .finally(() => {
+          if (!cancelled) setBackendLoading(false);
+        });
     }
+    return () => {
+      cancelled = true;
+    };
     // Load config only when opening modal; initial backend* values are baseline placeholders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);

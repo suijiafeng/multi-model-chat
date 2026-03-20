@@ -57,7 +57,12 @@ export const getMasterKey = (): Promise<CryptoKey> => {
 
 const bytesToB64 = (bytes: ArrayBuffer | Uint8Array): string => {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return btoa(String.fromCharCode(...arr));
+  let binary = '';
+  const CHUNK_SIZE = 0x8000;
+  for (let i = 0; i < arr.length; i += CHUNK_SIZE) {
+    binary += String.fromCharCode(...arr.subarray(i, i + CHUNK_SIZE));
+  }
+  return btoa(binary);
 };
 
 const b64ToBytes = (b64: string): Uint8Array<ArrayBuffer> => {

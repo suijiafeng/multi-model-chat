@@ -3,6 +3,7 @@ import {
   loadAllMessagesForSession,
   importBackupSessions,
 } from '../store/db';
+import { downloadBlob } from './download';
 import {
   isRecord,
   type BackupMessage,
@@ -152,15 +153,8 @@ const triggerJsonDownload = (payload: unknown, filenamePrefix: string): void => 
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: 'application/json;charset=utf-8',
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
   const dateTag = new Date().toISOString().slice(0, 10);
-  a.href = url;
-  a.download = `${filenamePrefix}-${dateTag}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `${filenamePrefix}-${dateTag}.json`);
 };
 
 export const exportAllSessionsAsJson = async (): Promise<number> => {

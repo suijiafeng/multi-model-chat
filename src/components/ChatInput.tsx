@@ -183,40 +183,56 @@ const ChatInput = ({
       >
         {(hasAttachments || isReadingFiles) && (
           <div className="chat-attachments flex shrink-0 flex-wrap gap-2 px-1 pt-1 pb-2">
-            {pendingImages.map((img, i) => (
-              <div key={i} className="relative group/thumb">
-                <img
-                  src={img.dataUrl}
-                  alt={img.name}
-                  className={`h-14 w-14 rounded-xl object-cover border ${classes.border}`}
-                />
-                <RemoveAttachmentButton
-                  label={t('removeImage')}
-                  name={img.name}
-                  onClick={() => onRemoveImage?.(i)}
-                />
-              </div>
-            ))}
-            {pendingFiles.map((file, i) => (
-              <div
-                key={i}
-                className={`relative group/thumb flex items-center gap-2 rounded-xl border px-2.5 py-1.5 max-w-[220px] ${classes.subtle} ${classes.hairline}`}
-              >
-                <FileText size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
-                <div className="chat-file-info min-w-0">
-                  <div className="truncate text-xs font-medium">{file.name}</div>
-                  <div className={`shrink-0 text-xs tabular-nums ${classes.mutedText}`}>
-                    {formatFileSize(file.size)}
-                    {file.truncated ? ` · ${t('truncatedTag')}` : ''}
+            {(() => {
+              const seen = new Map<string, number>();
+              return pendingImages.map((img, i) => {
+                const base = `${img.name}-${img.dataUrl.length}-${img.dataUrl.slice(-16)}`;
+                const occ = (seen.get(base) ?? 0) + 1;
+                seen.set(base, occ);
+                return (
+                  <div key={`${base}#${occ}`} className="relative group/thumb">
+                    <img
+                      src={img.dataUrl}
+                      alt={img.name}
+                      className={`h-14 w-14 rounded-xl object-cover border ${classes.border}`}
+                    />
+                    <RemoveAttachmentButton
+                      label={t('removeImage')}
+                      name={img.name}
+                      onClick={() => onRemoveImage?.(i)}
+                    />
                   </div>
-                </div>
-                <RemoveAttachmentButton
-                  label={t('removeFile')}
-                  name={file.name}
-                  onClick={() => onRemoveFile?.(i)}
-                />
-              </div>
-            ))}
+                );
+              });
+            })()}
+            {(() => {
+              const seen = new Map<string, number>();
+              return pendingFiles.map((file, i) => {
+                const base = `${file.name}-${file.size}-${file.kind}`;
+                const occ = (seen.get(base) ?? 0) + 1;
+                seen.set(base, occ);
+                return (
+                  <div
+                    key={`${base}#${occ}`}
+                    className={`relative group/thumb flex items-center gap-2 rounded-xl border px-2.5 py-1.5 max-w-[220px] ${classes.subtle} ${classes.hairline}`}
+                  >
+                    <FileText size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
+                    <div className="chat-file-info min-w-0">
+                      <div className="truncate text-xs font-medium">{file.name}</div>
+                      <div className={`shrink-0 text-xs tabular-nums ${classes.mutedText}`}>
+                        {formatFileSize(file.size)}
+                        {file.truncated ? ` · ${t('truncatedTag')}` : ''}
+                      </div>
+                    </div>
+                    <RemoveAttachmentButton
+                      label={t('removeFile')}
+                      name={file.name}
+                      onClick={() => onRemoveFile?.(i)}
+                    />
+                  </div>
+                );
+              });
+            })()}
             {isReadingFiles && (
               <div className={`flex items-center gap-2 px-2 text-xs ${classes.mutedText}`}>
                 <Loader2 size={15} strokeWidth={1.6} className="animate-spin" /> {t('parsingFiles')}

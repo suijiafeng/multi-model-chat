@@ -40,7 +40,11 @@ const saveSession = (user: StoredSessionUser): StoredSessionUser => {
     email: user.email,
     profile_image_url: user.profile_image_url,
   };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota/privacy restrictions after auth succeeds.
+  }
   return session;
 };
 
@@ -69,20 +73,32 @@ export const updateProfileName = async (name: string): Promise<string> => {
   if (!trimmed) throw new Error('用户名不能为空');
 
   if (isGuestSession()) {
-    localStorage.setItem('demo_name', trimmed);
+    try {
+      localStorage.setItem('demo_name', trimmed);
+    } catch {
+      // Ignore storage restrictions.
+    }
     return trimmed;
   }
 
   const session = getSession();
   if (session) {
-    localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, name: trimmed }));
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, name: trimmed }));
+    } catch {
+      // Ignore storage restrictions.
+    }
   }
   return trimmed;
 };
 
 export const userSignOut = async (): Promise<void> => {
   if (isGuestSession()) {
-    localStorage.removeItem('demo_mode');
+    try {
+      localStorage.removeItem('demo_mode');
+    } catch {
+      // Ignore storage restrictions.
+    }
     return;
   }
 
@@ -90,5 +106,9 @@ export const userSignOut = async (): Promise<void> => {
     request.post(`${WEBUI_API_BASE_URL}/auths/signout`).catch(() => {});
   }
 
-  localStorage.removeItem(SESSION_KEY);
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage restrictions.
+  }
 };

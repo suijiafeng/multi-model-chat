@@ -75,4 +75,15 @@ describe('encryptJson / decryptJson（聊天记录落盘用）', () => {
     expect(await decryptJson('enc:zz:zz', await genKey())).toBeNull();
     expect(await decryptJson('', await genKey())).toBeNull();
   });
+
+  it('超过参数栈上限的大附件载荷（>200 KB）也能分块加解密还原', async () => {
+    const key = await genKey();
+    const bigPayload = {
+      text: '大附件消息',
+      images: [{ name: 'large.png', dataUrl: `data:image/png;base64,${'A'.repeat(220_000)}` }],
+    };
+    const stored = await encryptJson(bigPayload, key);
+    expect(isEncrypted(stored)).toBe(true);
+    expect(await decryptJson(stored, key)).toEqual(bigPayload);
+  });
 });

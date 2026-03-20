@@ -22,6 +22,7 @@ interface ErrorBoundaryState {
 
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null, copied: false };
+  private copyTimer: number | null = null;
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return { error };
@@ -37,14 +38,22 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     }
   }
 
+  componentWillUnmount(): void {
+    if (this.copyTimer !== null) window.clearTimeout(this.copyTimer);
+  }
+
   handleCopyError = (): void => {
     const text = String(this.state.error?.stack || this.state.error?.message || this.state.error || '');
     if (!text) return;
     navigator.clipboard
       ?.writeText(text)
       .then(() => {
+        if (this.copyTimer !== null) window.clearTimeout(this.copyTimer);
         this.setState({ copied: true });
-        setTimeout(() => this.setState({ copied: false }), 2000);
+        this.copyTimer = window.setTimeout(() => {
+          this.copyTimer = null;
+          this.setState({ copied: false });
+        }, 2000);
       })
       .catch(() => {});
   };

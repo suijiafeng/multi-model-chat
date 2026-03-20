@@ -29,6 +29,11 @@ export const useAvailableModels = ({
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
+    setRemoteModels(null);
+    if (providerName !== 'backend') setBackendProfiles(null);
+  }, [providerName, config.backendActiveProfileId]);
+
+  useEffect(() => {
     if (!enabled) return undefined;
     if (providerName !== 'backend') {
       setLoadError(false);
@@ -47,27 +52,24 @@ export const useAvailableModels = ({
       .then((res) => {
         if (cancelled) return;
         const list = Array.isArray(res?.data?.profiles) ? res.data.profiles : [];
-        if (list.length > 0) {
-          setBackendProfiles(list);
-        }
+        setBackendProfiles(list);
       })
       .catch(() => {
         profileFailed = true;
         syncError();
       });
-    void import('../apis/models').then(({ getModels }) =>
-      getModels(config.backendActiveProfileId || '')
-        .then((res) => {
-          const ids = (res?.data?.data || [])
-            .map((m) => m.id)
-            .filter((id): id is string => typeof id === 'string' && Boolean(id));
-          if (!cancelled && ids.length) setRemoteModels(ids);
-        })
-        .catch(() => {
-          modelsFailed = true;
-          syncError();
-        })
-    );
+    void import('../apis/models')
+      .then(({ getModels }) => getModels(config.backendActiveProfileId || ''))
+      .then((res) => {
+        const ids = (res?.data?.data || [])
+          .map((m) => m.id)
+          .filter((id): id is string => typeof id === 'string' && Boolean(id));
+        if (!cancelled) setRemoteModels(ids.length ? ids : null);
+      })
+      .catch(() => {
+        modelsFailed = true;
+        syncError();
+      });
     return () => {
       cancelled = true;
     };

@@ -31,6 +31,7 @@ import { lowlight } from './markdown/rehypeHighlightLite';
 import { shouldDismissOnEscape } from '../utils/ime';
 import { hasOpenAutoPopover } from '../utils/topLayer';
 import { inferCodeFilename } from '../utils/modelCapabilities';
+import { downloadBlob } from '../utils/download';
 import {
   isPreviewableKind,
   buildHtmlSrcDoc,
@@ -244,15 +245,7 @@ const ArtifactPanel = ({
     const filename =
       artifact.meta?.match(/filename\s*=\s*(?:"([^"]+)"|'([^']+)'|(\S+))/i)?.slice(1).find(Boolean) ||
       inferCodeFilename(artifact.lang);
-    const blob = new Blob([artifact.code || ''], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob([artifact.code || ''], { type: 'text/plain;charset=utf-8' }), filename);
   };
 
   const renderPreview = () => {
