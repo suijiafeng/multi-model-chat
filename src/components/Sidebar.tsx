@@ -1,24 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import {
-  X,
-  LogOut,
-  PenSquare,
-  ChevronUp,
-  MoreHorizontal,
-  Trash2,
-  Download,
-  Search,
-  Pencil,
-  Pin,
-  PinOff,
-  UserRound,
-  RefreshCw,
-  Loader2,
-} from 'lucide-react';
+import { X, PenSquare, Search, RefreshCw, Loader2 } from 'lucide-react';
 import ProfileModal from './ProfileModal';
 import SettingsModal from './SettingsModal';
 import AppLogo from './AppLogo';
 import { ConfirmDialog } from './ui';
+import SidebarSessionItem from './sidebar/SidebarSessionItem';
+import SidebarUserMenu from './sidebar/SidebarUserMenu';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
@@ -27,7 +14,7 @@ import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, se
 import { isGuestSession, userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { APP_NAME } from '../constants';
-import { shouldDismissOnEscape, shouldSubmitOnEnter } from '../utils/ime';
+import { shouldDismissOnEscape } from '../utils/ime';
 import { hasOpenAutoPopover } from '../utils/topLayer';
 import { classifyError } from '../utils/errorDisplay';
 import { groupSessionsByTime } from '../utils/sessionGroups';
@@ -46,30 +33,6 @@ const GROUP_LABEL_KEYS: Record<string, string> = {
   yesterday: 'groupYesterday',
   last7Days: 'groupLast7Days',
   earlier: 'groupEarlier',
-};
-
-const renderHighlightedText = (text: string, query: string, isDark: boolean) => {
-  const raw = String(text || '');
-  const q = String(query || '').trim();
-  if (!q) return raw;
-  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const parts = raw.split(new RegExp(`(${escaped})`, 'ig'));
-  if (parts.length <= 1) return raw;
-  const lowerQ = q.toLowerCase();
-  return parts.map((part, idx) =>
-    part.toLowerCase() === lowerQ ? (
-      <mark
-        key={idx}
-        className={`rounded-[3px] px-0.5 ${
-          isDark ? 'bg-white/20 text-[#f3efe7]' : 'bg-black/15 text-[#1f1d1a]'
-        }`}
-      >
-        {part}
-      </mark>
-    ) : (
-      part
-    )
-  );
 };
 
 export interface SidebarProps {
@@ -379,7 +342,6 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
     onClose,
   ]);
 
-  const accountActionClass = `flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.focusRing} ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`;
   const accountLabel = isGuestSession()
     ? t('localGuest')
     : userProfile?.name || userProfile?.email?.split('@')[0] || t('defaultUser');
@@ -520,127 +482,32 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
                     </div>
                   );
                 }
-                const renderSessionRow = (session: ChatSession, flatIdx: number, totalCount: number) => {
-                  const popUpward = totalCount >= 4 && flatIdx >= totalCount - 2;
-                  return (
-                    <div
-                      key={session.id}
-                      ref={openMenuSessionId === session.id ? sessionMenuRef : null}
-                      className={`group relative flex items-center justify-between w-full rounded-[8px] text-sm ${classes.themeTransition} ${
-                        chatId === session.id
-                          ? isDark
-                            ? 'bg-[#2a2723] text-[#f3efe7]'
-                            : 'bg-[#dfd8cb] text-[#1f1d1a]'
-                          : `${classes.text} ${classes.buttonHover}`
-                      }`}
-                    >
-                      {renamingId === session.id ? (
-                        <div className="flex min-w-0 flex-1 items-center px-2 py-1">
-                          <input
-                            autoFocus
-                            value={renameDraft}
-                            onChange={(e) => setRenameDraft(e.target.value)}
-                            onBlur={() => void commitRename()}
-                            onKeyDown={(e) => {
-                              if (shouldSubmitOnEnter(e)) void commitRename();
-                              if (shouldDismissOnEscape(e)) {
-                                e.preventDefault();
-                                setRenamingId(null);
-                              }
-                            }}
-                            className={`w-full min-w-0 rounded-lg border px-2 py-1 text-[16px] sm:text-sm outline-none ${classes.input} ${classes.themeTransition}`}
-                          />
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          title={session.title || t('newChatTitle')}
-                          onClick={() => handleSelectSession(session.id)}
-                          className={`flex min-h-10 sm:min-h-9 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left ${classes.focusRing}`}
-                        >
-                          {session.pinned && (
-                            <Pin size={12} strokeWidth={1.7} className={`shrink-0 ${classes.tertiaryText}`} />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate">
-                              {renderHighlightedText(
-                                session.title || t('newChatTitle'),
-                                searchKeyword,
-                                isDark
-                              )}
-                            </div>
-                            {session.matchSnippet && (
-                              <div className={`truncate text-xs ${classes.mutedText}`}>
-                                {renderHighlightedText(session.matchSnippet, searchKeyword, isDark)}
-                              </div>
-                            )}
-                          </div>
-                        </button>
-                      )}
-                      <button
-                        ref={openMenuSessionId === session.id ? sessionMenuButtonRef : null}
-                        type="button"
-                        aria-expanded={openMenuSessionId === session.id}
-                        onClick={() =>
-                          setOpenMenuSessionId((prev) => (prev === session.id ? null : session.id))
-                        }
-                        aria-label={t('moreActions')}
-                        title={t('moreActions')}
-                        className={`mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-opacity duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 [@media(hover:none)]:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${classes.focusRing} ${
-                          openMenuSessionId === session.id || chatId === session.id
-                            ? 'opacity-100'
-                            : 'opacity-0'
-                        } ${classes.buttonText} ${classes.buttonHover}`}
-                      >
-                        <MoreHorizontal size={15} strokeWidth={1.6} />
-                      </button>
-                      {openMenuSessionId === session.id && (
-                        <div
-                          className={`absolute right-1 z-30 w-40 rounded-[14px] p-1.5 ${
-                            popUpward ? 'bottom-full mb-1' : 'top-full mt-1'
-                          } ${classes.menu}`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => startRename(session)}
-                            className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
-                          >
-                            <Pencil size={15} strokeWidth={1.6} />
-                            <span>{t('rename')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleTogglePinned(session)}
-                            className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
-                          >
-                            {session.pinned ? <PinOff size={15} strokeWidth={1.6} /> : <Pin size={15} strokeWidth={1.6} />}
-                            <span>{session.pinned ? t('unpin') : t('pin')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDownloadSession(session.id)}
-                            className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
-                          >
-                            <Download size={15} strokeWidth={1.6} />
-                            <span>{t('download')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSession(session.id)}
-                            className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${
-                              isDark
-                                ? 'text-[#e58f82] hover:bg-[#e58f82]/10'
-                                : 'text-[#9e3528] hover:bg-[#9e3528]/8'
-                            }`}
-                          >
-                            <Trash2 size={15} strokeWidth={1.6} />
-                            <span>{t('delete')}</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                };
+                const renderSessionRow = (session: ChatSession, flatIdx: number, totalCount: number) => (
+                  <SidebarSessionItem
+                    key={session.id}
+                    session={session}
+                    isActive={chatId === session.id}
+                    isMenuOpen={openMenuSessionId === session.id}
+                    isRenaming={renamingId === session.id}
+                    renameDraft={renameDraft}
+                    searchKeyword={searchKeyword}
+                    popUpward={totalCount >= 4 && flatIdx >= totalCount - 2}
+                    isDark={isDark}
+                    classes={classes}
+                    t={t}
+                    menuRef={sessionMenuRef}
+                    menuButtonRef={sessionMenuButtonRef}
+                    onSelect={handleSelectSession}
+                    onToggleMenu={(id) => setOpenMenuSessionId((prev) => (prev === id ? null : id))}
+                    onStartRename={startRename}
+                    onRenameDraftChange={setRenameDraft}
+                    onCommitRename={() => void commitRename()}
+                    onCancelRename={() => setRenamingId(null)}
+                    onTogglePinned={(s) => void handleTogglePinned(s)}
+                    onDownload={(id) => void handleDownloadSession(id)}
+                    onDelete={handleDeleteSession}
+                  />
+                );
 
                 if (keyword) {
                   return visibleSessions.map((session, idx) =>
@@ -672,79 +539,23 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
         </div>
 
         {userProfile && (
-          <div className={`p-2.5 flex-shrink-0 mt-auto border-t ${classes.hairline}`}>
-            <div ref={userMenuRef} className="relative">
-              {isUserMenuOpen && (
-                <div className="absolute inset-x-0 bottom-full mb-2 z-20">
-                  <div className={`rounded-[14px] p-1.5 ${classes.menu}`}>
-                    <button
-                      ref={profileActionRef}
-                      type="button"
-                      onClick={() => {
-                        setIsUserMenuOpen(false);
-                        setIsProfileOpen(true);
-                      }}
-                      className={accountActionClass}
-                    >
-                      <UserRound size={15} strokeWidth={1.6} />
-                      <span>{t('profile')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSignOut}
-                      className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.focusRing} ${classes.themeTransition} ${
-                        isDark
-                          ? 'text-[#e58f82] hover:bg-[#e58f82]/10'
-                          : 'text-[#9e3528] hover:bg-[#9e3528]/8'
-                      }`}
-                    >
-                      <LogOut size={15} strokeWidth={1.6} />
-                      <span>{t('signOut')}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-              <button
-                ref={userMenuButtonRef}
-                type="button"
-                aria-expanded={isUserMenuOpen}
-                onClick={() => setIsUserMenuOpen((prev) => !prev)}
-                className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2 py-1.5 text-left ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
-              >
-                <div className="flex items-center min-w-0">
-                  {userProfile?.profile_image_url ? (
-                    <img
-                      src={userProfile.profile_image_url}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      onError={(event) => {
-                        event.currentTarget.style.display = 'none';
-                        const fallback = event.currentTarget.nextElementSibling;
-                        if (fallback instanceof HTMLElement) fallback.style.display = 'flex';
-                      }}
-                      className="h-8 w-8 rounded-full object-cover flex-shrink-0"
-                    />
-                  ) : null}
-                  <div
-                    aria-hidden="true"
-                    className={`h-8 w-8 items-center justify-center rounded-full flex-shrink-0 bg-[#a34f1d] text-xs font-semibold text-[#f7f5f0] ${
-                      userProfile?.profile_image_url ? 'hidden' : 'flex'
-                    }`}
-                  >
-                    {(userProfile.name || userProfile.email || 'U').slice(0, 2).toUpperCase()}
-                  </div>
-                  <span className="ml-2.5 truncate text-sm font-medium">{accountLabel}</span>
-                </div>
-                <ChevronUp
-                  size={15}
-                  strokeWidth={1.6}
-                  className={`${classes.mutedText} transition-transform duration-150 ease-out ${
-                    isUserMenuOpen ? 'rotate-0' : 'rotate-180'
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
+          <SidebarUserMenu
+            userProfile={userProfile}
+            accountLabel={accountLabel}
+            isOpen={isUserMenuOpen}
+            isDark={isDark}
+            classes={classes}
+            t={t}
+            userMenuRef={userMenuRef}
+            userMenuButtonRef={userMenuButtonRef}
+            profileActionRef={profileActionRef}
+            onToggle={() => setIsUserMenuOpen((prev) => !prev)}
+            onOpenProfile={() => {
+              setIsUserMenuOpen(false);
+              setIsProfileOpen(true);
+            }}
+            onSignOut={handleSignOut}
+          />
         )}
       </div>
       <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />

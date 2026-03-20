@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { useTheme, type ThemeClasses } from '../contexts/ThemeContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { ArtifactContext } from '../contexts/ArtifactContext';
 import {
   Copy,
@@ -13,30 +13,28 @@ import {
   GitBranch,
   Trash2,
   FileText,
-  WifiOff,
-  Unplug,
-  Clock,
   KeyRound,
-  Wallet,
-  Gauge,
-  SearchX,
-  Scissors,
-  ShieldAlert,
-  CircleSlash,
-  HardDrive,
   AlertTriangle,
-  ServerCrash,
-  FileWarning,
   Plus,
   Minimize2,
   ChevronUp,
   ArrowLeftRight,
-  type LucideIcon,
 } from 'lucide-react';
 import MarkdownRenderer from './MarkdownRenderer';
 import OverflowMenu, { type OverflowAction } from './OverflowMenu';
 import { ModelPickerPanel } from './ModelSelector';
 import { ConfirmDialog, Dialog } from './ui';
+import {
+  ActionButton,
+  LoadingIndicator,
+  MessageErrorCard,
+  type ErrorRecoveryAction,
+} from './message/MessageParts';
+import {
+  ERROR_ICON_BY_CATEGORY,
+  formatSeconds,
+  getErrorToneStyles,
+} from './message/messageHelpers';
 import { formatFileSize } from '../utils/attachments';
 import { shouldSubmitOnEnter } from '../utils/ime';
 import { copyText } from '../utils/clipboard';
@@ -47,114 +45,8 @@ import { useLlmConfig, resolveProviderName, resolveCurrentModel } from '../store
 import type { ArtifactItem, FileAttachment, ImageAttachment, TokenUsage } from '../types';
 import type { RegenerateOptions } from '../hooks/useChat';
 
-const SLOW_HINT_SECONDS = 8;
-
-const LoadingIndicator = ({ elapsed, t }: { elapsed: number; t: (key: string, opts?: Record<string, unknown>) => string }) => (
-  <div data-elapsed={elapsed} className="py-1 text-sm">
-    <span className="thinking-shimmer font-medium">
-      {elapsed >= SLOW_HINT_SECONDS ? t('slowResponse', { s: elapsed }) : t('thinkingStart')}
-    </span>
-  </div>
-);
-
-const formatSeconds = (s: number, t: (key: string, opts?: Record<string, unknown>) => string): string =>
-  s >= 60 ? t('timeMinSec', { m: Math.floor(s / 60), s: s % 60 }) : t('timeSec', { s });
-
-const ERROR_ICON_BY_CATEGORY: Record<string, LucideIcon> = {
-  offline: WifiOff,
-  network: Unplug,
-  timeout: Clock,
-  auth: KeyRound,
-  quota: Wallet,
-  rateLimit: Gauge,
-  modelNotFound: SearchX,
-  contextLength: Scissors,
-  payloadTooLarge: FileWarning,
-  contentFilter: ShieldAlert,
-  emptyResponse: CircleSlash,
-  server: ServerCrash,
-  storage: HardDrive,
-};
-
-const getErrorToneStyles = (tone: string | undefined, isDark: boolean) => {
-  if (tone === 'amber') {
-    return isDark
-      ? {
-          card: 'bg-[#2a251c] border-[#4f422b]',
-          icon: 'text-[#e2be76]',
-          title: 'text-[#f6e6c3]',
-          badge: 'bg-[#e2be76]/15 text-[#e9ca8d] border-[#e2be76]/25',
-          detail: 'bg-[#201c15] text-[#cfc2a7]',
-        }
-      : {
-          card: 'bg-[#fbf7ee] border-[#e7dac0]',
-          icon: 'text-[#956817]',
-          title: 'text-[#4d3712]',
-          badge: 'bg-[#956817]/10 text-[#7d5610] border-[#956817]/20',
-          detail: 'bg-[#f4ecdc] text-[#5f4a27]',
-        };
-  }
-  if (tone === 'slate') {
-    return isDark
-      ? {
-          card: 'bg-[#222427] border-[#393f47]',
-          icon: 'text-[#9fb3c8]',
-          title: 'text-[#e2e8f0]',
-          badge: 'bg-[#9fb3c8]/15 text-[#b6c6d6] border-[#9fb3c8]/25',
-          detail: 'bg-[#181a1d] text-[#adb8c4]',
-        }
-      : {
-          card: 'bg-[#f3f5f7] border-[#d6dce2]',
-          icon: 'text-[#465b70]',
-          title: 'text-[#1f2e3d]',
-          badge: 'bg-[#465b70]/10 text-[#384b5d] border-[#465b70]/20',
-          detail: 'bg-[#e9edf1] text-[#3d4d5c]',
-        };
-  }
-  return isDark
-    ? {
-        card: 'bg-[#2f2624] border-[#4a3935]',
-        icon: 'text-[#e0a292]',
-        title: 'text-[#f6dfd8]',
-        badge: 'bg-[#e0a292]/15 text-[#e9b6a8] border-[#e0a292]/25',
-        detail: 'bg-[#221c1a] text-[#c7b9b5]',
-      }
-    : {
-        card: 'bg-[#faf3f1] border-[#e8d5cf]',
-        icon: 'text-[#9a4d3c]',
-        title: 'text-[#4f261c]',
-        badge: 'bg-[#9a4d3c]/10 text-[#863f30] border-[#9a4d3c]/20',
-        detail: 'bg-[#f4ebe8] text-[#5e443d]',
-      };
-};
-
 const USER_COLLAPSE_CHARS = 700;
 const USER_COLLAPSE_LINES = 12;
-
-const ActionButton = ({
-  title,
-  onClick,
-  disabled = false,
-  classes,
-  children,
-}: {
-  title: string;
-  onClick: () => void;
-  disabled?: boolean;
-  classes: ThemeClasses;
-  children: React.ReactNode;
-}) => (
-  <button
-    type="button"
-    title={title}
-    aria-label={title}
-    disabled={disabled}
-    onClick={onClick}
-    className={`inline-flex h-8 min-w-8 max-sm:h-10 max-sm:min-w-10 items-center justify-center rounded-[8px] px-1.5 text-xs transition-colors duration-150 ease-out disabled:opacity-35 disabled:cursor-not-allowed ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
-  >
-    {children}
-  </button>
-);
 
 export interface ChatMessageProps {
   message: string;
@@ -487,7 +379,7 @@ const ChatMessage = React.memo(
     const canResume = !isUser && isLast && !busy && canContinue && Boolean(onContinue);
 
     const moreActions: OverflowAction[] = [];
-    let recovery: { label: string; icon: LucideIcon; run?: () => void; disabled?: boolean } | null = null;
+    let recovery: ErrorRecoveryAction | null = null;
     if (errorInfo?.primaryAction === 'settings' && onOpenSettings) {
       recovery = { label: t('openModelSettings'), icon: KeyRound, run: onOpenSettings };
     } else if (errorInfo?.primaryAction === 'new_chat') {
@@ -550,7 +442,6 @@ const ChatMessage = React.memo(
         onOpenChange={setMenuOpen}
       />
     );
-    const RecoveryIcon = recovery?.icon;
 
     return (
       <div
@@ -674,102 +565,23 @@ const ChatMessage = React.memo(
                   </ArtifactContext.Provider>
                 )}
                 {errorInfo && errorTone && (
-                  <div
-                    role="alert"
-                    className={`${bodyMarkdown ? 'mt-3' : ''} rounded-xl border px-4 py-3 space-y-2.5 ${errorTone.card}`}
-                  >
-                    <div className="flex items-start gap-2.5">
-                      {ErrorIcon && (
-                        <ErrorIcon
-                          size={16}
-                          strokeWidth={1.7}
-                          className={`mt-0.5 shrink-0 ${errorTone.icon}`}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`text-sm font-medium leading-6 ${errorTone.title}`}>
-                            {errorInfo.title}
-                          </span>
-                          {errorInfo.codeBadge && (
-                            <span
-                              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums ${errorTone.badge}`}
-                            >
-                              {errorInfo.codeBadge}
-                            </span>
-                          )}
-                        </div>
-                        {errorInfo.suggestion && (
-                          <div className={`text-xs leading-5 text-pretty ${classes.mutedText}`}>
-                            {errorInfo.suggestion}
-                          </div>
-                        )}
-                        {bodyMarkdown && (
-                          <div className={`text-xs leading-5 text-pretty ${classes.tertiaryText}`}>
-                            {t('partialContentKept')}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {!isTyping && (
-                      <div className="flex items-center gap-1 sm:gap-2 sm:pl-6 text-xs leading-5">
-                        {recovery && RecoveryIcon && (
-                          <button
-                            type="button"
-                            onClick={recovery.run}
-                            disabled={recovery.disabled}
-                            className={`inline-flex min-h-10 sm:min-h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition-colors disabled:opacity-50 ${classes.accentBtn} ${classes.focusRing}`}
-                          >
-                            <RecoveryIcon size={14} strokeWidth={1.6} className="hidden shrink-0 min-[360px]:block" />
-                            <span>{recovery.label}</span>
-                          </button>
-                        )}
-                        {canRetry && (
-                          <button
-                            type="button"
-                            onClick={() => onRegenerate?.()}
-                            className={`inline-flex shrink-0 min-h-10 sm:min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 font-medium transition-colors ${classes.focusRing} ${
-                              !recovery && errorInfo.primaryAction === 'retry'
-                                ? classes.accentBtn
-                                : `${classes.mutedText} ${classes.buttonHover}`
-                            }`}
-                          >
-                            <RefreshCw size={14} strokeWidth={1.6} className={recovery ? 'hidden sm:block' : ''} />
-                            <span>{t('retry')}</span>
-                          </button>
-                        )}
-                        {moreMenu}
-                      </div>
-                    )}
-
-                    {errorInfo.detail && errorDetailOpen && (
-                      <div
-                        className={`ml-6 rounded-lg px-3 py-2.5 text-xs font-mono leading-5 space-y-2 ${errorTone.detail}`}
-                      >
-                        <div className="whitespace-pre-wrap break-all">{errorInfo.detail}</div>
-                        <div className="flex justify-end items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyErrorDetail(errorInfo.detail)}
-                            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-sans text-xs transition-colors ${classes.buttonHover} ${classes.focusRing}`}
-                          >
-                            {errorDetailCopied ? <Check size={12} strokeWidth={1.6} /> : <Copy size={12} strokeWidth={1.6} />}
-                            <span>{t('copyErrorDetail')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setErrorDetailOpen(false)}
-                            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-sans text-xs transition-colors ${classes.buttonHover} ${classes.focusRing}`}
-                          >
-                            <ChevronUp size={13} strokeWidth={1.6} />
-                            {t('showLess')}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <MessageErrorCard
+                    errorInfo={errorInfo}
+                    errorTone={errorTone}
+                    ErrorIcon={ErrorIcon}
+                    hasBodyMarkdown={Boolean(bodyMarkdown)}
+                    isTyping={isTyping}
+                    recovery={recovery}
+                    canRetry={canRetry}
+                    moreMenu={moreMenu}
+                    errorDetailOpen={errorDetailOpen}
+                    errorDetailCopied={errorDetailCopied}
+                    classes={classes}
+                    t={t}
+                    onRetry={() => onRegenerate?.()}
+                    onCopyDetail={(detail) => void handleCopyErrorDetail(detail)}
+                    onCloseDetail={() => setErrorDetailOpen(false)}
+                  />
                 )}
               </>
             ) : (
