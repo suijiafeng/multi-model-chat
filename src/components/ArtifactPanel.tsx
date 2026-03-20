@@ -22,11 +22,12 @@ import type { RootContent } from 'hast';
 import { useTheme } from '../contexts/ThemeContext';
 import { ArtifactContext, type ArtifactContextValue } from '../contexts/ArtifactContext';
 import { useLanguage } from '../hooks';
+import { useCopyFeedback } from '../hooks/useCopyFeedback';
+import { useDismissable } from '../hooks/useDismissable';
 import MarkdownRenderer from './MarkdownRenderer';
 import CodeActionsMenu from './markdown/CodeActionsMenu';
 import MermaidBlock from './markdown/MermaidBlock';
 import { lowlight } from './markdown/rehypeHighlightLite';
-import { copyText } from '../utils/clipboard';
 import { shouldDismissOnEscape } from '../utils/ime';
 import { hasOpenAutoPopover } from '../utils/topLayer';
 import { inferCodeFilename } from '../utils/modelCapabilities';
@@ -35,7 +36,6 @@ import {
   buildHtmlSrcDoc,
   buildSvgSrcDoc,
 } from '../utils/artifacts';
-import { toast } from '../utils/toast';
 import type { ArtifactItem } from '../types';
 
 const KIND_ICON: Record<string, LucideIcon> = {
@@ -165,7 +165,7 @@ const ArtifactPanel = ({
     return 'preview';
   });
   const [wrapped, setWrapped] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback();
   const [reloadKey, setReloadKey] = useState(0);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement | null>(null);
@@ -196,25 +196,11 @@ const ArtifactPanel = ({
     }
   }, [artifact?.id, artifact?.kind, artifact?.isComplete, previewable]);
 
-  useEffect(() => {
-    if (!switcherOpen) return undefined;
-    const onPointerDown = (e: PointerEvent) => {
-      if (!switcherRef.current?.contains(e.target as Node)) setSwitcherOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (shouldDismissOnEscape(e)) {
-        e.preventDefault();
-        e.stopPropagation();
-        setSwitcherOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [switcherOpen]);
+  useDismissable({
+    open: switcherOpen,
+    refs: [switcherRef],
+    onDismiss: () => setSwitcherOpen(false),
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -252,15 +238,7 @@ const ArtifactPanel = ({
     if (next instanceof HTMLElement) next.focus({ preventScroll: true });
   };
 
-  const handleCopy = async () => {
-    const ok = await copyText(artifact.code || '');
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } else {
-      toast.error(t('copyFailed'));
-    }
-  };
+  const handleCopy = () => void copy(artifact.code || '');
 
   const handleDownload = () => {
     const filename =

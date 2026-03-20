@@ -9,6 +9,7 @@ import SidebarUserMenu from './sidebar/SidebarUserMenu';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
+import { useDismissable } from '../hooks/useDismissable';
 import { useUserProfile, userStore } from '../store';
 import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, searchSessions } from '../store/db';
 import { isGuestSession, userSignOut } from '../apis/auths';
@@ -74,6 +75,14 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
     searchInputRef.current?.focus();
   };
 
+  const notifyActionError = useCallback(
+    (label: string, error: unknown) => {
+      console.error(label, error);
+      toast.error(t('actionFailed', { msg: classifyError(error, t).title }));
+    },
+    [t]
+  );
+
   const loadSessions = useCallback(async () => {
     try {
       const all = await getAllSessions();
@@ -105,10 +114,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
           if (!cancelled) setSearchResults(res);
         })
         .catch((error: unknown) => {
-          if (!cancelled) {
-            console.error('Error searching sessions:', error);
-            toast.error(t('actionFailed', { msg: classifyError(error, t).title }));
-          }
+          if (!cancelled) notifyActionError('Error searching sessions:', error);
         })
         .finally(() => {
           if (!cancelled) setIsSearching(false);
@@ -118,69 +124,40 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [searchKeyword, sessions, t]);
+  }, [searchKeyword, sessions, notifyActionError]);
+
+  useDismissable({
+    open: isOpen && isUserMenuOpen,
+    refs: [userMenuRef],
+    onDismiss: () => setIsUserMenuOpen(false),
+    onEscape: () => {
+      setIsUserMenuOpen(false);
+      userMenuButtonRef.current?.focus({ preventScroll: true });
+    },
+    dismissOnFocusOut: true,
+  });
+
+  useDismissable({
+    open: isOpen && Boolean(openMenuSessionId),
+    refs: [sessionMenuRef],
+    onDismiss: () => setOpenMenuSessionId(null),
+    onEscape: () => {
+      setOpenMenuSessionId(null);
+      sessionMenuButtonRef.current?.focus({ preventScroll: true });
+    },
+    dismissOnFocusOut: true,
+  });
 
   useEffect(() => {
-    if (!isUserMenuOpen) return;
     if (!isOpen) {
       setIsUserMenuOpen(false);
-      return;
+      setOpenMenuSessionId(null);
     }
-    profileActionRef.current?.focus({ preventScroll: true });
-    const closeIfOutside = (event: Event) => {
-      if (!userMenuRef.current?.contains(event.target as Node)) {
-        setIsUserMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (shouldDismissOnEscape(event)) {
-        event.preventDefault();
-        event.stopPropagation();
-        setIsUserMenuOpen(false);
-        userMenuButtonRef.current?.focus({ preventScroll: true });
-      }
-    };
-
-    document.addEventListener('pointerdown', closeIfOutside);
-    document.addEventListener('focusin', closeIfOutside);
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', closeIfOutside);
-      document.removeEventListener('focusin', closeIfOutside);
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [isOpen, isUserMenuOpen]);
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!openMenuSessionId) return;
-    if (!isOpen) {
-      setOpenMenuSessionId(null);
-      return;
-    }
-
-    const closeIfOutside = (event: Event) => {
-      if (!sessionMenuRef.current?.contains(event.target as Node)) {
-        setOpenMenuSessionId(null);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (shouldDismissOnEscape(event)) {
-        event.preventDefault();
-        event.stopPropagation();
-        setOpenMenuSessionId(null);
-        sessionMenuButtonRef.current?.focus({ preventScroll: true });
-      }
-    };
-
-    document.addEventListener('pointerdown', closeIfOutside);
-    document.addEventListener('focusin', closeIfOutside);
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', closeIfOutside);
-      document.removeEventListener('focusin', closeIfOutside);
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [isOpen, openMenuSessionId]);
+    if (isOpen && isUserMenuOpen) profileActionRef.current?.focus({ preventScroll: true });
+  }, [isOpen, isUserMenuOpen]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -219,10 +196,9 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
       await updateSessionTitle(id, title);
       await loadSessions();
     } catch (error: unknown) {
-      console.error('Error renaming session:', error);
-      toast.error(t('actionFailed', { msg: classifyError(error, t).title }));
+      notifyActionError('Error renaming session:', error);
     }
-  }, [renamingId, renameDraft, loadSessions, t]);
+  }, [renamingId, renameDraft, loadSessions, notifyActionError]);
 
   const handleTogglePinned = useCallback(
     async (session: ChatSession) => {
@@ -231,11 +207,10 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
         await setSessionPinned(session.id, !session.pinned);
         await loadSessions();
       } catch (error: unknown) {
-        console.error('Error toggling pin:', error);
-        toast.error(t('actionFailed', { msg: classifyError(error, t).title }));
+        notifyActionError('Error toggling pin:', error);
       }
     },
-    [loadSessions, t]
+    [loadSessions, notifyActionError]
   );
 
   const handleNewChat = useCallback(() => {
@@ -265,10 +240,9 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
       setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev));
       if (chatId === id) navigate('/new');
     } catch (error: unknown) {
-      console.error('Error deleting session:', error);
-      toast.error(t('actionFailed', { msg: classifyError(error, t).title }));
+      notifyActionError('Error deleting session:', error);
     }
-  }, [confirmDeleteId, chatId, navigate, t]);
+  }, [confirmDeleteId, chatId, navigate, notifyActionError]);
 
   const handleDownloadSession = useCallback(
     async (id: string) => {
@@ -543,7 +517,6 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
             userProfile={userProfile}
             accountLabel={accountLabel}
             isOpen={isUserMenuOpen}
-            isDark={isDark}
             classes={classes}
             t={t}
             userMenuRef={userMenuRef}

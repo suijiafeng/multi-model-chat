@@ -27,7 +27,7 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { useArtifactContext } from '../contexts/ArtifactContext';
 import { useLanguage } from '../hooks';
-import { copyText } from '../utils/clipboard';
+import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import { inferCodeFilename } from '../utils/modelCapabilities';
 import {
   getArtifactKind,
@@ -35,7 +35,6 @@ import {
   inferArtifactTitle,
   buildArtifactId,
 } from '../utils/artifacts';
-import { toast } from '../utils/toast';
 import { isRecord } from '../types';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.css';
@@ -127,7 +126,7 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
   const { isDark, classes } = useTheme();
   const { t } = useLanguage();
   const { activeArtifactId, openArtifact, messageId } = useArtifactContext();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback();
 
   const kind = getArtifactKind(lang);
   const title = inferArtifactTitle({ lang, code: codeText, meta });
@@ -153,15 +152,7 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
     });
   };
 
-  const handleCopy = async () => {
-    const ok = await copyText(codeText);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } else {
-      toast.error(t('copyFailed'));
-    }
-  };
+  const handleCopy = () => void copy(codeText);
 
   const actionBtn = `relative inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg transition-[color,background-color,opacity] duration-150 max-sm:[&>svg]:size-4 ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`;
   const revealOnHover = '[@media(hover:hover)]:sm:opacity-0 group-hover/art:opacity-100 focus-visible:opacity-100';
@@ -251,7 +242,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
   const { isDark, classes } = useTheme();
   const { t } = useLanguage();
   const { openArtifact, messageId } = useArtifactContext();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback();
   const [expanded, setExpanded] = useState(false);
   const [wrapped, setWrapped] = useState(false);
 
@@ -268,15 +259,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
   const collapsible = lineCount > CODE_COLLAPSE_LINES;
   const collapsed = collapsible && !expanded;
 
-  const handleCopy = async () => {
-    const ok = await copyText(codeText);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } else {
-      toast.error(t('copyFailed'));
-    }
-  };
+  const handleCopy = () => void copy(codeText);
 
   const handleDownload = () => triggerCodeDownload(codeText, lang);
   const toggleWrap = () => setWrapped((v) => !v);

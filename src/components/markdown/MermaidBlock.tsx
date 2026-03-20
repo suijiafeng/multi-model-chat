@@ -3,9 +3,8 @@ import { Copy, Check, PanelRightOpen } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useArtifactContext } from '../../contexts/ArtifactContext';
 import { useLanguage } from '../../hooks';
-import { copyText } from '../../utils/clipboard';
+import { useCopyFeedback } from '../../hooks/useCopyFeedback';
 import { buildArtifactId, inferArtifactTitle } from '../../utils/artifacts';
-import { toast } from '../../utils/toast';
 import { getErrorMessage } from '../../types';
 
 type MermaidModule = typeof import('mermaid')['default'];
@@ -33,7 +32,7 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
   const [showSource, setShowSource] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback();
 
   const handleOpenPanel = () => {
     openArtifact?.({
@@ -51,15 +50,7 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
     });
   };
 
-  const handleCopy = async () => {
-    const ok = await copyText(code);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } else {
-      toast.error(t('copyFailed'));
-    }
-  };
+  const handleCopy = () => void copy(code);
 
   useEffect(() => {
     if (isTyping || !code.trim()) return;

@@ -1,5 +1,6 @@
 import request from './config';
 import { WEBUI_API_BASE_URL, USE_LOCAL_DATA } from '../constants';
+import { isGuestMode } from '../utils/session';
 import { isStoredSessionUser, type StoredSessionUser } from '../types';
 
 const SESSION_KEY = 'auth_session';
@@ -27,8 +28,7 @@ export const getSession = (): StoredSessionUser | null => {
   }
 };
 
-export const isGuestSession = (): boolean =>
-  typeof localStorage !== 'undefined' && localStorage.getItem('demo_mode') === 'true';
+export const isGuestSession = isGuestMode;
 
 export const isServerSignedIn = (): boolean =>
   !USE_LOCAL_DATA && !isGuestSession() && Boolean(getSession()?.id);

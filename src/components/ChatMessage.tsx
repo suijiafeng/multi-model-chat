@@ -37,10 +37,10 @@ import {
 } from './message/messageHelpers';
 import { formatFileSize } from '../utils/attachments';
 import { shouldSubmitOnEnter } from '../utils/ime';
-import { copyText } from '../utils/clipboard';
+import { isFinePointer } from '../utils/topLayer';
 import { classifyError } from '../utils/errorDisplay';
-import { toast } from '../utils/toast';
 import { useLanguage } from '../hooks';
+import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import { useLlmConfig, resolveProviderName, resolveCurrentModel } from '../store/llmConfig';
 import type { ArtifactItem, FileAttachment, ImageAttachment, TokenUsage } from '../types';
 import type { RegenerateOptions } from '../hooks/useChat';
@@ -119,8 +119,8 @@ const ChatMessage = React.memo(
     const { isDark, classes } = useTheme();
     const { t } = useLanguage();
     const llmConfig = useLlmConfig();
-    const [copied, setCopied] = useState(false);
-    const [errorDetailCopied, setErrorDetailCopied] = useState(false);
+    const { copied, copy: copyMessage } = useCopyFeedback();
+    const { copied: errorDetailCopied, copy: copyErrorDetail } = useCopyFeedback();
     const [isEditing, setIsEditing] = useState(false);
     const [editText, setEditText] = useState(message);
     const [reasoningExpanded, setReasoningExpanded] = useState(false);
@@ -194,30 +194,14 @@ const ChatMessage = React.memo(
       return () => document.removeEventListener('pointerdown', onPointer);
     }, [actionsOpen]);
 
-    const handleCopy = async () => {
-      const ok = await copyText(message || errorMessage || reasoning || '');
-      if (ok) {
-        if (isError) {
-          toast.success(t('codeCopied'));
-          return;
-        }
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      } else {
-        toast.error(t('copyFailed'));
-      }
-    };
+    const handleCopy = () =>
+      void copyMessage(
+        message || errorMessage || reasoning || '',
+        isError ? { successKey: 'codeCopied', markCopied: false } : undefined
+      );
 
-    const handleCopyErrorDetail = async (detail: string) => {
-      const ok = await copyText(detail);
-      if (ok) {
-        setErrorDetailCopied(true);
-        toast.success(t('errorDetailCopied'));
-        setTimeout(() => setErrorDetailCopied(false), 2000);
-      } else {
-        toast.error(t('copyFailed'));
-      }
-    };
+    const handleCopyErrorDetail = (detail: string) =>
+      void copyErrorDetail(detail, { successKey: 'errorDetailCopied' });
 
     const startEdit = () => {
       setEditText(message);
@@ -452,13 +436,13 @@ const ChatMessage = React.memo(
           const target = e.target as HTMLElement;
           if (!e.currentTarget.contains(target) || target.closest('button, a, input, textarea')) return;
           if (window.getSelection?.()?.toString()) return;
-          if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+          if (isFinePointer()) return;
           setActionsOpen((open) => !open);
         }}
         onContextMenu={(e) => {
           const target = e.target as HTMLElement;
           if (!e.currentTarget.contains(target) || target.closest('button, a, input, textarea')) return;
-          if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+          if (isFinePointer()) return;
           e.preventDefault();
           setActionsOpen(true);
         }}

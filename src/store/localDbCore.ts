@@ -1,5 +1,6 @@
 import { openDB, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb';
-import { isStoredAuthSessionLike, type ChatMessage } from '../types';
+import type { ChatMessage } from '../types';
+import { GUEST_USER_ID, isGuestMode, readServerAuthUserId } from '../utils/session';
 
 export interface StoredSessionRecord {
   id: string;
@@ -47,7 +48,7 @@ export interface ChatDBSchema {
 
 export type ChatDB = IDBPDatabase<ChatDBSchema>;
 
-export const GUEST_USER_ID = 'guest-user-fixed-id';
+export { GUEST_USER_ID };
 
 const DB_NAME = 'chatDB';
 const DB_VERSION = 4;
@@ -132,17 +133,8 @@ export const writeLocal = async <
   }
 };
 
-export const currentUserId = (): string | null => {
-  if (localStorage.getItem('demo_mode') === 'true') return GUEST_USER_ID;
-  try {
-    const raw = localStorage.getItem('auth_session');
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return isStoredAuthSessionLike(parsed) ? parsed.id : null;
-  } catch {
-    return null;
-  }
-};
+export const currentUserId = (): string | null =>
+  isGuestMode() ? GUEST_USER_ID : readServerAuthUserId();
 
 export const sortSessions = <T extends { pinned?: boolean }>(sessions: T[]): T[] =>
   [...sessions].sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true));

@@ -19,12 +19,12 @@ import {
 } from '../apis/chats';
 import {
   getErrorStatus,
-  isStoredAuthSessionLike,
   type BackupSession,
   type ChatMessage,
   type ChatSession,
   type CompressionState,
 } from '../types';
+import { readServerAuthUserId } from '../utils/session';
 import {
   GUEST_USER_ID,
   SESSIONS_STORE,
@@ -47,18 +47,7 @@ import {
 
 export { GUEST_USER_ID, filterSessionsByUser, initDB, sortSessions };
 
-const shouldUseRemoteChats = (): boolean => {
-  if (USE_LOCAL_DATA || typeof localStorage === 'undefined') return false;
-  if (localStorage.getItem('demo_mode') === 'true') return false;
-  try {
-    const raw = localStorage.getItem('auth_session');
-    if (!raw) return false;
-    const parsed: unknown = JSON.parse(raw);
-    return isStoredAuthSessionLike(parsed);
-  } catch {
-    return false;
-  }
-};
+const shouldUseRemoteChats = (): boolean => !USE_LOCAL_DATA && readServerAuthUserId() !== null;
 
 export const createSession = async (
   title = '新对话',

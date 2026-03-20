@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../hooks';
-import { shouldDismissOnEscape, shouldSubmitOnEnter } from '../../utils/ime';
+import { useDismissable } from '../../hooks/useDismissable';
+import { shouldSubmitOnEnter } from '../../utils/ime';
 import type { SelectOption } from './Select';
 
 export interface TagMultiSelectProps {
@@ -51,33 +52,15 @@ export const TagMultiSelect = ({
     });
   };
 
+  useDismissable({
+    open,
+    refs: [rootRef],
+    onDismiss: () => setOpenState(false),
+  });
+
   useEffect(() => {
     if (!open) return;
     listRef.current?.scrollIntoView({ block: 'nearest' });
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen((prev) => {
-          if (prev) onOpenChangeRef.current?.(false);
-          return false;
-        });
-      }
-    };
-    const handleCaptureEscape = (event: KeyboardEvent) => {
-      if (!shouldDismissOnEscape(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen((prev) => {
-        if (prev) onOpenChangeRef.current?.(false);
-        return false;
-      });
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleCaptureEscape, true);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleCaptureEscape, true);
-    };
   }, [open]);
 
   const normalizedQuery = query.trim().toLowerCase();

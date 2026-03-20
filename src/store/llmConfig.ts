@@ -5,7 +5,6 @@ import { encryptString, decryptString, isEncrypted } from '../utils/keyVault';
 import { maskApiKey } from '../utils/modelList';
 import { isReasoningEffort, isSameOrigin, normalizeCompat } from '../../shared/llmProtocol';
 import {
-  isStoredAuthSessionLike,
   isStoredProfileLike,
   type ApiFormat,
   type LlmConfig,
@@ -14,6 +13,7 @@ import {
   type ProviderMode,
   type ReasoningEffort,
 } from '../types';
+import { GUEST_USER_ID, isGuestMode, readServerAuthUserId } from '../utils/session';
 
 const KEYS = {
   provider: 'llm_provider',
@@ -38,19 +38,7 @@ const KEYS = {
 const DEFAULT_API_URL = 'https://api.openai.com/v1';
 export const DEMO_MODELS = ['demo-assistant'];
 
-const GUEST_USER_ID = 'guest-user-fixed-id';
-
-const currentUserId = (): string => {
-  if (localStorage.getItem('demo_mode') === 'true') return GUEST_USER_ID;
-  try {
-    const raw = localStorage.getItem('auth_session');
-    if (!raw) return 'anon';
-    const parsed: unknown = JSON.parse(raw);
-    return isStoredAuthSessionLike(parsed) ? parsed.id : 'anon';
-  } catch {
-    return 'anon';
-  }
-};
+const currentUserId = (): string => (isGuestMode() ? GUEST_USER_ID : readServerAuthUserId() ?? 'anon');
 
 const ACCOUNT_SCOPED_KEYS = new Set<string>([
   KEYS.provider,
@@ -497,21 +485,10 @@ export const setCurrentSelection = (profileId: string, model: string): void => {
   saveConfig({ model, currentModel: model });
 };
 
-export const isDemoMode = (): boolean =>
-  USE_LOCAL_DATA || (typeof localStorage !== 'undefined' && localStorage.getItem('demo_mode') === 'true');
+export const isDemoMode = (): boolean => USE_LOCAL_DATA || isGuestMode();
 
-export const isServerAccountSession = (): boolean => {
-  if (USE_LOCAL_DATA || typeof localStorage === 'undefined') return false;
-  if (localStorage.getItem('demo_mode') === 'true') return false;
-  try {
-    const raw = localStorage.getItem('auth_session');
-    if (!raw) return false;
-    const parsed: unknown = JSON.parse(raw);
-    return isStoredAuthSessionLike(parsed);
-  } catch {
-    return false;
-  }
-};
+export const isServerAccountSession = (): boolean =>
+  !USE_LOCAL_DATA && readServerAuthUserId() !== null;
 
 const isDevRuntime = (): boolean => Boolean(import.meta.env?.DEV);
 

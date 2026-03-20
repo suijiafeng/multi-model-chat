@@ -11,7 +11,7 @@ import {
 import { captureChatTarget } from '../apis/chat';
 import { classifyError } from '../utils/errorDisplay';
 import { shouldDismissOnEscape } from '../utils/ime';
-import { hasOpenAutoPopover } from '../utils/topLayer';
+import { hasOpenAutoPopover, isFinePointer } from '../utils/topLayer';
 import { estimateContentTokens } from '../utils/context';
 import {
   readImageFile,
@@ -89,7 +89,7 @@ const ChatInterface = () => {
 
   useEffect(() => {
     setSysPreviewOpen(false);
-    if (!sessionId && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    if (!sessionId && isFinePointer()) {
       setComposerFocusSignal((n) => n + 1);
     }
   }, [sessionId]);

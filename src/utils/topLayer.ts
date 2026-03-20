@@ -201,6 +201,14 @@ export function showPopoverSafe(el: HTMLElement | null): void {
   }
 }
 
+/** Return true when the primary pointer supports hover and fine precision (desktop mouse/trackpad). */
+export function isFinePointer(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(hover: hover) and (pointer: fine)').matches)
+  );
+}
+
 /** Hide a popover safely using the DOM method when present. */
 export function hidePopoverSafe(el: HTMLElement | null): void {
   if (!el) return;

@@ -18,7 +18,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { IMAGE_ACCEPT, FILE_ACCEPT, formatFileSize } from '../utils/attachments';
 import { shouldSubmitOnEnter } from '../utils/ime';
-import { supportsFieldSizing } from '../utils/topLayer';
+import { isFinePointer, supportsFieldSizing } from '../utils/topLayer';
 import { useComposerMenu } from './chat/useComposerMenu';
 import type { ContextWithSummaryStats, FileAttachment, ImageAttachment, ReasoningEffort } from '../types';
 
@@ -112,7 +112,7 @@ const ChatInput = ({
     const newSignal = previousFocusSignal.current !== focusSignal;
     previousFocusSignal.current = focusSignal;
     if (!focusSignal) return;
-    if (!newSignal && !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+    if (!newSignal && !isFinePointer()) return;
     const el = textareaRef.current;
     if (!el) return;
     el.focus();

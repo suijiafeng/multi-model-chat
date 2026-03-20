@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { shouldDismissOnEscape } from '../../utils/ime';
+import { useDismissable } from '../../hooks/useDismissable';
 
 export const useComposerMenu = (
   embedded: boolean,
@@ -29,6 +29,14 @@ export const useComposerMenu = (
     setMenu(name);
   };
 
+  useDismissable({
+    open: Boolean(menu),
+    refs: [panelRef, triggerRef],
+    onDismiss: () => setMenu(null),
+    onEscape: closeMenu,
+    dismissOnFocusOut: true,
+  });
+
   useLayoutEffect(() => {
     const panel = panelRef.current;
     const composer = composerRef.current;
@@ -57,16 +65,6 @@ export const useComposerMenu = (
       panel.style.top = `${y}px`;
       panel.style.left = `${Math.max(left, Math.min(trigger.getBoundingClientRect().left, right - panel.offsetWidth))}px`;
     };
-    const dismissOutside = (event: Event) => {
-      const target = event.target as Node | null;
-      if (target && !panel.contains(target) && !trigger.contains(target)) setMenu(null);
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (!shouldDismissOnEscape(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu();
-    };
     position();
     const selected =
       panel.querySelector<HTMLElement>('[aria-pressed="true"]') ||
@@ -78,20 +76,14 @@ export const useComposerMenu = (
     window.addEventListener('scroll', position, true);
     viewport?.addEventListener('resize', position);
     viewport?.addEventListener('scroll', position);
-    document.addEventListener('pointerdown', dismissOutside);
-    document.addEventListener('focusin', dismissOutside);
-    document.addEventListener('keydown', handleEscape, true);
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
       viewport?.removeEventListener('resize', position);
       viewport?.removeEventListener('scroll', position);
-      document.removeEventListener('pointerdown', dismissOutside);
-      document.removeEventListener('focusin', dismissOutside);
-      document.removeEventListener('keydown', handleEscape, true);
     };
-  }, [menu, embedded, closeMenu]);
+  }, [menu, embedded]);
 
   return { menu, composerRef, panelRef, toggleMenu, closeMenu };
 };
