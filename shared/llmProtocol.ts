@@ -283,11 +283,9 @@ export const redactSecrets = (text: unknown, extraSecret = ''): string => {
     .replace(REDACT_GOOGLE_KEY_RE, '[REDACTED]');
 };
 
-// o1/o3/o4 与 GPT-5+ 默认使用 max_completion_tokens
 export const usesMaxCompletionTokens = (model: unknown): boolean =>
   COMPLETION_TOKENS_MODEL_RE.test(String(model ?? '').trim());
 
-// 纯推理模型通常拒绝 temperature/top_p
 export const isOpenAiReasoningOnlyModel = (model: unknown): boolean =>
   OPENAI_REASONING_ONLY_RE.test(String(model ?? '').trim());
 
@@ -337,7 +335,6 @@ export const normalizeOllamaChatUrl = (baseUrl: unknown): string => {
   return base ? `${base}/api/chat` : '';
 };
 
-// 非透明、非 blob URL 且协议与源完全一致
 export const isSameOrigin = (urlA: unknown, urlB: unknown): boolean => {
   try {
     const parsedA = new URL(String(urlA ?? '').trim());
@@ -353,7 +350,6 @@ export const isSameOrigin = (urlA: unknown, urlB: unknown): boolean => {
   }
 };
 
-// 常见服务商的软默认方言；未知代理回退最小 OpenAI 参数，可由 compat 覆盖或在 400 时重试收敛
 export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   {
     id: 'anthropic-native',
@@ -598,7 +594,6 @@ export const buildProviderHeaders = ({
   }
 
   if (authHeaderName) {
-    // 剔除 extraHeaders 中的同名大小写变体，确保鉴权密钥优先
     const lowerTarget = authHeaderName.toLowerCase();
     for (const existingKey of Object.keys(headers)) {
       if (existingKey.toLowerCase() === lowerTarget) delete headers[existingKey];
@@ -617,7 +612,6 @@ const toAnthropicBlocks = (content: string | AnthropicContentBlock[]): Anthropic
     ? content
     : [];
 
-// 转为 Anthropic Messages 格式：去空/去前导 assistant，合并连续同角色消息
 export const toAnthropicMessages = (
   messages: readonly (ProtocolMessage | null | undefined)[] = []
 ): { system: string; messages: AnthropicMessage[] } => {
@@ -895,7 +889,6 @@ const extractMaxTokenCeiling = (detail: string): number | null => {
   return null;
 };
 
-// 从 HTTP 400 响应中推断至多一项安全的参数修复（不动 model/messages/stream）
 export const adaptRequestBodyOn400 = (
   body: Record<string, unknown>,
   status: number,
@@ -906,7 +899,6 @@ export const adaptRequestBodyOn400 = (
   const detail = String(errorDetail ?? '');
   if (!detail) return null;
 
-  // 先截断超限 token 上限
   for (const tokenField of ['max_tokens', 'max_completion_tokens'] as const) {
     const sent = body[tokenField];
     if (typeof sent === 'number' && Number.isFinite(sent) && hasParamMention(detail, tokenField)) {
@@ -930,7 +922,6 @@ export const adaptRequestBodyOn400 = (
     }
   }
 
-  // token 上限字段名互换
   if (protocol !== 'anthropic') {
     const mentionsMaxTokens = hasParamMention(detail, 'max_tokens');
     const mentionsMaxCompletion = hasParamMention(detail, 'max_completion_tokens');
@@ -961,14 +952,12 @@ export const adaptRequestBodyOn400 = (
     }
   }
 
-  // 网关不支持 stream_options
   if (body.stream_options !== undefined && hasParamMention(detail, 'stream_options')) {
     const next: Record<string, unknown> = { ...body };
     delete next.stream_options;
     return { body: next, changed: true, action: 'drop:stream_options' };
   }
 
-  // temperature 与 top_p 冲突
   if (
     body.temperature !== undefined &&
     body.top_p !== undefined &&
@@ -980,7 +969,6 @@ export const adaptRequestBodyOn400 = (
     return { body: next, changed: true, action: 'drop:top_p' };
   }
 
-  // 不支持的可选参数
   if (INCOMPAT_PARAM_RE.test(detail)) {
     for (const key of OPTIONAL_STRIP_ORDER) {
       if (body[key] !== undefined && hasParamMention(detail, key)) {

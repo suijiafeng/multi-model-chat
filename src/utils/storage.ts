@@ -12,7 +12,6 @@ export const writeStorage = (key: string, value: string): void => {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // 隐私模式或配额满
   }
 };
 
@@ -21,7 +20,6 @@ export const removeStorage = (key: string): void => {
   try {
     localStorage.removeItem(key);
   } catch {
-    // 隐私模式
   }
 };
 

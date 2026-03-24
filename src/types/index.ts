@@ -256,7 +256,6 @@ export interface CompressionSlice {
   boundaryMissing: boolean;
 }
 
-// 运行时类型守卫
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);

@@ -85,7 +85,6 @@ export function formatHttpStatusError(status: number, rawBody = ''): string {
         if (extracted) snippet = String(extracted).trim();
       }
     } catch {
-      // 非 JSON 片段原样保留
     }
   }
   snippet = snippet.slice(0, 300);

@@ -121,7 +121,6 @@ const shutdown = (signal: string) => {
     try {
       db.close();
     } catch {
-      // 已关闭
     }
     process.exit(0);
   });

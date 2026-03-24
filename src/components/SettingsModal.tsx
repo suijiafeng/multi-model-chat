@@ -215,7 +215,6 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     return () => {
       cancelled = true;
     };
-    // 仅在打开弹窗时拉取配置
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 

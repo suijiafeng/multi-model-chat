@@ -1,4 +1,3 @@
-// true 为纯静态前端模式
 export const USE_LOCAL_DATA =
   import.meta.env.VITE_USE_LOCAL_DATA !== undefined
     ? import.meta.env.VITE_USE_LOCAL_DATA === 'true'

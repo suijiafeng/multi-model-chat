@@ -13,7 +13,6 @@ export function ensurePopoverPolyfill(): Promise<void> {
   return popoverPolyfillPromise;
 }
 
-// 只看 auto popover，忽略 popover="manual" 的 toast
 export function hasOpenAutoPopover(): boolean {
   if (typeof document === 'undefined') return false;
   try {
@@ -109,7 +108,6 @@ export async function closeTopLayer(element: HTMLElement | null, kind: 'dialog' 
     try {
       (element as HTMLElement & { hidePopover: () => void }).hidePopover();
     } catch {
-      // 忽略已关闭或已卸载节点
     }
   }
 }
@@ -126,7 +124,6 @@ export function isPointerOutsideDialog(event: PointerEvent | MouseEvent, dialog:
 
 export type FloatingPlacement = 'bottomLeft' | 'bottomRight' | 'topLeft' | 'topRight';
 
-// 不支持 CSS Anchor Positioning 时回退到视口计算定位
 export function positionFloatingPopover(
   anchor: HTMLElement,
   panel: HTMLElement,
@@ -189,7 +186,6 @@ export function showPopoverSafe(el: HTMLElement | null): void {
     try {
       if (!isPopoverOpen(el)) popoverEl.showPopover();
     } catch {
-      // polyfill 可能未就绪
     }
   }
 }
@@ -208,7 +204,6 @@ export function hidePopoverSafe(el: HTMLElement | null): void {
     try {
       if (isPopoverOpen(el)) popoverEl.hidePopover();
     } catch {
-      // 忽略已关闭或已卸载节点
     }
   }
 }

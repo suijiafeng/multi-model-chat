@@ -87,7 +87,6 @@ export const probeModelCompletion = async (
         else if (typeof data.message === 'string' && data.message) detail = data.message;
       }
     } catch {
-      // 非 JSON 响应沿用 HTTP 状态码
     }
     return detail;
   };
