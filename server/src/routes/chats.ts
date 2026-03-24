@@ -16,13 +16,30 @@ import {
   searchChatSessions,
   importChatSessions,
 } from '../db.js';
-import { isConflictResult, isRecord } from '../types.js';
+import { isConflictResult, isRecord, type ConflictResult } from '../types.js';
 
 const router = Router();
 router.use(requireAuth);
 
 const summaryConflict = (res: Response): void => {
   res.status(409).json({ message: '会话内容或摘要边界已变更，请重新加载后再压缩' });
+};
+
+const sendResource = <T>(
+  res: Response,
+  key: 'session' | 'messages' | 'message',
+  result: T | ConflictResult | null,
+  conflictMessage = '会话内容或摘要边界已变更，请重新加载后再压缩'
+): void => {
+  if (!result) {
+    res.status(404).json({ message: '会话不存在' });
+    return;
+  }
+  if (isConflictResult(result)) {
+    res.status(409).json({ message: conflictMessage });
+    return;
+  }
+  res.json({ [key]: result });
 };
 
 router.get('/', (req: Request, res: Response) => {
@@ -77,12 +94,7 @@ router.delete('/', (req: Request, res: Response) => {
 });
 
 router.get('/:id', (req: Request, res: Response) => {
-  const session = getChatSession(req.session.userId!, req.params.id);
-  if (!session) {
-    res.status(404).json({ message: '会话不存在' });
-    return;
-  }
-  res.json({ session });
+  sendResource(res, 'session', getChatSession(req.session.userId!, req.params.id));
 });
 
 router.patch('/:id', (req: Request, res: Response) => {
@@ -98,15 +110,7 @@ router.patch('/:id', (req: Request, res: Response) => {
     expectedRevision: body.expectedRevision,
     touch: body.touch,
   });
-  if (!session) {
-    res.status(404).json({ message: '会话不存在' });
-    return;
-  }
-  if (isConflictResult(session)) {
-    summaryConflict(res);
-    return;
-  }
-  res.json({ session });
+  sendResource(res, 'session', session);
 });
 
 router.delete('/:id', (req: Request, res: Response) => {
@@ -115,24 +119,13 @@ router.delete('/:id', (req: Request, res: Response) => {
 });
 
 router.get('/:id/messages', (req: Request, res: Response) => {
-  const all = req.query.all === 'true';
-  if (all) {
-    const messages = getAllChatMessages(req.session.userId!, req.params.id);
-    if (!messages) {
-      res.status(404).json({ message: '会话不存在' });
-      return;
-    }
-    res.json({ messages });
+  if (req.query.all === 'true') {
+    sendResource(res, 'messages', getAllChatMessages(req.session.userId!, req.params.id));
     return;
   }
   const limit = Math.min(Math.max(parseStrictNonNegInt(req.query.limit, 30), 1), 200);
   const offset = parseStrictNonNegInt(req.query.offset, 0);
-  const messages = getChatMessagesPaged(req.session.userId!, req.params.id, limit, offset);
-  if (!messages) {
-    res.status(404).json({ message: '会话不存在' });
-    return;
-  }
-  res.json({ messages });
+  sendResource(res, 'messages', getChatMessagesPaged(req.session.userId!, req.params.id, limit, offset));
 });
 
 router.post('/:id/messages', (req: Request, res: Response) => {
@@ -142,16 +135,7 @@ router.post('/:id/messages', (req: Request, res: Response) => {
     res.status(400).json({ message: 'message 不能为空' });
     return;
   }
-  const saved = upsertChatMessage(req.session.userId!, req.params.id, msg);
-  if (!saved) {
-    res.status(404).json({ message: '会话不存在' });
-    return;
-  }
-  if (isConflictResult(saved)) {
-    res.status(409).json({ message: '消息 ID 冲突' });
-    return;
-  }
-  res.json({ message: saved });
+  sendResource(res, 'message', upsertChatMessage(req.session.userId!, req.params.id, msg), '消息 ID 冲突');
 });
 
 router.delete('/:id/messages/:msgId', (req: Request, res: Response) => {
@@ -186,15 +170,7 @@ router.post('/:id/messages/:msgId/edit-truncate', (req: Request, res: Response) 
     { ...message, id: req.params.msgId },
     safeDeleteIds
   );
-  if (!saved) {
-    res.status(404).json({ message: '会话不存在' });
-    return;
-  }
-  if (isConflictResult(saved)) {
-    res.status(409).json({ message: '消息 ID 冲突' });
-    return;
-  }
-  res.json({ message: saved });
+  sendResource(res, 'message', saved, '消息 ID 冲突');
 });
 
 export default router;
