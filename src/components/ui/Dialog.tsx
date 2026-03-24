@@ -74,7 +74,7 @@ const Dialog = ({
         try {
           dialog.showModal();
         } catch {
-          // Guard against double showModal or detached dialog in tests.
+          // 避免重复 showModal 或测试环境节点已卸载
         }
       }
     } else if (!open && dialog.open) {

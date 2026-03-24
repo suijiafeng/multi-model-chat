@@ -1,6 +1,3 @@
-// Lightweight toast store replacing antd's `message` API.
-// Consumed by <ToastRegion /> (rendered with popover="manual" in the top layer).
-
 export type ToastKind = 'success' | 'error' | 'warning' | 'info';
 
 export interface ToastItem {

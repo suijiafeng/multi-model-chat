@@ -6,7 +6,7 @@ export async function copyText(text: unknown): Promise<boolean> {
       return true;
     }
   } catch {
-    // Fallback to execCommand.
+    // 回退 execCommand
   }
 
   try {

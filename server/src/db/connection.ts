@@ -1,11 +1,10 @@
-// SQLite connection, schema initialization, and idempotent migrations.
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord, isServerProviderType } from '../types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// One directory deeper than server/src (or server/dist/server/src).
+// 比 server/src 多一层目录
 const serverRoot = __dirname.includes(`${path.sep}dist${path.sep}`)
   ? path.resolve(__dirname, '..', '..', '..', '..')
   : path.resolve(__dirname, '..', '..');

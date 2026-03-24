@@ -7,7 +7,6 @@ export const GUEST_USER_ID = 'guest-user-fixed-id';
 export const isGuestMode = (): boolean =>
   typeof localStorage !== 'undefined' && localStorage.getItem('demo_mode') === 'true';
 
-/** Return the active server auth user id, or null when signed out, in guest mode, or corrupt. */
 export const readServerAuthUserId = (): string | null => {
   if (typeof localStorage === 'undefined' || isGuestMode()) return null;
   try {

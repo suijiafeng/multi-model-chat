@@ -43,7 +43,7 @@ const saveSession = (user: StoredSessionUser): StoredSessionUser => {
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   } catch {
-    // Ignore storage quota/privacy restrictions after auth succeeds.
+    // 忽略存储限制
   }
   return session;
 };
@@ -76,7 +76,7 @@ export const updateProfileName = async (name: string): Promise<string> => {
     try {
       localStorage.setItem('demo_name', trimmed);
     } catch {
-      // Ignore storage restrictions.
+      // 忽略存储限制
     }
     return trimmed;
   }
@@ -86,7 +86,7 @@ export const updateProfileName = async (name: string): Promise<string> => {
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, name: trimmed }));
     } catch {
-      // Ignore storage restrictions.
+      // 忽略存储限制
     }
   }
   return trimmed;
@@ -97,7 +97,7 @@ export const userSignOut = async (): Promise<void> => {
     try {
       localStorage.removeItem('demo_mode');
     } catch {
-      // Ignore storage restrictions.
+      // 忽略存储限制
     }
     return;
   }
@@ -109,6 +109,6 @@ export const userSignOut = async (): Promise<void> => {
   try {
     localStorage.removeItem(SESSION_KEY);
   } catch {
-    // Ignore storage restrictions.
+    // 忽略存储限制
   }
 };

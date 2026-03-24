@@ -52,7 +52,7 @@ const CompatSection = ({
         value: String(value ?? ''),
       }))
     );
-    // Sync draft rows only when switching profile, reopening modal, or finishing backend load.
+    // 仅在切换配置、重新打开弹窗或后端加载完成时重置草稿行
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileKey, isOpen, resetSignal]);
 

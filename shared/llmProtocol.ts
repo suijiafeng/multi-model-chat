@@ -1,5 +1,3 @@
-// Pure zero-dependency LLM protocol & dialect adapter shared by browser and server.
-
 export const ANTHROPIC_VERSION = '2023-06-01';
 
 export type ReasoningEffort = 'low' | 'medium' | 'high';
@@ -157,7 +155,6 @@ export interface AdaptiveRetryResult {
   body: Record<string, unknown>;
 }
 
-/** Narrow unknown values to plain key-value records (excluding null and arrays). */
 export const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -173,7 +170,7 @@ export const isAuthType = (value: unknown): value is AuthType =>
 export const MAX_CUSTOM_HEADERS = 10;
 const MAX_HEADER_VALUE_LEN = 512;
 const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
-// Block hop-by-hop, framing, cookie, and proxy-spoofing headers (HTTP-Referer stays allowed for OpenRouter).
+// 屏蔽逐跳/伪造请求头；保留 OpenRouter 所需的 HTTP-Referer
 export const FORBIDDEN_HEADER_NAMES = new Set<string>([
   'host',
   'content-length',
@@ -198,14 +195,12 @@ export const FORBIDDEN_HEADER_NAMES = new Set<string>([
   'x-real-ip',
 ]);
 
-/** Validate a custom HTTP header name against RFC token syntax and forbidden headers. */
 export const isValidCustomHeaderName = (name: unknown): name is string => {
   const trimmed = String(name ?? '').trim();
   if (!HEADER_NAME_RE.test(trimmed)) return false;
   return !FORBIDDEN_HEADER_NAMES.has(trimmed.toLowerCase());
 };
 
-/** Normalize custom extra headers map, dropping invalid names, CRLF values, and excess entries. */
 export const normalizeCustomHeaders = (raw: unknown): Record<string, string> => {
   if (!isPlainObject(raw)) return {};
   const entries: Array<[string, string]> = [];
@@ -239,7 +234,6 @@ export const isReasoningEffort = (value: unknown): value is ReasoningEffort =>
 const normalizeEffort = (reasoningEffort: unknown): ReasoningEffort =>
   isReasoningEffort(reasoningEffort) ? reasoningEffort : 'medium';
 
-/** Normalize per-profile compatibility overrides, stripping default/invalid entries. */
 export const normalizeCompat = (raw: unknown): CompatConfig => {
   if (!isPlainObject(raw)) return {};
   const next: CompatConfig = {};
@@ -265,7 +259,6 @@ export const normalizeCompat = (raw: unknown): CompatConfig => {
   return next;
 };
 
-/** Mask API key without exposing the secret body. */
 export const maskApiKey = (key: unknown): string => {
   const trimmed = String(key ?? '').trim();
   if (!trimmed) return '';
@@ -277,7 +270,6 @@ const REDACT_BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi;
 const REDACT_SK_RE = /\b(?:sk|rk|pk)-[A-Za-z0-9_-]{12,}\b/gi;
 const REDACT_GOOGLE_KEY_RE = /\bAIza[A-Za-z0-9_-]{20,}\b/g;
 
-/** Scrub echoed API keys and common credential patterns from error details before displaying or storing. */
 export const redactSecrets = (text: unknown, extraSecret = ''): string => {
   let output = String(text ?? '');
   if (!output) return '';
@@ -291,19 +283,17 @@ export const redactSecrets = (text: unknown, extraSecret = ''): string => {
     .replace(REDACT_GOOGLE_KEY_RE, '[REDACTED]');
 };
 
-/** OpenAI o1/o3/o4 and GPT-5+ default to max_completion_tokens instead of max_tokens. */
+// o1/o3/o4 与 GPT-5+ 默认使用 max_completion_tokens
 export const usesMaxCompletionTokens = (model: unknown): boolean =>
   COMPLETION_TOKENS_MODEL_RE.test(String(model ?? '').trim());
 
-/** Reasoning-only models (o1/o3/o4) typically reject temperature and top_p. */
+// 纯推理模型通常拒绝 temperature/top_p
 export const isOpenAiReasoningOnlyModel = (model: unknown): boolean =>
   OPENAI_REASONING_ONLY_RE.test(String(model ?? '').trim());
 
-/** Detect whether an endpoint should speak Anthropic native Messages protocol. */
 export const isAnthropicUpstream = (apiUrl: unknown, apiFormatOrProvider = ''): boolean =>
   apiFormatOrProvider === 'anthropic' || /api\.anthropic\.com/i.test(String(apiUrl ?? ''));
 
-/** Detect whether an endpoint should speak Ollama native /api/chat protocol. */
 export const isOllamaNativeUpstream = (apiUrl: unknown, provider = ''): boolean =>
   !isAnthropicUpstream(apiUrl, provider) &&
   (provider === 'ollama' || /:11434\b/.test(String(apiUrl ?? '')));
@@ -318,7 +308,6 @@ const splitUrlQuery = (rawUrl: unknown): { path: string; query: string } => {
   };
 };
 
-/** Normalize OpenAI-compatible base URL into base/models/chat endpoints (preserving query params like Azure api-version). */
 export const normalizeOpenAiUrls = (
   baseUrl: unknown
 ): { base: string; modelsUrl: string; chatUrl: string } => {
@@ -331,7 +320,6 @@ export const normalizeOpenAiUrls = (
   };
 };
 
-/** Normalize Anthropic Messages base URL into base/models/messages endpoints (preserving query params). */
 export const normalizeAnthropicUrls = (
   baseUrl: unknown
 ): { base: string; modelsUrl: string; messagesUrl: string } => {
@@ -344,13 +332,12 @@ export const normalizeAnthropicUrls = (
   };
 };
 
-/** Normalize Ollama base URL (with or without /v1) to native /api/chat endpoint. */
 export const normalizeOllamaChatUrl = (baseUrl: unknown): string => {
   const base = String(baseUrl ?? '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
   return base ? `${base}/api/chat` : '';
 };
 
-/** Return true when both values are valid non-opaque, non-blob URLs with the exact same scheme and origin. */
+// 非透明、非 blob URL 且协议与源完全一致
 export const isSameOrigin = (urlA: unknown, urlB: unknown): boolean => {
   try {
     const parsedA = new URL(String(urlA ?? '').trim());
@@ -366,9 +353,7 @@ export const isSameOrigin = (urlA: unknown, urlB: unknown): boolean => {
   }
 };
 
-// Declarative soft defaults for well-known endpoints.
-// Unknown proxies/gateways never fail here — they fall back to safe minimal OpenAI defaults
-// and can be customized per profile via compat overrides or self-healed on HTTP 400.
+// 常见服务商的软默认方言；未知代理回退最小 OpenAI 参数，可由 compat 覆盖或在 400 时重试收敛
 export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   {
     id: 'anthropic-native',
@@ -381,7 +366,7 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   {
     id: 'gemini-openai',
     match: ({ apiUrl }) => /generativelanguage\.googleapis\.com/i.test(apiUrl),
-    // Gemini 2.5 Pro, 3, and 4 reject reasoning_effort='none'; only 2.5 non-Pro allows disabling.
+    // Gemini 2.5 Pro/3 拒绝 reasoning_effort=none，仅 2.5 非 Pro 支持
     thinkingFormat: ({ model }) =>
       /gemini-(?:2\.5-pro|[3-9])/i.test(String(model || ''))
         ? 'reasoning_effort'
@@ -403,7 +388,7 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   {
     id: 'dashscope',
     match: ({ apiUrl }) => /dashscope\.aliyuncs\.com/i.test(apiUrl),
-    // Only send enable_thinking to Qwen3/QwQ/thinking models by default to avoid 400s on legacy/VL models.
+    // 默认仅对 Qwen3/QwQ/thinking 模型传 enable_thinking，避免旧模型报 400
     thinkingFormat: ({ model }) =>
       /qwen3|qwq|thinking/i.test(String(model || '')) ? 'enable_thinking' : 'none',
     streamUsage: true,
@@ -432,7 +417,6 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   },
 ];
 
-/** Resolve effective protocol dialect by merging explicit profile compat over soft defaults. */
 export const resolveDialect = ({
   apiUrl = '',
   provider = '',
@@ -484,11 +468,9 @@ export const resolveDialect = ({
   };
 };
 
-/** Whether stream_options.include_usage should be included for this endpoint/profile. */
 export const supportsStreamUsage = (apiUrl: string, compat: CompatConfig = {}): boolean =>
   resolveDialect({ apiUrl, compat }).streamUsage;
 
-/** Build vendor-specific thinking control params from declarative dialect rules. */
 export const buildProviderThinkParams = (
   apiUrl: string,
   thinkEnabled: boolean,
@@ -529,7 +511,6 @@ export const buildProviderThinkParams = (
   }
 };
 
-/** Build sampling and token-limit params respecting model quirks and compat overrides. */
 export const buildSamplingParams = ({
   model = '',
   temperature,
@@ -569,7 +550,6 @@ export const buildSamplingParams = ({
   return params;
 };
 
-/** Build HTTP headers for OpenAI-compatible or Anthropic Messages requests, honoring compat auth and extra headers. */
 export const buildProviderHeaders = ({
   protocol = 'openai',
   apiKey = '',
@@ -618,7 +598,7 @@ export const buildProviderHeaders = ({
   }
 
   if (authHeaderName) {
-    // Remove any case-variant duplicate from extraHeaders so encrypted apiKey always wins cleanly.
+    // 剔除 extraHeaders 中的同名大小写变体，确保鉴权密钥优先
     const lowerTarget = authHeaderName.toLowerCase();
     for (const existingKey of Object.keys(headers)) {
       if (existingKey.toLowerCase() === lowerTarget) delete headers[existingKey];
@@ -637,10 +617,7 @@ const toAnthropicBlocks = (content: string | AnthropicContentBlock[]): Anthropic
     ? content
     : [];
 
-/**
- * Convert OpenAI-style messages (including system + vision blocks) into Anthropic Messages payload.
- * Drops empty entries and leading assistant turns, and merges consecutive same-role messages.
- */
+// 转为 Anthropic Messages 格式：去空/去前导 assistant，合并连续同角色消息
 export const toAnthropicMessages = (
   messages: readonly (ProtocolMessage | null | undefined)[] = []
 ): { system: string; messages: AnthropicMessage[] } => {
@@ -702,7 +679,6 @@ export const toAnthropicMessages = (
   return { system: systemParts.join('\n\n'), messages: converted };
 };
 
-/** Convert OpenAI-style message (with optional vision array) to Ollama native format. */
 export const toOllamaMessage = (msg: ProtocolMessage): OllamaMessage => {
   if (typeof msg?.content === 'string') return { role: msg.role, content: msg.content };
   const parts = Array.isArray(msg?.content) ? msg.content : [];
@@ -721,7 +697,6 @@ export const toOllamaMessage = (msg: ProtocolMessage): OllamaMessage => {
   };
 };
 
-/** Build OpenAI-compatible chat/completions request body. */
 export const buildOpenAiChatBody = ({
   apiUrl = '',
   provider = '',
@@ -775,7 +750,6 @@ export const buildOpenAiChatBody = ({
   };
 };
 
-/** Build Anthropic Messages API request body with thinking and sampling conflict guards. */
 export const buildAnthropicMessagesBody = ({
   apiUrl = '',
   model = '',
@@ -829,8 +803,7 @@ export const buildAnthropicMessagesBody = ({
       ? { type: 'enabled' }
       : { type: 'enabled', budget_tokens: budgetTokens };
   } else {
-    // Newer Claude models reject requests specifying both temperature and top_p.
-    // Prefer temperature when both are supplied; fall back to top_p only when temperature is unset.
+    // 新版 Claude 拒绝同时传 temperature 和 top_p，优先保留 temperature
     if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) {
       body.temperature = options.temperature;
     } else if (typeof options.topP === 'number' && Number.isFinite(options.topP)) {
@@ -841,7 +814,6 @@ export const buildAnthropicMessagesBody = ({
   return body;
 };
 
-/** Build minimal non-streaming probe body for verifying model reachability. */
 export const buildProtocolProbeBody = ({
   protocol = 'openai',
   apiUrl = '',
@@ -923,11 +895,7 @@ const extractMaxTokenCeiling = (detail: string): number | null => {
   return null;
 };
 
-/**
- * Inspect an HTTP 400 error body and produce at most one safe parameter fix
- * (clamp oversized max_tokens/max_completion_tokens, swap max_tokens <-> max_completion_tokens,
- * resolve temperature/top_p conflict, or drop an unsupported optional field). Never mutates model/messages/stream.
- */
+// 从 HTTP 400 响应中推断至多一项安全的参数修复（不动 model/messages/stream）
 export const adaptRequestBodyOn400 = (
   body: Record<string, unknown>,
   status: number,
@@ -938,7 +906,7 @@ export const adaptRequestBodyOn400 = (
   const detail = String(errorDetail ?? '');
   if (!detail) return null;
 
-  // 0. Clamp oversized token limit before attempting any field-name swap.
+  // 先截断超限 token 上限
   for (const tokenField of ['max_tokens', 'max_completion_tokens'] as const) {
     const sent = body[tokenField];
     if (typeof sent === 'number' && Number.isFinite(sent) && hasParamMention(detail, tokenField)) {
@@ -962,7 +930,7 @@ export const adaptRequestBodyOn400 = (
     }
   }
 
-  // 1. OpenAI-compatible token limit parameter swap
+  // token 上限字段名互换
   if (protocol !== 'anthropic') {
     const mentionsMaxTokens = hasParamMention(detail, 'max_tokens');
     const mentionsMaxCompletion = hasParamMention(detail, 'max_completion_tokens');
@@ -993,14 +961,14 @@ export const adaptRequestBodyOn400 = (
     }
   }
 
-  // 2. stream_options rejected by gateway/model
+  // 网关不支持 stream_options
   if (body.stream_options !== undefined && hasParamMention(detail, 'stream_options')) {
     const next: Record<string, unknown> = { ...body };
     delete next.stream_options;
     return { body: next, changed: true, action: 'drop:stream_options' };
   }
 
-  // 3. temperature and top_p cannot both be specified
+  // temperature 与 top_p 冲突
   if (
     body.temperature !== undefined &&
     body.top_p !== undefined &&
@@ -1012,7 +980,7 @@ export const adaptRequestBodyOn400 = (
     return { body: next, changed: true, action: 'drop:top_p' };
   }
 
-  // 4. Unsupported optional parameter
+  // 不支持的可选参数
   if (INCOMPAT_PARAM_RE.test(detail)) {
     for (const key of OPTIONAL_STRIP_ORDER) {
       if (body[key] !== undefined && hasParamMention(detail, key)) {
@@ -1026,11 +994,6 @@ export const adaptRequestBodyOn400 = (
   return null;
 };
 
-/**
- * Execute a JSON POST with bounded self-healing retries on HTTP 400 parameter errors.
- * Returns `{ response, errorDetail, body }` where `errorDetail` is populated only when
- * `!response.ok` and the error stream was already read during retry inspection.
- */
 export const fetchJsonWithAdaptiveRetry = async ({
   fetchImpl,
   url,

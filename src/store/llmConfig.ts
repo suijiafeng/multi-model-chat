@@ -248,7 +248,7 @@ const readStoredProfiles = (): StoredProfile[] => {
       })) as StoredProfile[];
     }
   } catch {
-    // Corrupted config falls back to empty list.
+    // 配置损坏时回退空列表
   }
   return [];
 };

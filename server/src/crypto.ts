@@ -18,7 +18,6 @@ export const validateEncryptionKey = (): void => {
   getKey();
 };
 
-/** Encrypt plaintext into "iv:authTag:ciphertext" hex format; empty strings pass through. */
 export const encrypt = (plainText: string): string => {
   if (!plainText) return '';
   const iv = crypto.randomBytes(12);
@@ -28,7 +27,6 @@ export const encrypt = (plainText: string): string => {
   return [iv.toString('hex'), authTag.toString('hex'), encrypted.toString('hex')].join(':');
 };
 
-/** Decrypt output from encrypt(); returns empty string on invalid format or key mismatch. */
 export const decrypt = (stored: string): string => {
   if (!stored) return '';
   try {

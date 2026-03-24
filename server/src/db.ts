@@ -1,4 +1,3 @@
-// Repository façade preserving the single `db.js` import boundary for routes, sessionStore, and tests.
 export { db, migrateLegacyLlmConfigs } from './db/connection.js';
 export { findUserByEmail, findUserById, insertUser } from './db/userRepository.js';
 export {

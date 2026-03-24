@@ -53,7 +53,7 @@ const applyThemeToDocument = (nextDark: boolean): void => {
   const page = nextDark ? '#191816' : '#f7f5f0';
   const root = document.documentElement;
   root.classList.toggle('dark-theme', nextDark);
-  // Clear inline overrides written by public/theme-init.js so global.css stays the single source of truth.
+  // 清掉 theme-init.js 的内联覆盖，统一以 global.css 为准
   root.style.removeProperty('background');
   root.style.removeProperty('color-scheme');
   root.style.removeProperty('--page-bg');
@@ -93,14 +93,14 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     try {
       localStorage.setItem('isDarkTheme', JSON.stringify(isDark));
     } catch {
-      // Ignore storage errors so theme switching still applies to the document.
+      // 忽略存储限制
     }
     applyThemeToDocument(isDark);
   }, [isDark]);
 
   const setTheme = useCallback((nextDark: boolean) => {
     if (nextDark === isDarkRef.current) return;
-    // Update ref synchronously so rapid toggles before startViewTransition's async callback still alternate.
+    // 同步更新 ref，避免视图过渡异步回调前连点失效
     isDarkRef.current = nextDark;
     const root = document.documentElement;
     const prefersReducedMotion =
@@ -141,7 +141,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    // Skipped transitions reject ready (and updateCallbackDone if the callback throws) with AbortError.
+    // 过渡被跳过时 ready/updateCallbackDone 会 reject AbortError
     void transition.ready?.catch(() => {});
     void transition.updateCallbackDone?.catch(() => {});
     void transition.finished

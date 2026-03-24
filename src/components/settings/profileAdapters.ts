@@ -1,4 +1,3 @@
-// Strategy pattern unifying direct-browser and backend-proxied model fetching / probing.
 import { normalizeCompat } from '../../../shared/llmProtocol';
 import { testBackendLlmConfig } from '../../apis/llm';
 import { filterChatModels, pickProbeModel } from '../../utils/modelList';
@@ -86,7 +85,6 @@ export interface ProbeWorkflowResult {
   autoEnableModel?: string;
 }
 
-/** Template workflow shared by direct and backend connection tests. */
 export async function runConnectionProbe({
   adapter,
   profile,

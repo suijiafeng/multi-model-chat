@@ -401,7 +401,7 @@ const ChatInterface = () => {
         try {
           localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!open));
         } catch {
-          // Ignore storage restrictions in private mode or quota errors.
+          // 忽略存储限制
         }
       }
     },

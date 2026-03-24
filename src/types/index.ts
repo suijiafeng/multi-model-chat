@@ -256,9 +256,7 @@ export interface CompressionSlice {
   boundaryMissing: boolean;
 }
 
-// ──────────────────────────────────────────────
-// Handwritten runtime type guards (no schema libs)
-// ──────────────────────────────────────────────
+// 运行时类型守卫
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);

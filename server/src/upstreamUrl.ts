@@ -52,7 +52,6 @@ export const isPrivateAddress = (ip: string): boolean => {
 
 const isLocalHostname = (hostname: string): boolean => LOCAL_HOSTNAMES.has(hostname.toLowerCase());
 
-/** Static validation of user-supplied upstream URL before saving or connecting. */
 export function parseUpstreamUrl(raw: unknown): URL {
   const trimmed = String(raw ?? '').trim();
   if (!trimmed) throw new UpstreamUrlError('请填写 API 接口地址');
@@ -109,7 +108,6 @@ async function assertResolvesToPublic(url: URL): Promise<void> {
   }
 }
 
-/** SSRF-hardened fetch: validates URL/DNS and disables redirect following. */
 export async function safeFetch(rawUrl: string, init: RequestInit = {}): Promise<Response> {
   const url = parseUpstreamUrl(rawUrl);
   await assertResolvesToPublic(url);

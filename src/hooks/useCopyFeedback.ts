@@ -8,7 +8,6 @@ export interface CopyOptions {
   markCopied?: boolean;
 }
 
-/** Copy text with automatic 2s copied feedback, unmount timer cleanup, and failure toast. */
 export const useCopyFeedback = (durationMs = 2000) => {
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);

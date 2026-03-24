@@ -149,7 +149,7 @@ const LoginSignupForm = ({ WEBUI_NAME }: { WEBUI_NAME: string }) => {
       localStorage.setItem('demo_mode', 'true');
       guestName = localStorage.getItem('demo_name') || GUEST_ACCOUNT.name;
     } catch {
-      // Continue entering guest mode even when storage is unavailable.
+      // 存储不可用时仍允许免登录进入
     }
     userStore.setUser({
       email: GUEST_ACCOUNT.email,

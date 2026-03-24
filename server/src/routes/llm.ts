@@ -297,7 +297,7 @@ router.post('/chat/completions', chatRateLimiter, asyncHandler(async (req: Reque
           );
           res.write('data: [DONE]\n\n');
         } catch {
-          // Connection already closed.
+          // 连接已断开
         }
         res.end();
       }

@@ -78,7 +78,7 @@ const ToastRegion = () => {
         el.removeAttribute('data-popover-fallback');
         showPopoverSafe(el);
       } else {
-        // Keep early toasts visible while @oddbird/popover-polyfill is still loading (or fails offline).
+        // polyfill 加载完成前（或离线失败时）保持 toast 可见
         el.setAttribute('data-popover-fallback', '');
         void ensurePopoverPolyfill()
           .then(() => {

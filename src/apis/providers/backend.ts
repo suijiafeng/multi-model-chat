@@ -60,7 +60,7 @@ export class BackendProvider extends BaseProvider {
             code = parsed.code;
           }
         } catch {
-          // Non-JSON proxy error bodies fall back to generic HTTP formatting.
+          // 非 JSON 报错体回退通用 HTTP 文案
         }
         if (code === 'UPSTREAM_AUTH_FAILED') {
           const error: CodedError = new Error('模型服务鉴权失败（上游 HTTP 401），请在设置中检查 API Key');

@@ -19,7 +19,7 @@ export const useLanguage = () => {
     try {
       localStorage.setItem('appLanguage', lng);
     } catch {
-      // Ignore storage restrictions so switching language still updates UI.
+      // 忽略存储限制
     }
   };
 

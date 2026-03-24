@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    // Only run frontend unit tests; server/ tests use Node's built-in test runner (npm run test:server).
+    // 仅跑前端单测；server/ 使用 node --test
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'node',
   },

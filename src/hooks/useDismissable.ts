@@ -9,7 +9,6 @@ export interface UseDismissableOptions {
   dismissOnFocusOut?: boolean;
 }
 
-/** Close an open floating layer on outside pointer/focus interaction or capture-phase Esc. */
 export const useDismissable = ({
   open,
   refs,

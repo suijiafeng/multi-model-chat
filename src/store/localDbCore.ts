@@ -126,7 +126,7 @@ export const writeLocal = async <
     try {
       tx.abort();
     } catch {
-      // IDB transaction may already be aborted.
+      // 事务可能已中止
     }
     await tx.done.catch(() => {});
     throw error;

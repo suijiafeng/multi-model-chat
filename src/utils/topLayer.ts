@@ -1,8 +1,5 @@
-// Modern Web Guidance top-layer, popover, anchor-positioning, and live-region helpers.
-
 let popoverPolyfillPromise: Promise<void> | null = null;
 
-/** Conditionally load @oddbird/popover-polyfill only when native Popover API is unavailable. */
 export function ensurePopoverPolyfill(): Promise<void> {
   if (popoverPolyfillPromise) return popoverPolyfillPromise;
   if (typeof window === 'undefined' || typeof HTMLElement === 'undefined') {
@@ -16,7 +13,7 @@ export function ensurePopoverPolyfill(): Promise<void> {
   return popoverPolyfillPromise;
 }
 
-/** Return true when any auto-dismiss popover (menu/popconfirm) is open, ignoring popover="manual" toasts. */
+// 只看 auto popover，忽略 popover="manual" 的 toast
 export function hasOpenAutoPopover(): boolean {
   if (typeof document === 'undefined') return false;
   try {
@@ -44,7 +41,7 @@ export function supportsFieldSizing(): boolean {
 
 let supportsDisplayTransitionCache: boolean | undefined;
 
-/** Probe real discrete `display` transition support (works around Firefox parsing allow-discrete without transitioning). */
+// Firefox 能解析 allow-discrete 但未必真做过渡，需实测
 export function canTransitionDisplay(): boolean {
   if (supportsDisplayTransitionCache !== undefined) return supportsDisplayTransitionCache;
   if (
@@ -70,7 +67,6 @@ export function supportsTopLayerExit(): boolean {
   return Boolean(window.CSS?.supports?.('overlay', 'auto')) && canTransitionDisplay();
 }
 
-/** Safely check whether a popover element is open, supporting @oddbird/popover-polyfill fallback class. */
 export function isPopoverOpen(element: HTMLElement | null): boolean {
   if (!element) return false;
   try {
@@ -80,7 +76,6 @@ export function isPopoverOpen(element: HTMLElement | null): boolean {
   }
 }
 
-/** Close a <dialog> or [popover], using data-closing animation fallback when overlay/display exit transitions lack support. */
 export async function closeTopLayer(element: HTMLElement | null, kind: 'dialog' | 'popover' = 'dialog'): Promise<void> {
   if (!element) return;
   const isOpen =
@@ -114,7 +109,7 @@ export async function closeTopLayer(element: HTMLElement | null, kind: 'dialog' 
     try {
       (element as HTMLElement & { hidePopover: () => void }).hidePopover();
     } catch {
-      // Already hidden or disconnected.
+      // 忽略已关闭或已卸载节点
     }
   }
 }
@@ -131,7 +126,7 @@ export function isPointerOutsideDialog(event: PointerEvent | MouseEvent, dialog:
 
 export type FloatingPlacement = 'bottomLeft' | 'bottomRight' | 'topLeft' | 'topRight';
 
-/** Viewport-aware JS positioning fallback for popovers when CSS Anchor Positioning (`position-area`) is unavailable. */
+// 不支持 CSS Anchor Positioning 时回退到视口计算定位
 export function positionFloatingPopover(
   anchor: HTMLElement,
   panel: HTMLElement,
@@ -173,7 +168,6 @@ export interface AriaNotifyDocument extends Document {
   ariaNotify?: (message: string, options?: { priority?: 'normal' | 'high' }) => void;
 }
 
-/** Announce transient status messages via `ariaNotify()` when available, with a boolean indicating native support. */
 export function tryAriaNotify(message: string, priority: 'normal' | 'high' = 'normal'): boolean {
   if (typeof document === 'undefined') return false;
   const doc = document as AriaNotifyDocument;
@@ -188,7 +182,6 @@ export function tryAriaNotify(message: string, priority: 'normal' | 'high' = 'no
   return false;
 }
 
-/** Show a popover safely using the DOM method when present. */
 export function showPopoverSafe(el: HTMLElement | null): void {
   if (!el) return;
   const popoverEl = el as HTMLElement & { showPopover?: () => void };
@@ -196,12 +189,11 @@ export function showPopoverSafe(el: HTMLElement | null): void {
     try {
       if (!isPopoverOpen(el)) popoverEl.showPopover();
     } catch {
-      // Polyfill may still be initializing or element is detached.
+      // polyfill 可能未就绪
     }
   }
 }
 
-/** Return true when the primary pointer supports hover and fine precision (desktop mouse/trackpad). */
 export function isFinePointer(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -209,7 +201,6 @@ export function isFinePointer(): boolean {
   );
 }
 
-/** Hide a popover safely using the DOM method when present. */
 export function hidePopoverSafe(el: HTMLElement | null): void {
   if (!el) return;
   const popoverEl = el as HTMLElement & { hidePopover?: () => void };
@@ -217,7 +208,7 @@ export function hidePopoverSafe(el: HTMLElement | null): void {
     try {
       if (isPopoverOpen(el)) popoverEl.hidePopover();
     } catch {
-      // Already closed or detached.
+      // 忽略已关闭或已卸载节点
     }
   }
 }
