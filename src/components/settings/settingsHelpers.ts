@@ -77,7 +77,7 @@ export const newCustomId = (): string => `custom-${Date.now()}-${customSeq++}`;
 export const newHostedId = (): string => `hosted-${Date.now()}-${customSeq++}`;
 
 export const normalizeVendorUrl = (url: string, stripV1 = false): string => {
-  const clean = String(url || '').trim().replace(/\/+$/, '').toLowerCase();
+  const clean = url.trim().replace(/\/+$/, '').toLowerCase();
   return stripV1 ? clean.replace(/\/v1$/, '') : clean;
 };
 

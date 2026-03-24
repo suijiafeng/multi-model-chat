@@ -24,7 +24,7 @@ export interface ParsedCodeMeta {
 }
 
 export function parseCodeMeta(meta = ''): ParsedCodeMeta {
-  const raw = String(meta || '').trim();
+  const raw = meta.trim();
   if (!raw) return { title: '', filename: '', forceArtifact: false };
 
   const titleMatch = raw.match(/(?:^|\s)title\s*=\s*(?:"([^"]+)"|'([^']+)'|(\S+))/i);
@@ -39,7 +39,7 @@ export function parseCodeMeta(meta = ''): ParsedCodeMeta {
 }
 
 export function normalizeArtifactLang(lang = ''): string {
-  return String(lang || '').trim().toLowerCase();
+  return lang.trim().toLowerCase();
 }
 
 export function getArtifactKind(lang = ''): ArtifactKind {
@@ -63,7 +63,7 @@ export function shouldCollapseAsArtifact({
   const parsed = parseCodeMeta(meta);
   if (parsed.forceArtifact || parsed.title || parsed.filename) return true;
 
-  const text = String(code || '').replace(/\n$/, '');
+  const text = code.replace(/\n$/, '');
   const lineCount = text ? text.split('\n').length : 0;
   const kind = getArtifactKind(lang);
 
@@ -89,7 +89,7 @@ export function inferArtifactTitle({
   if (parsed.filename) return parsed.filename;
 
   const kind = getArtifactKind(lang);
-  const raw = String(code || '');
+  const raw = code;
 
   if (kind === 'html') {
     const titleTag = raw.match(/<title[^>]*>([^<]+)<\/title>/i);
@@ -120,10 +120,9 @@ export function buildArtifactId(messageId: string | undefined, blockIndex: numbe
 }
 
 export function extractArtifactsFromText(text = '', messageId = 'msg'): ArtifactItem[] {
-  const source = String(text || '');
-  if (!source) return [];
+  if (!text) return [];
 
-  const lines = source.split('\n');
+  const lines = text.split('\n');
   const results: ArtifactItem[] = [];
   let inFence = false;
   let fenceChar = '';
@@ -198,7 +197,7 @@ const SVG_PREVIEW_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
 
 export function buildHtmlSrcDoc(rawHtml = ''): string {
-  const html = String(rawHtml || '').trim();
+  const html = rawHtml.trim();
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}" />`;
   const hasViewportMeta = /<meta\b[^>]*name\s*=\s*["']?viewport["']?/i.test(html);
   const viewportMeta = hasViewportMeta
@@ -270,6 +269,6 @@ export function buildSvgSrcDoc(rawSvg = '', isDark = false): string {
     }
   </style>
 </head>
-<body>${String(rawSvg || '')}</body>
+<body>${rawSvg}</body>
 </html>`;
 }

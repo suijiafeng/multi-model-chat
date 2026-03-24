@@ -79,10 +79,10 @@ const renderHastNode = (node: RootContent | null | undefined, key: string): Reac
 
 const CodeSourceView = React.memo(({ code, lang, wrapped }: { code: string; lang: string; wrapped: boolean }) => {
   const { isDark, classes } = useTheme();
-  const lines = useMemo(() => String(code || '').replace(/\n$/, '').split('\n'), [code]);
+  const lines = useMemo(() => code.replace(/\n$/, '').split('\n'), [code]);
 
   const highlighted = useMemo(() => {
-    const raw = String(code || '').replace(/\n$/, '');
+    const raw = code.replace(/\n$/, '');
     if (!raw || raw.length > 50000 || !lang || !lowlight.registered(lang)) {
       return null;
     }

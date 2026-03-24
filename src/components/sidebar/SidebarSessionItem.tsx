@@ -5,12 +5,11 @@ import { shouldDismissOnEscape, shouldSubmitOnEnter } from '../../utils/ime';
 import type { ChatSession } from '../../types';
 
 const renderHighlightedText = (text: string, query: string, isDark: boolean) => {
-  const raw = String(text || '');
-  const q = String(query || '').trim();
-  if (!q) return raw;
+  const q = query.trim();
+  if (!q) return text;
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const parts = raw.split(new RegExp(`(${escaped})`, 'ig'));
-  if (parts.length <= 1) return raw;
+  const parts = text.split(new RegExp(`(${escaped})`, 'ig'));
+  if (parts.length <= 1) return text;
   const lowerQ = q.toLowerCase();
   return parts.map((part, idx) =>
     part.toLowerCase() === lowerQ ? (

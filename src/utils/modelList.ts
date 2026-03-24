@@ -1,15 +1,13 @@
-import {
-  normalizeOpenAiUrls as normalizeOpenAiUrlsBase,
-  usesMaxCompletionTokens as usesMaxCompletionTokensBase,
-  maskApiKey as maskApiKeyBase,
+export {
+  normalizeOpenAiUrls,
+  usesMaxCompletionTokens,
+  maskApiKey,
 } from '../../shared/llmProtocol';
 
 const NON_CHAT_PREFIX_RE =
   /(?:^|\/)(?:whisper|tts(?:-|$)|dall-e|sora|omni-moderation|text-moderation|text-embedding|babbage|davinci|ada(?:-|$)|curie|gpt-image|image-generation)/i;
 const NON_CHAT_SUFFIX_RE = /(?:-|\/)(?:embedding|embed|rerank|reranker|transcribe|tts)\b/i;
 const REALTIME_RE = /realtime/i;
-
-export const normalizeOpenAiUrls = normalizeOpenAiUrlsBase;
 
 export const isNonChatModel = (id: unknown): boolean => {
   if (!id || typeof id !== 'string') return false;
@@ -41,26 +39,22 @@ export const pickProbeModel = ({
   fetchedIds?: readonly string[];
   fallbackModels?: readonly string[];
 } = {}): string => {
-  const trimmedSelected = String(selectedModel || '').trim();
+  const trimmedSelected = selectedModel.trim();
   if (trimmedSelected) return trimmedSelected;
 
-  const firstEnabled = (enabledModels || []).map((m) => String(m || '').trim()).find(Boolean);
+  const firstEnabled = enabledModels.map((m) => m.trim()).find(Boolean);
   if (firstEnabled) return firstEnabled;
 
-  const fetchedSet = new Set(fetchedIds || []);
-  const matchingFallback = (fallbackModels || []).find((m) => fetchedSet.has(m));
+  const fetchedSet = new Set(fetchedIds);
+  const matchingFallback = fallbackModels.find((m) => fetchedSet.has(m));
   if (matchingFallback) return matchingFallback;
 
   const filteredFetched = filterChatModels(fetchedIds);
   if (filteredFetched.length > 0) return filteredFetched[0];
 
-  if (Array.isArray(fetchedIds) && fetchedIds.length > 0 && fetchedIds[0]) {
+  if (fetchedIds.length > 0 && fetchedIds[0]) {
     return fetchedIds[0];
   }
 
-  const firstFallback = (fallbackModels || []).find(Boolean);
-  return firstFallback || '';
+  return fallbackModels.find(Boolean) || '';
 };
-
-export const usesMaxCompletionTokens = usesMaxCompletionTokensBase;
-export const maskApiKey = maskApiKeyBase;

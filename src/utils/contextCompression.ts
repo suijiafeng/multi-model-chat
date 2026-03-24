@@ -56,9 +56,9 @@ const extractMessagePlainText = (
 };
 
 export const buildSummarySystemBlock = (summaryText: string, lang = 'zh'): string => {
-  const trimmed = String(summaryText || '').trim();
+  const trimmed = summaryText.trim();
   if (!trimmed) return '';
-  const header = String(lang || '').startsWith('en') ? SUMMARY_HEADER_EN : SUMMARY_HEADER_ZH;
+  const header = lang.startsWith('en') ? SUMMARY_HEADER_EN : SUMMARY_HEADER_ZH;
   return `${header}\n${trimmed}`;
 };
 
@@ -111,7 +111,7 @@ export const buildCompressionSlice = (
 };
 
 const compactLine = (text: string, maxLen = 64): string => {
-  const normalized = String(text || '')
+  const normalized = text
     .replace(/\*\*|__|`/g, '')
     .replace(/^#+\s*/gm, '')
     .replace(/\s+/g, ' ')
@@ -125,9 +125,9 @@ export const buildExtractiveSummary = (
   existingSummary = '',
   lang = 'zh'
 ): string => {
-  const isEn = String(lang || '').startsWith('en');
+  const isEn = lang.startsWith('en');
   const lines: string[] = [];
-  const prev = String(existingSummary || '').trim();
+  const prev = existingSummary.trim();
   if (prev) lines.push(prev);
   const seen = new Set(prev ? prev.split('\n').map((l) => l.trim()) : []);
 
@@ -221,8 +221,8 @@ export const composeContextWithSummary = ({
   lang?: string;
 } = {}): ContextWithSummaryStats => {
   const budget = Number(maxTokens) || 8000;
-  const trimmedSys = String(systemPrompt || '').trim();
-  const trimmedSummary = String(contextSummary || '').trim();
+  const trimmedSys = systemPrompt.trim();
+  const trimmedSummary = contextSummary.trim();
 
   const rawLeading: ConversationMessage[] = trimmedSys
     ? [{ role: 'system', content: trimmedSys }, ...conversation]

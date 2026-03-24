@@ -13,15 +13,16 @@ const LOCAL_HOSTNAMES = new Set<string>(['localhost', '127.0.0.1', '::1', '[::1]
 
 const isPrivateIPv4 = (ip: string): boolean => {
   const [a, b] = ip.split('.').map(Number);
-  if (a === 10) return true;
-  if (a === 127) return true;
-  if (a === 0) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
-  return false;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    a >= 224
+  );
 };
 
 const isPrivateIPv6 = (ip: string): boolean => {
@@ -38,9 +39,7 @@ const isPrivateIPv6 = (ip: string): boolean => {
     return isPrivateIPv4(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`);
   }
 
-  if (v.startsWith('fe80')) return true;
-  if (/^f[cd]/.test(v)) return true;
-  return false;
+  return v.startsWith('fe80') || /^f[cd]/.test(v);
 };
 
 export const isPrivateAddress = (ip: string): boolean => {

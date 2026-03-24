@@ -306,7 +306,7 @@ export const editChatMessageAndTruncate = (
   mutateChatMessages(userId, sessionId, message, deleteIds);
 
 const makeSnippet = (text: string, query: string): string => {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  const clean = text.replace(/\s+/g, ' ').trim();
   const idx = clean.toLowerCase().indexOf(query.toLowerCase());
   if (idx === -1) return '';
   const start = Math.max(0, idx - 18);
@@ -315,7 +315,7 @@ const makeSnippet = (text: string, query: string): string => {
 };
 
 export const searchChatSessions = (userId: string, keyword: string): ChatSessionRecord[] => {
-  const q = String(keyword || '').trim().toLowerCase();
+  const q = keyword.trim().toLowerCase();
   const sessions = listChatSessions(userId);
   if (!q) return sessions;
 
