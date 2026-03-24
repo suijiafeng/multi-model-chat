@@ -129,17 +129,17 @@ export const useArtifactPanel = ({
       closeArtifactPanel();
       return;
     }
-    const latest = conversationArtifacts[conversationArtifacts.length - 1];
+    const latest = conversationArtifacts.at(-1);
     if (latest) openArtifact(latest);
   }, [activeArtifact, conversationArtifacts, closeArtifactPanel, openArtifact]);
 
   useEffect(() => {
     if (!isStreaming) return;
     if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
-    const lastMsg = messages[messages.length - 1];
+    const lastMsg = messages.at(-1);
     if (!lastMsg || lastMsg.isUser || !lastMsg.text) return;
     const newest = extractArtifactsFromText(lastMsg.text, lastMsg.id).filter((a) => a.collapsed);
-    const target = newest[newest.length - 1];
+    const target = newest.at(-1);
     if (!target) return;
     if (dismissedArtifactsRef.current.has(target.id) || autoOpenedArtifactsRef.current.has(target.id)) {
       return;

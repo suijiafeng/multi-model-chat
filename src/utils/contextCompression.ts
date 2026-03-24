@@ -97,7 +97,7 @@ export const buildCompressionSlice = (
   }
   const toCompress = uncompressed.slice(0, endOffset);
   const recentMessages = uncompressed.slice(endOffset);
-  const lastCompressed = toCompress[toCompress.length - 1];
+  const lastCompressed = toCompress.at(-1);
 
   return {
     hasCompressible: toCompress.length >= 2,

@@ -17,6 +17,7 @@ export function isImeComposing(event: KeyboardEventLike | null | undefined): boo
   if (!event) return false;
   const native = event.nativeEvent;
   const isComposing = Boolean(event.isComposing || native?.isComposing);
+  // Keep deprecated keyCode/which === 229 fallback for older WebKit/Safari IME confirmation events.
   const keyCode = event.keyCode ?? native?.keyCode;
   const which = event.which ?? native?.which;
   return isComposing || keyCode === 229 || which === 229;

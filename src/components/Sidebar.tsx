@@ -22,11 +22,15 @@ import { groupSessionsByTime } from '../utils/sessionGroups';
 import { toast } from '../utils/toast';
 import { getErrorMessage, type ChatSession } from '../types';
 
-const SEARCH_SHORTCUT_HINT =
-  typeof navigator !== 'undefined' &&
-  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')
-    ? '⌘K'
-    : 'Ctrl K';
+const getPlatformHint = (): string => {
+  if (typeof navigator === 'undefined') return '';
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  return nav.userAgentData?.platform || navigator.userAgent || '';
+};
+
+const SEARCH_SHORTCUT_HINT = /Mac|iPhone|iPad|iPod|macOS|iOS/i.test(getPlatformHint())
+  ? '⌘K'
+  : 'Ctrl K';
 
 const GROUP_LABEL_KEYS: Record<string, string> = {
   pinned: 'groupPinned',

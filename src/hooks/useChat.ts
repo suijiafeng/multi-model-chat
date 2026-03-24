@@ -691,7 +691,8 @@ export const useChat = (
 
       actionInFlightRef.current = true;
       try {
-        const last = messages[messages.length - 1];
+        const last = messages.at(-1);
+        if (!last) return;
         let aiMessageId: string;
         let contextMessages: ChatMessage[];
         let existingTimestamp: string | null = null;
@@ -906,7 +907,7 @@ export const useChat = (
     const activeSessionId = sessionIdRef.current;
     if (!activeSessionId) return;
 
-    const last = messages[messages.length - 1];
+    const last = messages.at(-1);
     if (!last || last.isUser || !last.text) return;
 
     actionInFlightRef.current = true;

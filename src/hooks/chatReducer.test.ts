@@ -92,7 +92,7 @@ describe('conversation helpers & stale request guard', () => {
     ]);
 
     const cont = buildContinueConversation([userMsg(), aiMsg({ text: 'partial' })], '继续');
-    expect(cont[cont.length - 1]).toEqual({ role: 'user', content: '继续' });
+    expect(cont.at(-1)).toEqual({ role: 'user', content: '继续' });
 
     expect(withSystemPrompt(conv, '  be brief ')[0]).toEqual({ role: 'system', content: 'be brief' });
     expect(withSystemPrompt(conv, '   ')).toBe(conv);

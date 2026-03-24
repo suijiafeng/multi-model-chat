@@ -125,7 +125,7 @@ export const useSessionHistory = ({
         setSystemPrompt(sessionMeta.systemPrompt || '');
         dispatchMessages({ type: 'SET_MESSAGES', payload: history });
         setHasMore(gotFullPage);
-        const last = history[history.length - 1];
+        const last = history.at(-1);
         if (last && !last.isUser && last.interrupted && last.text) {
           setCanContinue(true);
         }

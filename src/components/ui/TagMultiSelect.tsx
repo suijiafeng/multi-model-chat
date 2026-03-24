@@ -158,7 +158,8 @@ export const TagMultiSelect = ({
       return;
     }
     if (event.key === 'Backspace' && !query && value.length > 0) {
-      removeValue(value[value.length - 1]);
+      const last = value.at(-1);
+      if (last !== undefined) removeValue(last);
     }
   };
 

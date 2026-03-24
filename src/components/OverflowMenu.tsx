@@ -122,7 +122,7 @@ const OverflowMenu = ({
     }
     if (event.key === 'End') {
       event.preventDefault();
-      items[items.length - 1]?.focus({ preventScroll: true });
+      items.at(-1)?.focus({ preventScroll: true });
       return;
     }
     if (hasFocusGroup) return;

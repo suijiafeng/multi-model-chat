@@ -127,11 +127,7 @@ export const buildContinueConversation = (
   continuePrompt: string = i18n.t('continuePrompt')
 ): ConversationMessage[] => {
   const conversation = toConversation(msgs);
-  if (
-    conversation.length > 0 &&
-    conversation[conversation.length - 1].role === 'assistant' &&
-    continuePrompt?.trim()
-  ) {
+  if (conversation.at(-1)?.role === 'assistant' && continuePrompt?.trim()) {
     return [...conversation, { role: 'user', content: continuePrompt.trim() }];
   }
   return conversation;

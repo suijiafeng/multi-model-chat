@@ -687,7 +687,7 @@ export const toAnthropicMessages = (
 
     if (converted.length === 0 && role === 'assistant') continue;
 
-    const prev = converted[converted.length - 1];
+    const prev = converted.at(-1);
     if (prev && prev.role === role) {
       if (typeof prev.content === 'string' && typeof content === 'string') {
         prev.content = `${prev.content}\n\n${content}`;
