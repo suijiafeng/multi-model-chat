@@ -29,10 +29,12 @@ docker compose up -d --build --wait
 
 | 目录 | 用途 |
 | --- | --- |
-| `src/components` | React 聊天界面、侧栏与拆分后的设置子组件（`src/components/settings`） |
-| `src/apis/providers` | 精简演示模式、浏览器直连与服务端代理适配 |
-| `src/store` | 浏览器会话、用户状态（`useSyncExternalStore`）与模型配置 |
-| `shared` | 前后端共用的零依赖 LLM 协议与方言适配层（`llmProtocol.js`） |
-| `server/src` | Express、SQLite 和模型代理 |
+| `src/components` | React 聊天界面与拆分后的子目录（`ui` 原生 Dialog/Popover 原语、`settings`、`message`、`sidebar`、`chat`、`markdown`） |
+| `src/hooks` | 对话状态机与复用 Hook（`useChat`、`chatReducer`、`useSessionHistory`、`useAvailableModels`、`useDismissable`、`useCopyFeedback`） |
+| `src/apis/providers` | 演示模式、浏览器直连与服务端代理适配 |
+| `src/store` | 浏览器会话、用户状态（`useSyncExternalStore`）、本地加密 IndexedDB 与模型配置 |
+| `src/utils` | 附件、加密（`keyVault`）、备份/导出（`download`）、错误分类、IME 与 Top Layer 兼容工具 |
+| `shared` | 前后端共用的零依赖 TypeScript LLM 协议与方言适配层（`llmProtocol.ts`） |
+| `server/src` | Express + SQLite（Repository 分层 `db/`）、中间件（`asyncHandler`、`rateLimit`）与流式代理（`llm.ts` / `llmStream.ts` / `llmUpstream.ts`） |
 
 [MIT 许可证](LICENSE)
