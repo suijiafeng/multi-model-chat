@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import ToastRegion from '../components/ui/ToastRegion';
+import { parseJson, readStorage, writeStorage } from '../utils/storage';
 
 export interface ThemeClasses {
   themeTransition: string;
@@ -66,14 +67,7 @@ const applyThemeToDocument = (nextDark: boolean): void => {
 };
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    try {
-      const savedTheme = localStorage.getItem('isDarkTheme');
-      return savedTheme ? Boolean(JSON.parse(savedTheme)) : false;
-    } catch {
-      return false;
-    }
-  });
+  const [isDark, setIsDark] = useState<boolean>(() => Boolean(parseJson(readStorage('isDarkTheme'))));
   const isDarkRef = useRef(isDark);
   const activeTransitionCountRef = useRef(0);
   const mountedRef = useRef(true);
@@ -90,11 +84,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('isDarkTheme', JSON.stringify(isDark));
-    } catch {
-      // 忽略存储限制
-    }
+    writeStorage('isDarkTheme', JSON.stringify(isDark));
     applyThemeToDocument(isDark);
   }, [isDark]);
 

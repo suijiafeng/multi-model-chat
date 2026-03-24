@@ -3,14 +3,10 @@ import { initReactI18next } from 'react-i18next';
 
 import enTranslations from './en/translation.json';
 import zhTranslations from './zh/translation.json';
+import { readStorage } from '../utils/storage';
 
-const getInitialLanguage = (): string => {
-  try {
-    return (typeof window !== 'undefined' && window.localStorage.getItem('appLanguage')) || 'zh';
-  } catch {
-    return 'zh';
-  }
-};
+const getInitialLanguage = (): string =>
+  (typeof window !== 'undefined' && readStorage('appLanguage')) || 'zh';
 
 const syncHtmlLang = (lng: string): void => {
   if (typeof document !== 'undefined') {

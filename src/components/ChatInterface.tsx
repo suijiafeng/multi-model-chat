@@ -12,6 +12,7 @@ import { captureChatTarget } from '../apis/chat';
 import { classifyError } from '../utils/errorDisplay';
 import { shouldDismissOnEscape } from '../utils/ime';
 import { hasOpenAutoPopover, isFinePointer } from '../utils/topLayer';
+import { readStorage, writeStorage } from '../utils/storage';
 import { estimateContentTokens } from '../utils/context';
 import {
   readImageFile,
@@ -397,13 +398,7 @@ const ChatInterface = () => {
   const setSidebarVisible = useCallback(
     (open: boolean) => {
       setIsSidebarOpen(open);
-      if (!sidebarAsDrawer) {
-        try {
-          localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!open));
-        } catch {
-          // 忽略存储限制
-        }
-      }
+      if (!sidebarAsDrawer) writeStorage(SIDEBAR_COLLAPSED_KEY, String(!open));
     },
     [sidebarAsDrawer]
   );
@@ -418,13 +413,7 @@ const ChatInterface = () => {
       const drawer = !desktop.matches || (previewOpen && (!threeColumns.matches || isArtifactWide));
       setPanelFullscreen(previewOpen && !desktop.matches);
       setSidebarAsDrawer(drawer);
-      let collapsed = false;
-      try {
-        collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
-      } catch {
-        collapsed = false;
-      }
-      setIsSidebarOpen(!drawer && !collapsed);
+      setIsSidebarOpen(!drawer && readStorage(SIDEBAR_COLLAPSED_KEY) !== 'true');
     };
     applyLayout();
     desktop.addEventListener('change', applyLayout);

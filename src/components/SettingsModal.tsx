@@ -16,7 +16,8 @@ import { WebCryptoUnavailableError } from '../utils/keyVault';
 import { isSameOrigin, normalizeCompat } from '../../shared/llmProtocol';
 import { filterChatModels } from '../utils/modelList';
 import { toast } from '../utils/toast';
-import { getErrorMessage, getErrorStatus, type LlmProfile, type ReasoningEffort } from '../types';
+import { parseJson } from '../utils/storage';
+import { getErrorMessage, getErrorStatus, isRecord, type LlmProfile, type ReasoningEffort } from '../types';
 import AddProviderPane from './settings/AddProviderPane';
 import GenerationParamsPane from './settings/GenerationParamsPane';
 import ProviderEditorPane from './settings/ProviderEditorPane';
@@ -177,29 +178,26 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
           setBackendActiveId(activeId);
           setBaseline((prev) => {
             if (prev === null) return prev;
-            try {
-              const obj = JSON.parse(prev) as Record<string, unknown>;
-              return JSON.stringify({
-                ...obj,
-                backend: {
-                  backendActiveId: activeId,
-                  backendProfiles: loaded.map((p) => ({
-                    id: p.id,
-                    name: p.name,
-                    provider: p.provider,
-                    compat: normalizeCompat(p.compat),
-                    apiUrl: p.apiUrl,
-                    apiKey: '',
-                    clearApiKey: false,
-                    models: p.models,
-                    enabledModels: p.enabledModels,
-                    model: p.model,
-                  })),
-                },
-              });
-            } catch {
-              return prev;
-            }
+            const obj = parseJson(prev);
+            if (!isRecord(obj)) return prev;
+            return JSON.stringify({
+              ...obj,
+              backend: {
+                backendActiveId: activeId,
+                backendProfiles: loaded.map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  provider: p.provider,
+                  compat: normalizeCompat(p.compat),
+                  apiUrl: p.apiUrl,
+                  apiKey: '',
+                  clearApiKey: false,
+                  models: p.models,
+                  enabledModels: p.enabledModels,
+                  model: p.model,
+                })),
+              },
+            });
           });
         })
         .catch((error: unknown) => {

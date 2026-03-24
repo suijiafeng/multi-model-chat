@@ -1,22 +1,16 @@
 import { isStoredAuthSessionLike } from '../types';
+import { parseJson, readStorage } from './storage';
 
 const SESSION_KEY = 'auth_session';
 const EXPIRED_FLAG = 'session_expired';
 export const GUEST_USER_ID = 'guest-user-fixed-id';
 
-export const isGuestMode = (): boolean =>
-  typeof localStorage !== 'undefined' && localStorage.getItem('demo_mode') === 'true';
+export const isGuestMode = (): boolean => readStorage('demo_mode') === 'true';
 
 export const readServerAuthUserId = (): string | null => {
-  if (typeof localStorage === 'undefined' || isGuestMode()) return null;
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return isStoredAuthSessionLike(parsed) ? parsed.id : null;
-  } catch {
-    return null;
-  }
+  if (isGuestMode()) return null;
+  const parsed = parseJson(readStorage(SESSION_KEY));
+  return isStoredAuthSessionLike(parsed) ? parsed.id : null;
 };
 
 export const handleSessionExpired = (): void => {

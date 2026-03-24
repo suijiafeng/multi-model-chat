@@ -1,6 +1,7 @@
 import request from './config';
 import { WEBUI_API_BASE_URL, USE_LOCAL_DATA } from '../constants';
 import { isGuestMode } from '../utils/session';
+import { parseJson, readStorage, removeStorage, writeStorage } from '../utils/storage';
 import { isStoredSessionUser, type StoredSessionUser } from '../types';
 
 const SESSION_KEY = 'auth_session';
@@ -18,14 +19,8 @@ export interface SignInPayload {
 }
 
 export const getSession = (): StoredSessionUser | null => {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return isStoredSessionUser(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  const parsed = parseJson(readStorage(SESSION_KEY));
+  return isStoredSessionUser(parsed) ? parsed : null;
 };
 
 export const isGuestSession = isGuestMode;
@@ -40,11 +35,7 @@ const saveSession = (user: StoredSessionUser): StoredSessionUser => {
     email: user.email,
     profile_image_url: user.profile_image_url,
   };
-  try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  } catch {
-    // 忽略存储限制
-  }
+  writeStorage(SESSION_KEY, JSON.stringify(session));
   return session;
 };
 
@@ -73,32 +64,20 @@ export const updateProfileName = async (name: string): Promise<string> => {
   if (!trimmed) throw new Error('用户名不能为空');
 
   if (isGuestSession()) {
-    try {
-      localStorage.setItem('demo_name', trimmed);
-    } catch {
-      // 忽略存储限制
-    }
+    writeStorage('demo_name', trimmed);
     return trimmed;
   }
 
   const session = getSession();
   if (session) {
-    try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, name: trimmed }));
-    } catch {
-      // 忽略存储限制
-    }
+    writeStorage(SESSION_KEY, JSON.stringify({ ...session, name: trimmed }));
   }
   return trimmed;
 };
 
 export const userSignOut = async (): Promise<void> => {
   if (isGuestSession()) {
-    try {
-      localStorage.removeItem('demo_mode');
-    } catch {
-      // 忽略存储限制
-    }
+    removeStorage('demo_mode');
     return;
   }
 
@@ -106,9 +85,5 @@ export const userSignOut = async (): Promise<void> => {
     request.post(`${WEBUI_API_BASE_URL}/auths/signout`).catch(() => {});
   }
 
-  try {
-    localStorage.removeItem(SESSION_KEY);
-  } catch {
-    // 忽略存储限制
-  }
+  removeStorage(SESSION_KEY);
 };

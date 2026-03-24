@@ -1,3 +1,5 @@
+import { parseJson } from './storage';
+
 const DB_NAME = 'keyVault';
 const STORE = 'keys';
 const MASTER_ID = 'master';
@@ -111,10 +113,5 @@ export const encryptJson = async (value: unknown, key?: CryptoKey): Promise<stri
 
 export const decryptJson = async (stored: unknown, key?: CryptoKey): Promise<unknown> => {
   const plain = await decryptString(stored, key);
-  if (!plain) return null;
-  try {
-    return JSON.parse(plain) as unknown;
-  } catch {
-    return null;
-  }
+  return parseJson(plain);
 };

@@ -19,6 +19,7 @@ import { useTheme, type ThemeClasses } from '../contexts/ThemeContext';
 import { userSignIn, userSignUp } from '../apis/auths';
 import { userStore } from '../store';
 import { consumeExpiredFlag } from '../utils/session';
+import { readStorage, writeStorage } from '../utils/storage';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { toast } from '../utils/toast';
 import { USE_LOCAL_DATA, GUEST_ACCOUNT } from '../constants';
@@ -144,16 +145,10 @@ const LoginSignupForm = ({ WEBUI_NAME }: { WEBUI_NAME: string }) => {
   };
 
   const handleGuestEnter = () => {
-    let guestName: string = GUEST_ACCOUNT.name;
-    try {
-      localStorage.setItem('demo_mode', 'true');
-      guestName = localStorage.getItem('demo_name') || GUEST_ACCOUNT.name;
-    } catch {
-      // 存储不可用时仍允许免登录进入
-    }
+    writeStorage('demo_mode', 'true');
     userStore.setUser({
       email: GUEST_ACCOUNT.email,
-      name: guestName,
+      name: readStorage('demo_name') || GUEST_ACCOUNT.name,
       profile_image_url: '',
     });
     reloadForCurrentUser();

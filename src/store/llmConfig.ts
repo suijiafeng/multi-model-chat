@@ -14,6 +14,7 @@ import {
   type ReasoningEffort,
 } from '../types';
 import { GUEST_USER_ID, isGuestMode, readServerAuthUserId } from '../utils/session';
+import { parseJson, readStorage } from '../utils/storage';
 
 const KEYS = {
   provider: 'llm_provider',
@@ -190,14 +191,10 @@ export const reloadForCurrentUser = (): void => {
 };
 
 const readLegacyModels = (): string[] => {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEYS.models) || '[]');
-    return Array.isArray(parsed)
-      ? parsed.filter((m): m is string => typeof m === 'string' && Boolean(m.trim()))
-      : [];
-  } catch {
-    return [];
-  }
+  const parsed = parseJson(readStorage(KEYS.models));
+  return Array.isArray(parsed)
+    ? parsed.filter((m): m is string => typeof m === 'string' && Boolean(m.trim()))
+    : [];
 };
 
 const migrateLegacyProfiles = (): void => {
@@ -236,21 +233,13 @@ const migrateLegacyProfiles = (): void => {
 
 const readStoredProfiles = (): StoredProfile[] => {
   migrateLegacyProfiles();
-  const raw = localStorage.getItem(scopedKey(KEYS.profiles));
-  if (raw === null) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.filter(isStoredProfileLike).map((p) => ({
-        ...p,
-        id: typeof p.id === 'string' ? p.id : '',
-        apiUrl: p.apiUrl,
-      })) as StoredProfile[];
-    }
-  } catch {
-    // 配置损坏时回退空列表
-  }
-  return [];
+  const parsed = parseJson(readStorage(scopedKey(KEYS.profiles)));
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(isStoredProfileLike).map((p) => ({
+    ...p,
+    id: typeof p.id === 'string' ? p.id : '',
+    apiUrl: p.apiUrl,
+  })) as StoredProfile[];
 };
 
 if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {

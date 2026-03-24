@@ -4,6 +4,7 @@ import { getSession } from '../apis/auths';
 import { userStore } from '../store';
 import { isDemoMode } from '../store/llmConfig';
 import { handleSessionExpired } from '../utils/session';
+import { readStorage, writeStorage } from '../utils/storage';
 import { WEBUI_API_BASE_URL, GUEST_ACCOUNT } from '../constants';
 import request from '../apis/config';
 import { getErrorStatus } from '../types';
@@ -16,11 +17,7 @@ export const useLanguage = () => {
 
   const changeLanguage = (lng: string) => {
     void i18n.changeLanguage(lng);
-    try {
-      localStorage.setItem('appLanguage', lng);
-    } catch {
-      // 忽略存储限制
-    }
+    writeStorage('appLanguage', lng);
   };
 
   return {
@@ -31,17 +28,13 @@ export const useLanguage = () => {
 };
 
 const resolveAuthState = (): boolean => {
-  try {
-    if (localStorage.getItem('demo_mode') === 'true') {
-      userStore.setUser({
-        email: GUEST_ACCOUNT.email,
-        name: localStorage.getItem('demo_name') || GUEST_ACCOUNT.name,
-        profile_image_url: '',
-      });
-      return true;
-    }
-  } catch {
-    return false;
+  if (readStorage('demo_mode') === 'true') {
+    userStore.setUser({
+      email: GUEST_ACCOUNT.email,
+      name: readStorage('demo_name') || GUEST_ACCOUNT.name,
+      profile_image_url: '',
+    });
+    return true;
   }
   const session = getSession();
   if (session?.id) {
