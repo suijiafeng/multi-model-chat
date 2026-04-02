@@ -26,7 +26,7 @@ export interface MermaidBlockProps {
 }
 
 const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: MermaidBlockProps) => {
-  const { isDark } = useTheme();
+  const { isDark, classes } = useTheme();
   const { t } = useLanguage();
   const { openArtifact, messageId } = useArtifactContext();
   const [svg, setSvg] = useState('');
@@ -81,7 +81,7 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
     </pre>
   );
 
-  const chromeBtn = isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]';
+  const chromeBtn = classes.hoverText;
 
   return (
     <div

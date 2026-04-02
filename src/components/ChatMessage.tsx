@@ -498,9 +498,7 @@ const ChatMessage = React.memo(
                   <button
                     type="button"
                     onClick={() => setUserExpanded((v) => !v)}
-                    className={`mt-1.5 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-4 transition-colors ${classes.mutedText} ${
-                      isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]'
-                    } ${classes.focusRing}`}
+                    className={`mt-1.5 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-4 transition-colors ${classes.mutedText} ${classes.hoverText} ${classes.focusRing}`}
                   >
                     <span>{userExpanded ? t('showLess') : t('showMore')}</span>
                   </button>
@@ -519,9 +517,7 @@ const ChatMessage = React.memo(
                     <button
                       type="button"
                       onClick={() => setReasoningExpanded((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 text-sm font-medium select-none transition-colors ${classes.mutedText} ${
-                        isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 text-sm font-medium select-none transition-colors ${classes.mutedText} ${classes.hoverText}`}
                     >
                       <span className={isThinkingActive ? 'thinking-shimmer' : ''}>
                         {reasoningLabel}

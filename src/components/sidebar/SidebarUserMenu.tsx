@@ -30,7 +30,7 @@ const SidebarUserMenu = ({
   onOpenProfile,
   onSignOut,
 }: SidebarUserMenuProps) => {
-  const accountActionClass = `flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.focusRing} ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`;
+  const accountActionClass = `${classes.menuItem} ${classes.focusRing} ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`;
 
   return (
     <div className={`p-2.5 flex-shrink-0 mt-auto border-t ${classes.hairline}`}>
@@ -50,7 +50,7 @@ const SidebarUserMenu = ({
               <button
                 type="button"
                 onClick={onSignOut}
-                className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.focusRing} ${classes.themeTransition} ${classes.dangerMenuItem}`}
+                className={`${classes.menuItem} ${classes.focusRing} ${classes.themeTransition} ${classes.dangerMenuItem}`}
               >
                 <LogOut size={15} strokeWidth={1.6} />
                 <span>{t('signOut')}</span>

@@ -145,7 +145,7 @@ const SidebarSessionItem = ({
         <button
           type="button"
           onClick={() => onStartRename(session)}
-          className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+          className={`${classes.menuItem} ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
         >
           <Pencil size={15} strokeWidth={1.6} />
           <span>{t('rename')}</span>
@@ -153,7 +153,7 @@ const SidebarSessionItem = ({
         <button
           type="button"
           onClick={() => onTogglePinned(session)}
-          className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+          className={`${classes.menuItem} ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
         >
           {session.pinned ? <PinOff size={15} strokeWidth={1.6} /> : <Pin size={15} strokeWidth={1.6} />}
           <span>{session.pinned ? t('unpin') : t('pin')}</span>
@@ -161,7 +161,7 @@ const SidebarSessionItem = ({
         <button
           type="button"
           onClick={() => onDownload(session.id)}
-          className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
+          className={`${classes.menuItem} ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`}
         >
           <Download size={15} strokeWidth={1.6} />
           <span>{t('download')}</span>
@@ -169,7 +169,7 @@ const SidebarSessionItem = ({
         <button
           type="button"
           onClick={() => onDelete(session.id)}
-          className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm ${classes.themeTransition} ${classes.dangerMenuItem}`}
+          className={`${classes.menuItem} ${classes.themeTransition} ${classes.dangerMenuItem}`}
         >
           <Trash2 size={15} strokeWidth={1.6} />
           <span>{t('delete')}</span>

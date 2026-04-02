@@ -35,6 +35,8 @@ export interface ThemeClasses {
   accentSoft: string;
   accentText: string;
   accentDot: string;
+  hoverText: string;
+  menuItem: string;
   dangerText: string;
   dangerMenuItem: string;
   warnNotice: string;
@@ -187,6 +189,9 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         accentSoft: 'bg-[var(--accent-soft)] text-[color:var(--accent)]',
         accentText: 'text-[color:var(--accent)]',
         accentDot: 'bg-[var(--accent)]',
+        hoverText: isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]',
+        menuItem:
+          'flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm',
         dangerText: isDark ? 'text-[#e58f82]' : 'text-[#9e3528]',
         dangerMenuItem: isDark
           ? 'text-[#e58f82] hover:bg-[#e58f82]/10'

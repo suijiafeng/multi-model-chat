@@ -238,7 +238,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
   const chrome = isDark
     ? 'bg-[#1c1a18] text-[#aba59a] border-[rgba(243,239,231,0.07)]'
     : 'bg-[#e5dfd3] text-[#59544c] border-[rgba(31,29,26,0.08)]';
-  const chromeBtn = isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]';
+  const chromeBtn = classes.hoverText;
   const toolBtn = `h-10 min-w-10 sm:h-8 sm:min-w-6 items-center justify-center gap-1 rounded-lg px-1 transition-colors duration-150 ease-out max-sm:[&>svg]:size-4 ${classes.buttonHover} ${classes.focusRing}`;
 
   const lineCount = codeText.split('\n').length;

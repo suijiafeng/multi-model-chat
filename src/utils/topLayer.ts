@@ -22,6 +22,10 @@ export function hasOpenAutoPopover(): boolean {
   }
 }
 
+export function hasOpenTopLayer(): boolean {
+  return hasOpenAutoPopover() || (typeof document !== 'undefined' && Boolean(document.querySelector('dialog[open]')));
+}
+
 export function supportsClosedBy(): boolean {
   return typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
 }

@@ -309,7 +309,7 @@ const ChatInput = ({
                         closeMenu();
                         fileInputRef.current?.click();
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out ${classes.text} ${classes.buttonHover}`}
+                      className={`${classes.menuItem} transition-colors duration-150 ease-out ${classes.text} ${classes.buttonHover}`}
                     >
                       <Paperclip size={15} strokeWidth={1.6} className={classes.mutedText} />
                       <span>{t('addFiles')}</span>
@@ -321,7 +321,7 @@ const ChatInput = ({
                           closeMenu();
                           onOpenSystemPrompt?.();
                         }}
-                        className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out ${
+                        className={`${classes.menuItem} transition-colors duration-150 ease-out ${
                           hasSystemPrompt ? classes.accentSoft : `${classes.text} ${classes.buttonHover}`
                         }`}
                       >
@@ -337,7 +337,7 @@ const ChatInput = ({
                           closeMenu();
                           onCompressContext();
                         }}
-                        className={`flex w-full items-center gap-2.5 rounded-[8px] min-h-10 sm:min-h-9 px-2.5 text-sm transition-colors duration-150 ease-out disabled:opacity-40 disabled:cursor-not-allowed ${classes.text} ${classes.buttonHover}`}
+                        className={`${classes.menuItem} transition-colors duration-150 ease-out disabled:opacity-40 disabled:cursor-not-allowed ${classes.text} ${classes.buttonHover}`}
                       >
                         <Minimize2 size={15} strokeWidth={1.6} className={classes.mutedText} />
                         <span>{t('compressContext')}</span>

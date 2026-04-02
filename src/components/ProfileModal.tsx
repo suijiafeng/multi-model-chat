@@ -95,6 +95,19 @@ const ProfileModal = ({
     if (pendingAction) confirmationRef.current?.scrollIntoView({ block: 'nearest' });
   }, [pendingAction]);
 
+  const runAction = async (
+    fn: () => Promise<void>,
+    formatError: (error: unknown) => string = (error) =>
+      getErrorMessage(error, t('somethingWentWrong'))
+  ) => {
+    setNotice(null);
+    try {
+      await fn();
+    } catch (error: unknown) {
+      setNotice({ kind: 'error', text: formatError(error) });
+    }
+  };
+
   const handleSave = async () => {
     const trimmed = nameDraft.trim();
     if (!trimmed) {
@@ -102,80 +115,68 @@ const ProfileModal = ({
       return;
     }
     setSaving(true);
-    setNotice(null);
     try {
-      await updateProfileName(trimmed);
-      if (userStore.userProfile) {
-        userStore.setUser({ ...userStore.userProfile, name: trimmed });
-      }
-      toast.success(t('profileSaved'));
-      onClose();
-    } catch (error: unknown) {
-      setNotice({ kind: 'error', text: getErrorMessage(error, t('somethingWentWrong')) });
+      await runAction(async () => {
+        await updateProfileName(trimmed);
+        if (userStore.userProfile) {
+          userStore.setUser({ ...userStore.userProfile, name: trimmed });
+        }
+        toast.success(t('profileSaved'));
+        onClose();
+      });
     } finally {
       setSaving(false);
     }
   };
 
-  const handleExportAll = async () => {
-    setNotice(null);
-    try {
-      const { exportAllSessionsAsMarkdown } = await import('../utils/exportMarkdown');
-      const count = await exportAllSessionsAsMarkdown();
-      if (!count) setNotice({ kind: 'info', text: t('noExportData') });
-    } catch (error: unknown) {
-      setNotice({ kind: 'error', text: t('exportFailed', { msg: getErrorMessage(error) }) });
-    }
-  };
+  const handleExport = (run: () => Promise<number>) =>
+    runAction(
+      async () => {
+        if (!(await run())) setNotice({ kind: 'info', text: t('noExportData') });
+      },
+      (error) => t('exportFailed', { msg: getErrorMessage(error) })
+    );
 
-  const handleExportJson = async () => {
-    setNotice(null);
-    try {
-      const { exportAllSessionsAsJson } = await import('../utils/backup');
-      const count = await exportAllSessionsAsJson();
-      if (!count) setNotice({ kind: 'info', text: t('noExportData') });
-    } catch (error: unknown) {
-      setNotice({ kind: 'error', text: t('exportFailed', { msg: getErrorMessage(error) }) });
-    }
-  };
+  const handleExportAll = () =>
+    handleExport(async () => (await import('../utils/exportMarkdown')).exportAllSessionsAsMarkdown());
+
+  const handleExportJson = () =>
+    handleExport(async () => (await import('../utils/backup')).exportAllSessionsAsJson());
 
   const handleImportJson = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setImporting(true);
-    setNotice(null);
     try {
-      const { importSessionsFromJson } = await import('../utils/backup');
-      const result = await importSessionsFromJson(file);
-      setNotice({
-        kind: 'success',
-        text: t('importSuccess', {
-          sessions: result?.importedSessions ?? 0,
-          messages: result?.importedMessages ?? 0,
-        }),
-      });
-      onChatsUpdated?.();
-    } catch (error: unknown) {
-      setNotice({ kind: 'error', text: t('importFailed', { msg: getErrorMessage(error) }) });
+      await runAction(
+        async () => {
+          const { importSessionsFromJson } = await import('../utils/backup');
+          const result = await importSessionsFromJson(file);
+          setNotice({
+            kind: 'success',
+            text: t('importSuccess', {
+              sessions: result?.importedSessions ?? 0,
+              messages: result?.importedMessages ?? 0,
+            }),
+          });
+          onChatsUpdated?.();
+        },
+        (error) => t('importFailed', { msg: getErrorMessage(error) })
+      );
     } finally {
       setImporting(false);
     }
   };
 
-  const handleClearAll = async () => {
-    setNotice(null);
-    try {
+  const handleClearAll = () =>
+    runAction(async () => {
       await clearAllSessions();
-    } catch (error: unknown) {
-      setNotice({ kind: 'error', text: getErrorMessage(error, t('somethingWentWrong')) });
-      return;
-    }
-    toast.success(t('cleared'));
-    setPendingAction(null);
-    onClose();
-    onChatsCleared?.();
-  };
+      toast.success(t('cleared'));
+      setPendingAction(null);
+      onClose();
+      onChatsCleared?.();
+    });
 
   const handleWipeLocalKeys = () => {
     wipeCurrentAccountConfig();

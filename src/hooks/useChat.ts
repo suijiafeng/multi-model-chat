@@ -614,6 +614,15 @@ export const useChat = (
     [currentModel, abortAndPersistPending, saveReply]
   );
 
+  const withActionLock = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    actionInFlightRef.current = true;
+    try {
+      return await fn();
+    } finally {
+      actionInFlightRef.current = false;
+    }
+  }, []);
+
   const handleChatCompletion = useCallback(
     async (
       inputText: string,
@@ -622,8 +631,7 @@ export const useChat = (
       extras: HandleChatCompletionExtras = {}
     ) => {
       if (actionInFlightRef.current || streamingRef.current) return;
-      actionInFlightRef.current = true;
-      try {
+      await withActionLock(async () => {
         if (directSessionId) {
           skipNextLoadRef.current = directSessionId;
           sessionIdRef.current = directSessionId;
@@ -668,11 +676,9 @@ export const useChat = (
           compressionOverride: extras.compressionOverride ?? null,
           titlePrompt: conversation.length === 1 ? inputText : null,
         });
-      } finally {
-        actionInFlightRef.current = false;
-      }
+      });
     },
-    [runCompletion, currentModel, persistVisibleMessage]
+    [runCompletion, currentModel, persistVisibleMessage, withActionLock]
   );
 
   const regenerate = useCallback(
@@ -689,8 +695,7 @@ export const useChat = (
           : null;
       const targetModel = target.model;
 
-      actionInFlightRef.current = true;
-      try {
+      await withActionLock(async () => {
         const last = messages.at(-1);
         if (!last) return;
         let aiMessageId: string;
@@ -742,11 +747,9 @@ export const useChat = (
           rawMessagesOverride: contextMessages,
           ...(compressionOverride ? { compressionOverride } : {}),
         });
-      } finally {
-        actionInFlightRef.current = false;
-      }
+      });
     },
-    [messages, isStreaming, runCompletion, currentModel]
+    [messages, isStreaming, runCompletion, currentModel, withActionLock]
   );
 
   const switchVersion = useCallback(
@@ -760,8 +763,7 @@ export const useChat = (
       if (updated === target || getActiveVersionIndex(updated) === getActiveVersionIndex(target)) return;
 
       const version = loadVersionRef.current;
-      actionInFlightRef.current = true;
-      try {
+      await withActionLock(async () => {
         await replyWritesRef.current.get(activeSessionId);
         if (version !== loadVersionRef.current || activeSessionId !== sessionIdRef.current) return;
         if (!(await persistMessage(updated, activeSessionId))) return;
@@ -773,11 +775,9 @@ export const useChat = (
         if (messages.at(-1)?.id === messageId) {
           setCanContinue(Boolean(updated.interrupted && updated.text));
         }
-      } finally {
-        actionInFlightRef.current = false;
-      }
+      });
     },
-    [messages, isStreaming, applySummary]
+    [messages, isStreaming, applySummary, withActionLock]
   );
 
   const branchFromMessage = useCallback(
@@ -786,47 +786,48 @@ export const useChat = (
       const activeSessionId = sessionIdRef.current;
       if (!activeSessionId) return null;
       const version = loadVersionRef.current;
-      actionInFlightRef.current = true;
-      try {
-        await replyWritesRef.current.get(activeSessionId);
-        const [source, history] = await Promise.all([
-          getSessionById(activeSessionId),
-          loadAllMessagesForSession(activeSessionId),
-        ]);
-        if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return null;
-        const idx = history.findIndex((m) => m.id === messageId);
-        if (!source || idx === -1) throw new Error(i18n.t('loadHistoryFailed'));
-        const baseTitle = source?.title || i18n.t('newChatTitle');
-        const suffix = i18n.t('branchTitleSuffix');
-        const branchTitle = baseTitle.endsWith(suffix) ? baseTitle : `${baseTitle}${suffix}`;
-        const comp = readSummary(source);
-        const validAll = history.filter((m) => m && !m.isError);
-        const boundaryIdx = comp.compressedUntilId
-          ? validAll.findIndex((m) => m.id === comp.compressedUntilId)
-          : -1;
-        const targetValidIdx = validAll.findIndex((m) => m.id === messageId);
-        const keepSummary = Boolean(
-          comp.contextSummary && boundaryIdx >= 0 && targetValidIdx >= boundaryIdx
-        );
-        const { session } = await duplicateSessionBranch({
-          sourceSessionId: activeSessionId,
-          messages: history.slice(0, idx + 1),
-          title: branchTitle,
-          model: currentModel,
-          systemPrompt: systemPromptRef.current,
-          compressionState: keepSummary ? comp : null,
-        });
-        onSessionTouchedRef.current?.();
-        return version === loadVersionRef.current ? session : null;
-      } catch (error: unknown) {
-        console.error('Error branching session:', error);
-        toast.error(i18n.t('actionFailed', { msg: getErrorMessage(error, i18n.t('somethingWentWrong')) }));
-        return null;
-      } finally {
-        actionInFlightRef.current = false;
-      }
+      return (
+        (await withActionLock(async () => {
+          try {
+            await replyWritesRef.current.get(activeSessionId);
+            const [source, history] = await Promise.all([
+              getSessionById(activeSessionId),
+              loadAllMessagesForSession(activeSessionId),
+            ]);
+            if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return null;
+            const idx = history.findIndex((m) => m.id === messageId);
+            if (!source || idx === -1) throw new Error(i18n.t('loadHistoryFailed'));
+            const baseTitle = source?.title || i18n.t('newChatTitle');
+            const suffix = i18n.t('branchTitleSuffix');
+            const branchTitle = baseTitle.endsWith(suffix) ? baseTitle : `${baseTitle}${suffix}`;
+            const comp = readSummary(source);
+            const validAll = history.filter((m) => m && !m.isError);
+            const boundaryIdx = comp.compressedUntilId
+              ? validAll.findIndex((m) => m.id === comp.compressedUntilId)
+              : -1;
+            const targetValidIdx = validAll.findIndex((m) => m.id === messageId);
+            const keepSummary = Boolean(
+              comp.contextSummary && boundaryIdx >= 0 && targetValidIdx >= boundaryIdx
+            );
+            const { session } = await duplicateSessionBranch({
+              sourceSessionId: activeSessionId,
+              messages: history.slice(0, idx + 1),
+              title: branchTitle,
+              model: currentModel,
+              systemPrompt: systemPromptRef.current,
+              compressionState: keepSummary ? comp : null,
+            });
+            onSessionTouchedRef.current?.();
+            return version === loadVersionRef.current ? session : null;
+          } catch (error: unknown) {
+            console.error('Error branching session:', error);
+            toast.error(i18n.t('actionFailed', { msg: getErrorMessage(error, i18n.t('somethingWentWrong')) }));
+            return null;
+          }
+        })) ?? null
+      );
     },
-    [isStreaming, currentModel]
+    [isStreaming, currentModel, withActionLock]
   );
 
   const editAndResend = useCallback(
@@ -838,8 +839,7 @@ export const useChat = (
       const idx = messages.findIndex((msg) => msg.id === messageId);
       if (idx === -1 || !messages[idx].isUser) return;
 
-      actionInFlightRef.current = true;
-      try {
+      await withActionLock(async () => {
         const target = captureChatTarget(currentModel);
         const version = loadVersionRef.current;
         await replyWritesRef.current.get(activeSessionId);
@@ -895,11 +895,9 @@ export const useChat = (
           ...(invalidateSummary ? { compressionOverride: EMPTY_COMPRESSION } : {}),
           titlePrompt: idx === 0 ? newText : null,
         });
-      } finally {
-        actionInFlightRef.current = false;
-      }
+      });
     },
-    [messages, isStreaming, runCompletion, currentModel, applySummary]
+    [messages, isStreaming, runCompletion, currentModel, applySummary, withActionLock]
   );
 
   const continueGeneration = useCallback(async () => {
@@ -910,8 +908,7 @@ export const useChat = (
     const last = messages.at(-1);
     if (!last || last.isUser || !last.text) return;
 
-    actionInFlightRef.current = true;
-    try {
+    await withActionLock(async () => {
       const nextVersions = Array.isArray(last.versions) ? last.versions : null;
       const activeIdx = nextVersions ? getActiveVersionIndex(last) : null;
       await runCompletion({
@@ -926,10 +923,8 @@ export const useChat = (
         activeVersionIndex: activeIdx,
         target: captureChatTarget(currentModel),
       });
-    } finally {
-      actionInFlightRef.current = false;
-    }
-  }, [messages, isStreaming, runCompletion, currentModel]);
+    });
+  }, [messages, isStreaming, runCompletion, currentModel, withActionLock]);
 
   const deleteMessage = useCallback(
     async (messageId: string) => {
@@ -937,31 +932,30 @@ export const useChat = (
       const activeSessionId = sessionIdRef.current;
       if (!activeSessionId) return;
       const version = loadVersionRef.current;
-      actionInFlightRef.current = true;
-      try {
-        const comp = compressionRef.current || EMPTY_COMPRESSION;
-        const invalidateSummary = shouldInvalidateSummary(
-          messagesRef.current,
-          messageId,
-          comp.compressedUntilId
-        );
-        await replyWritesRef.current.get(activeSessionId);
-        if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return;
-        await deleteMessageFromDB(messageId, activeSessionId);
-        if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return;
-        dispatchMessages({ type: 'REMOVE_MESSAGE', id: messageId });
-        if (invalidateSummary) {
-          applySummary(EMPTY_COMPRESSION);
+      await withActionLock(async () => {
+        try {
+          const comp = compressionRef.current || EMPTY_COMPRESSION;
+          const invalidateSummary = shouldInvalidateSummary(
+            messagesRef.current,
+            messageId,
+            comp.compressedUntilId
+          );
+          await replyWritesRef.current.get(activeSessionId);
+          if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return;
+          await deleteMessageFromDB(messageId, activeSessionId);
+          if (version !== loadVersionRef.current || sessionIdRef.current !== activeSessionId) return;
+          dispatchMessages({ type: 'REMOVE_MESSAGE', id: messageId });
+          if (invalidateSummary) {
+            applySummary(EMPTY_COMPRESSION);
+          }
+        } catch (error: unknown) {
+          if (sessionIdRef.current !== activeSessionId) return;
+          console.error('Error deleting message:', error);
+          toast.error(i18n.t('actionFailed', { msg: getErrorMessage(error, i18n.t('somethingWentWrong')) }));
         }
-      } catch (error: unknown) {
-        if (sessionIdRef.current !== activeSessionId) return;
-        console.error('Error deleting message:', error);
-        toast.error(i18n.t('actionFailed', { msg: getErrorMessage(error, i18n.t('somethingWentWrong')) }));
-      } finally {
-        actionInFlightRef.current = false;
-      }
+      });
     },
-    [isStreaming, applySummary]
+    [isStreaming, applySummary, withActionLock]
   );
 
   const compressContext = useCallback(

@@ -11,7 +11,7 @@ import {
 import { captureChatTarget } from '../apis/chat';
 import { classifyError } from '../utils/errorDisplay';
 import { shouldDismissOnEscape } from '../utils/ime';
-import { hasOpenAutoPopover, isFinePointer } from '../utils/topLayer';
+import { hasOpenTopLayer, isFinePointer } from '../utils/topLayer';
 import { readStorage, writeStorage } from '../utils/storage';
 import { estimateContentTokens } from '../utils/context';
 import {
@@ -438,8 +438,7 @@ const ChatInterface = () => {
         !activeArtifact &&
         !isSystemPromptOpen &&
         !isSettingsOpen &&
-        !hasOpenAutoPopover() &&
-        !document.querySelector('dialog[open]')
+        !hasOpenTopLayer()
       ) {
         cancelChatCompletion();
       }
@@ -784,9 +783,7 @@ const ChatInterface = () => {
                               <button
                                 type="button"
                                 onClick={() => setIsSettingsOpen(true)}
-                                className={`underline underline-offset-4 transition-colors duration-150 ${
-                                  isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]'
-                                } ${classes.focusRing}`}
+                                className={`underline underline-offset-4 transition-colors duration-150 ${classes.hoverText} ${classes.focusRing}`}
                               >
                                 {t('configureModel')}
                               </button>
@@ -803,9 +800,7 @@ const ChatInterface = () => {
                             <button
                               type="button"
                               onClick={() => setIsSystemPromptOpen(true)}
-                              className={`underline underline-offset-4 transition-colors ${
-                                isDark ? 'hover:text-[#f3efe7]' : 'hover:text-[#1f1d1a]'
-                              } ${classes.focusRing}`}
+                              className={`underline underline-offset-4 transition-colors ${classes.hoverText} ${classes.focusRing}`}
                             >
                               {t('edit')}
                             </button>

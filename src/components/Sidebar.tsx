@@ -16,7 +16,7 @@ import { isGuestSession, userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { APP_NAME } from '../constants';
 import { shouldDismissOnEscape } from '../utils/ime';
-import { hasOpenAutoPopover } from '../utils/topLayer';
+import { hasOpenTopLayer } from '../utils/topLayer';
 import { classifyError } from '../utils/errorDisplay';
 import { groupSessionsByTime } from '../utils/sessionGroups';
 import { toast } from '../utils/toast';
@@ -299,8 +299,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
         !isProfileOpen &&
         !confirmDeleteId &&
         !confirmSignOutOpen &&
-        !hasOpenAutoPopover() &&
-        !document.querySelector('dialog[open]')
+        !hasOpenTopLayer()
       ) {
         e.preventDefault();
         onClose?.();

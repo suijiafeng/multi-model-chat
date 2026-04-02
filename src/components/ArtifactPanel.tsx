@@ -29,7 +29,7 @@ import CodeActionsMenu from './markdown/CodeActionsMenu';
 import MermaidBlock from './markdown/MermaidBlock';
 import { lowlight } from './markdown/rehypeHighlightLite';
 import { shouldDismissOnEscape } from '../utils/ime';
-import { hasOpenAutoPopover } from '../utils/topLayer';
+import { hasOpenTopLayer } from '../utils/topLayer';
 import { inferCodeFilename } from '../utils/modelCapabilities';
 import { downloadBlob } from '../utils/download';
 import {
@@ -209,8 +209,7 @@ const ArtifactPanel = ({
         shouldDismissOnEscape(e) &&
         !switcherOpen &&
         !drawerOpen &&
-        !hasOpenAutoPopover() &&
-        !document.querySelector('dialog[open]')
+        !hasOpenTopLayer()
       ) {
         e.preventDefault();
         onClose?.();
