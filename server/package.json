@@ -9,6 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "npm run build && node --watch dist/server/src/index.js",
     "start": "node dist/server/src/index.js",
+    "create-user": "node dist/server/src/scripts/createUser.js",
+    "manage-users": "node dist/server/src/scripts/manageUsers.js",
     "test": "tsc -p tsconfig.json && node --test dist/server/test/*.test.js"
   },
   "dependencies": {

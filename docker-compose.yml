@@ -27,6 +27,15 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-1}
       # 默认拒绝本机上游。需要容器访问宿主机推理服务时再显式设为 true
       ALLOW_LOCAL_UPSTREAM: ${ALLOW_LOCAL_UPSTREAM:-false}
+      # 设为 false 可关闭公开注册（仅允许已有账号登录）
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+      # 可选：实例级公司默认模型（配置后全员登录后免填 Key 直接可用）
+      DEFAULT_LLM_NAME: ${DEFAULT_LLM_NAME:-}
+      DEFAULT_LLM_PROVIDER: ${DEFAULT_LLM_PROVIDER:-custom}
+      DEFAULT_LLM_API_URL: ${DEFAULT_LLM_API_URL:-}
+      DEFAULT_LLM_API_KEY: ${DEFAULT_LLM_API_KEY:-}
+      DEFAULT_LLM_MODELS: ${DEFAULT_LLM_MODELS:-}
+      DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-}
       AUTH_SIGNIN_WINDOW_MS: ${AUTH_SIGNIN_WINDOW_MS:-900000}
       AUTH_SIGNIN_MAX: ${AUTH_SIGNIN_MAX:-10}
       AUTH_SIGNUP_WINDOW_MS: ${AUTH_SIGNUP_WINDOW_MS:-3600000}

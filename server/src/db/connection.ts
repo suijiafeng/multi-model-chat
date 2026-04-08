@@ -21,7 +21,9 @@ db.exec(`
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     profile_image_url TEXT DEFAULT '',
-    created_at TEXT NOT NULL
+    disabled INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT ''
   );
 
   CREATE TABLE IF NOT EXISTS llm_profiles (
@@ -75,6 +77,13 @@ interface TableColumnInfo {
   name: string;
 }
 
+const userCols = (db.prepare('PRAGMA table_info(users)').all() as TableColumnInfo[]).map((c) => c.name);
+if (!userCols.includes('disabled')) {
+  db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
+}
+if (!userCols.includes('updated_at')) {
+  db.exec("ALTER TABLE users ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''");
+}
 const profileCols = (db.prepare('PRAGMA table_info(llm_profiles)').all() as TableColumnInfo[]).map((c) => c.name);
 if (!profileCols.includes('compat_json')) {
   db.exec("ALTER TABLE llm_profiles ADD COLUMN compat_json TEXT NOT NULL DEFAULT '{}'");

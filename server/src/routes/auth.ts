@@ -1,7 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { findUserByEmail, findUserById, insertUser } from '../db.js';
+import { findUserByEmail, findUserById, insertUser, updateUserName, updateUserPassword } from '../db.js';
+import { revokeSessionsByUserId } from '../sessionStore.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { createRateLimiter, envPositiveInt } from '../middleware/rateLimit.js';
@@ -43,7 +44,20 @@ const establishSession = (req: Request, res: Response, user: UserRow): void => {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const isSignupAllowed = (): boolean => {
+  const raw = process.env.ALLOW_SIGNUP?.trim().toLowerCase();
+  return raw !== 'false' && raw !== '0';
+};
+
+router.get('/config', (_req: Request, res: Response) => {
+  res.json({ allowSignup: isSignupAllowed() });
+});
+
 router.post('/signup', signupLimiter, asyncHandler(async (req: Request, res: Response) => {
+  if (!isSignupAllowed()) {
+    res.status(403).json({ message: '当前实例已关闭新用户注册' });
+    return;
+  }
   const body = isRecord(req.body) ? req.body : {};
   const { name, email, password, profile_image_url = '' } = body;
 
@@ -124,6 +138,10 @@ router.post('/signin', signinLimiter, asyncHandler(async (req: Request, res: Res
     res.status(401).json(INVALID_CREDENTIALS);
     return;
   }
+  if (user.disabled) {
+    res.status(403).json({ message: '该账号已被禁用，请联系管理员' });
+    return;
+  }
 
   establishSession(req, res, user);
 }));
@@ -143,5 +161,61 @@ router.get('/me', requireAuth, (req: Request, res: Response) => {
   }
   res.json(toPublicUser(user));
 });
+
+router.patch('/me', requireAuth, (req: Request, res: Response) => {
+  const body = isRecord(req.body) ? req.body : {};
+  const { name } = body;
+  if (typeof name !== 'string' || !name.trim()) {
+    res.status(400).json({ message: '用户名不能为空' });
+    return;
+  }
+  if (name.trim().length > 100) {
+    res.status(400).json({ message: '用户名长度不能超过 100 个字符' });
+    return;
+  }
+  const updated = updateUserName(req.session.userId!, name.trim());
+  if (!updated) {
+    res.status(404).json({ message: '用户不存在' });
+    return;
+  }
+  res.json(toPublicUser(updated));
+});
+
+router.post('/password', requireAuth, asyncHandler(async (req: Request, res: Response) => {
+  const body = isRecord(req.body) ? req.body : {};
+  const { currentPassword, newPassword } = body;
+  if (typeof currentPassword !== 'string' || !currentPassword) {
+    res.status(400).json({ message: '请输入当前密码' });
+    return;
+  }
+  if (typeof newPassword !== 'string' || newPassword.length < 6) {
+    res.status(400).json({ message: '新密码长度至少 6 位' });
+    return;
+  }
+  if (newPassword.length > 128) {
+    res.status(400).json({ message: '新密码长度不能超过 128 位' });
+    return;
+  }
+  if (currentPassword === newPassword) {
+    res.status(400).json({ message: '新密码不能与当前密码相同' });
+    return;
+  }
+
+  const user = findUserById(req.session.userId!);
+  if (!user) {
+    res.status(401).json({ message: '未登录或登录已过期' });
+    return;
+  }
+  const matches = await bcrypt.compare(currentPassword, user.password_hash);
+  if (!matches) {
+    res.status(400).json({ message: '当前密码不正确' });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  updateUserPassword(user.id, passwordHash);
+  const revokedSessions = revokeSessionsByUserId(user.id, req.sessionID);
+  res.json({ ok: true, revokedSessions });
+}));
 
 export default router;

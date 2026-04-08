@@ -13,7 +13,19 @@ export interface UserRow {
   email: string;
   password_hash: string;
   profile_image_url: string;
+  disabled?: number;
   created_at: string;
+  updated_at?: string;
+}
+
+export interface UserSummary {
+  id: string;
+  name: string;
+  email: string;
+  profile_image_url: string;
+  disabled: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface PublicUser {

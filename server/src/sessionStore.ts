@@ -20,6 +20,20 @@ interface SessionRow {
   expires_at: number;
 }
 
+export const revokeSessionsByUserId = (userId: string, exceptSid = ''): number => {
+  if (!userId) return 0;
+  if (exceptSid) {
+    const info = db
+      .prepare("DELETE FROM sessions WHERE json_extract(data, '$.userId') = ? AND sid != ?")
+      .run(userId, exceptSid);
+    return info.changes;
+  }
+  const info = db
+    .prepare("DELETE FROM sessions WHERE json_extract(data, '$.userId') = ?")
+    .run(userId);
+  return info.changes;
+};
+
 export class SqliteSessionStore extends Store {
   private _get: Database.Statement<[string], SessionRow>;
   private _set: Database.Statement<[{ sid: string; data: string; expiresAt: number }]>;

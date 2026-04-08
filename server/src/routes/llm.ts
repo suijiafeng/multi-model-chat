@@ -23,8 +23,15 @@ import {
 import {
   isRecord,
   isServerProviderType,
+  type LlmProfileRecord,
   type PreparedLlmProfile,
 } from '../types.js';
+import {
+  INSTANCE_DEFAULT_PROFILE_ID,
+  readInstanceDefaultLlm,
+  toProxyConfigFromShared,
+  toPublicInstanceDefaultProfile,
+} from '../sharedLlm.js';
 import {
   fetchUpstreamModels,
   getErrorMessage,
@@ -60,13 +67,34 @@ const isProtocolMessage = (value: unknown): value is ProtocolMessage =>
   typeof value.role === 'string' &&
   (typeof value.content === 'string' || Array.isArray(value.content));
 
+const resolveProfileForRequest = (
+  userId: string,
+  profileId: string
+): { config: LlmProfileRecord | null; apiKey: string } => {
+  const shared = readInstanceDefaultLlm();
+  if (profileId === INSTANCE_DEFAULT_PROFILE_ID) {
+    if (!shared) return { config: null, apiKey: '' };
+    return { config: toProxyConfigFromShared(shared), apiKey: shared.apiKey };
+  }
+  if (profileId) {
+    const saved = getLlmProfileById(userId, profileId);
+    if (!saved) return { config: null, apiKey: '' };
+    return { config: saved, apiKey: decrypt(saved.api_key_encrypted || '') };
+  }
+  const active = getActiveLlmProfile(userId);
+  if (active) {
+    return { config: active, apiKey: decrypt(active.api_key_encrypted || '') };
+  }
+  if (shared) {
+    return { config: toProxyConfigFromShared(shared), apiKey: shared.apiKey };
+  }
+  return { config: null, apiKey: '' };
+};
+
 router.get('/profiles', (req: Request, res: Response) => {
   const rows = getLlmProfiles(req.session.userId!);
-  if (rows.length === 0) {
-    res.json({ profiles: [], activeProfileId: '' });
-    return;
-  }
-  const profiles = rows.map((p) => {
+  const shared = readInstanceDefaultLlm();
+  const userProfiles = rows.map((p) => {
     const plain = decrypt(p.api_key_encrypted || '');
     return {
       id: p.id,
@@ -80,8 +108,18 @@ router.get('/profiles', (req: Request, res: Response) => {
       model: p.model,
       compat: normalizeCompat(p.compat),
       isActive: p.isActive,
+      isShared: false,
+      readOnly: false,
     };
   });
+  const hasUserActive = userProfiles.some((p) => p.isActive);
+  const profiles = shared
+    ? [toPublicInstanceDefaultProfile(shared, !hasUserActive), ...userProfiles]
+    : userProfiles;
+  if (profiles.length === 0) {
+    res.json({ profiles: [], activeProfileId: '' });
+    return;
+  }
   const active = profiles.find((p) => p.isActive) || profiles[0];
   res.json({ profiles, activeProfileId: active?.id || '' });
 });
@@ -97,7 +135,12 @@ router.put('/profiles', (req: Request, res: Response) => {
   const existingById = new Map(getLlmProfiles(req.session.userId!).map((p) => [p.id, p]));
   const seenIds = new Set<string>();
   const validInput = profiles.filter(
-    (p): p is Record<string, unknown> => isRecord(p) && typeof p.apiUrl === 'string' && Boolean(p.apiUrl.trim())
+    (p): p is Record<string, unknown> =>
+      isRecord(p) &&
+      p.id !== INSTANCE_DEFAULT_PROFILE_ID &&
+      p.isShared !== true &&
+      typeof p.apiUrl === 'string' &&
+      Boolean(p.apiUrl.trim())
   );
   const prepared: PreparedLlmProfile[] = [];
 
@@ -164,6 +207,7 @@ router.put('/profiles', (req: Request, res: Response) => {
     });
   }
 
+  const shared = readInstanceDefaultLlm();
   const targetActiveId = typeof activeProfileId === 'string' ? activeProfileId : '';
   const active =
     prepared.find((p) => p.id === targetActiveId && (p.enabledModels.length || p.model)) ||
@@ -172,17 +216,21 @@ router.put('/profiles', (req: Request, res: Response) => {
     prepared[0] ||
     null;
 
-  if (active) active.isActive = true;
+  if (active && !(shared && targetActiveId === INSTANCE_DEFAULT_PROFILE_ID)) {
+    active.isActive = true;
+  }
 
   replaceLlmProfiles(req.session.userId!, prepared);
-  res.json({ ok: true, activeProfileId: active?.id || '' });
+  const responseActiveId =
+    shared && targetActiveId === INSTANCE_DEFAULT_PROFILE_ID
+      ? INSTANCE_DEFAULT_PROFILE_ID
+      : active?.id || (shared ? INSTANCE_DEFAULT_PROFILE_ID : '');
+  res.json({ ok: true, activeProfileId: responseActiveId });
 });
 
 router.get('/models', asyncHandler(async (req: Request, res: Response) => {
   const profileId = typeof req.query.profileId === 'string' ? req.query.profileId.trim() : '';
-  const saved = profileId
-    ? getLlmProfileById(req.session.userId!, profileId)
-    : getActiveLlmProfile(req.session.userId!);
+  const { config: saved, apiKey } = resolveProfileForRequest(req.session.userId!, profileId);
   if (profileId && !saved) {
     res.status(404).json({ message: '所选模型服务商不存在或已删除' });
     return;
@@ -192,13 +240,7 @@ router.get('/models', asyncHandler(async (req: Request, res: Response) => {
     res.status(400).json({ message: '尚未配置 API 接口地址' });
     return;
   }
-  await fetchUpstreamModels(
-    apiUrl,
-    decrypt(saved?.api_key_encrypted || ''),
-    res,
-    saved?.provider || '',
-    normalizeCompat(saved?.compat)
-  );
+  await fetchUpstreamModels(apiUrl, apiKey, res, saved?.provider || '', normalizeCompat(saved?.compat));
 }));
 
 router.post('/models/test', asyncHandler(async (req: Request, res: Response) => {
@@ -212,16 +254,16 @@ router.post('/models/test', asyncHandler(async (req: Request, res: Response) => 
 
   const trimmedKey = typeof apiKey === 'string' ? apiKey.trim() : '';
   const safeProfileId = typeof profileId === 'string' ? profileId.trim() : '';
-  const saved = safeProfileId ? getLlmProfileById(req.session.userId!, safeProfileId) : null;
+  const resolved = safeProfileId ? resolveProfileForRequest(req.session.userId!, safeProfileId) : { config: null, apiKey: '' };
   let key = trimmedKey;
-  if (!key && body.clearApiKey !== true && saved?.api_key_encrypted) {
-    if (!isSameOrigin(url, saved.api_url)) {
+  if (!key && body.clearApiKey !== true && resolved.config && resolved.apiKey) {
+    if (!isSameOrigin(url, resolved.config.api_url)) {
       res.status(400).json({ message: '接口地址已变更，请重新输入 API Key 后再测试' });
       return;
     }
-    key = decrypt(saved.api_key_encrypted);
+    key = resolved.apiKey;
   }
-  const resolvedCompat = normalizeCompat(compat ?? saved?.compat);
+  const resolvedCompat = normalizeCompat(compat ?? resolved.config?.compat);
   const safeModel = typeof model === 'string' ? model.trim() : '';
   const safeProvider = typeof provider === 'string' ? provider : '';
   if (safeModel) {
@@ -238,9 +280,7 @@ router.post('/chat/completions', chatRateLimiter, asyncHandler(async (req: Reque
   const body = isRecord(req.body) ? req.body : {};
   const { messages, model = '', think = false, options = {}, profileId = '' } = body;
   const safeProfileId = typeof profileId === 'string' ? profileId.trim() : '';
-  const config = safeProfileId
-    ? getLlmProfileById(req.session.userId!, safeProfileId)
-    : getActiveLlmProfile(req.session.userId!);
+  const { config, apiKey } = resolveProfileForRequest(req.session.userId!, safeProfileId);
   if (safeProfileId && !config) {
     res.status(404).json({ message: '所选模型服务商不存在或已删除' });
     return;
@@ -249,8 +289,6 @@ router.post('/chat/completions', chatRateLimiter, asyncHandler(async (req: Reque
     res.status(400).json({ message: '尚未配置模型服务，请先在设置里保存 API 地址' });
     return;
   }
-
-  const apiKey = decrypt(config.api_key_encrypted);
   if (!Array.isArray(messages) || messages.length === 0 || !messages.every(isProtocolMessage)) {
     res.status(400).json({ message: 'messages 不能为空' });
     return;

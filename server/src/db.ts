@@ -1,5 +1,14 @@
 export { db, migrateLegacyLlmConfigs } from './db/connection.js';
-export { findUserByEmail, findUserById, insertUser } from './db/userRepository.js';
+export {
+  findUserByEmail,
+  findUserById,
+  listUsers,
+  insertUser,
+  updateUserName,
+  updateUserPassword,
+  setUserDisabled,
+  deleteUser,
+} from './db/userRepository.js';
 export {
   getLlmProfiles,
   getLlmProfileById,

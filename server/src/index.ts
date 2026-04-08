@@ -9,6 +9,7 @@ import { db } from './db.js';
 import authRoutes from './routes/auth.js';
 import llmRoutes from './routes/llm.js';
 import chatRoutes from './routes/chats.js';
+import { createSameOriginGuard } from './middleware/sameOrigin.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -71,6 +72,8 @@ app.use(
     },
   })
 );
+
+app.use('/api/v1', createSameOriginGuard(allowedOrigins));
 
 app.use('/api/v1/auths', express.json({ limit: '100kb' }), authRoutes);
 app.use('/api/v1/llm', express.json({ limit: '25mb' }), llmRoutes);
