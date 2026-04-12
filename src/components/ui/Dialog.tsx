@@ -189,9 +189,9 @@ const Dialog = ({
             >
               <div className="min-w-0 flex-1">
                 {title && (
-                  <h1 id={titleId} className="m-0 text-base font-semibold tracking-normal leading-6 text-balance">
+                  <h2 id={titleId} className="m-0 text-base font-semibold tracking-normal leading-6 text-balance">
                     {title}
-                  </h1>
+                  </h2>
                 )}
                 {subtitle && (
                   <p className={`mt-0.5 mb-0 text-xs font-normal leading-5 text-pretty ${classes.mutedText}`}>

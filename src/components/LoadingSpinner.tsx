@@ -1,15 +1,21 @@
 import { useTheme } from '../contexts/ThemeContext';
+import { useLanguage } from '../hooks';
 
 const LoadingSpinner = () => {
-  const { isDark, classes } = useTheme();
+  const { classes } = useTheme();
+  const { t } = useLanguage();
 
   return (
-    <div className={`flex h-screen items-center justify-center ${classes.bg}`}>
+    <div
+      role="status"
+      aria-live="polite"
+      className={`flex app-full-height items-center justify-center ${classes.bg}`}
+    >
       <div
-        className={`h-5 w-5 animate-spin rounded-full border-2 ${
-          isDark ? 'border-white/15 border-t-[#ececec]' : 'border-gray-200 border-t-gray-900'
-        }`}
+        aria-hidden="true"
+        className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]"
       />
+      <span className="sr-only">{t('loadingHistory')}</span>
     </div>
   );
 };

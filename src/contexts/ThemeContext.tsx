@@ -11,6 +11,7 @@ import {
 import { flushSync } from 'react-dom';
 import ToastRegion from '../components/ui/ToastRegion';
 import { parseJson, readStorage, writeStorage } from '../utils/storage';
+import { hasOpenTopLayer } from '../utils/topLayer';
 
 export interface ThemeClasses {
   themeTransition: string;
@@ -103,7 +104,12 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         ? document.startViewTransition.bind(document)
         : undefined;
 
-    if (prefersReducedMotion || document.visibilityState === 'hidden' || !startViewTransition) {
+    if (
+      prefersReducedMotion ||
+      document.visibilityState === 'hidden' ||
+      hasOpenTopLayer() ||
+      !startViewTransition
+    ) {
       setIsDark(nextDark);
       return;
     }
@@ -171,8 +177,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
           ? 'hover:bg-[#22201d] hover:text-[#f3efe7]'
           : 'hover:bg-[#e5dfd3] hover:text-[#1f1d1a]',
         input: isDark
-          ? 'bg-[#252320] text-[#f3efe7] border-[rgba(243,239,231,0.14)] placeholder:text-[#857f74]'
-          : 'bg-[#fdfcf8] text-[#1f1d1a] border-[rgba(31,29,26,0.14)] placeholder:text-[#787166]',
+          ? 'bg-[#252320] text-[#f3efe7] border-[rgba(243,239,231,0.14)] placeholder:text-[#969085]'
+          : 'bg-[#fdfcf8] text-[#1f1d1a] border-[rgba(31,29,26,0.14)] placeholder:text-[#666057]',
         border: isDark ? 'border-[rgba(243,239,231,0.14)]' : 'border-[rgba(31,29,26,0.14)]',
         hairline: isDark ? 'border-[rgba(243,239,231,0.08)]' : 'border-[rgba(31,29,26,0.08)]',
         divide: isDark ? 'divide-[rgba(243,239,231,0.08)]' : 'divide-[rgba(31,29,26,0.08)]',

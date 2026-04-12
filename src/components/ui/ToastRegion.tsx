@@ -51,9 +51,9 @@ const ToastCard = ({ item }: { item: ToastItem }) => {
         type="button"
         onClick={() => dismissToast(item.id)}
         aria-label={t('dismissNotification')}
-        className={`-mr-1 -mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+        className={`-mr-1 -mt-0.5 max-sm:-mr-2 max-sm:-my-2 inline-flex h-7 w-7 max-sm:h-10 max-sm:w-10 shrink-0 items-center justify-center rounded-[8px] transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
       >
-        <X size={13} strokeWidth={1.7} />
+        <X size={14} strokeWidth={1.7} />
       </button>
     </div>
   );

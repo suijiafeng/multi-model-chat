@@ -34,8 +34,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const variantClass =
     variant === 'primary'
       ? isDark
-        ? 'border border-[#ece7dc] bg-[#ece7dc] text-[#191816] hover:bg-[#f5f1e8] disabled:bg-[#22201d] disabled:border-[rgba(243,239,231,0.08)] disabled:text-[rgba(243,239,231,0.35)]'
-        : 'border border-[#1f1d1a] bg-[#1f1d1a] text-[#f7f5f0] hover:bg-[#322f2a] disabled:opacity-45'
+        ? 'border border-[#ece7dc] bg-[#ece7dc] text-[#191816] hover:bg-[#f5f1e8] disabled:bg-[#22201d] disabled:border-[rgba(243,239,231,0.10)] disabled:text-[#969085]'
+        : 'border border-[#1f1d1a] bg-[#1f1d1a] text-[#f7f5f0] hover:bg-[#322f2a] disabled:bg-[#e9e3d8] disabled:border-[rgba(31,29,26,0.10)] disabled:text-[#6b655c]'
       : variant === 'danger'
         ? isDark
           ? 'border border-[#c04a3b] bg-[#c04a3b] text-[#f7f5f0] hover:bg-[#cf594a] disabled:opacity-45'
@@ -43,8 +43,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         : variant === 'ghost'
           ? `border border-transparent bg-transparent ${classes.mutedText} ${classes.buttonHover} disabled:opacity-45`
           : isDark
-            ? 'border border-[rgba(243,239,231,0.14)] bg-[#191816] text-[#e3dfd6] hover:bg-[#22201d] hover:text-[#f3efe7] hover:border-[rgba(243,239,231,0.24)] disabled:text-[#857f74] disabled:border-[rgba(243,239,231,0.08)]'
-            : 'border border-[rgba(31,29,26,0.14)] bg-[#f7f5f0] text-[#2e2b27] hover:bg-[#efeae1] hover:text-[#1f1d1a] hover:border-[rgba(31,29,26,0.24)] disabled:opacity-50';
+            ? 'border border-[rgba(243,239,231,0.14)] bg-[#191816] text-[#e3dfd6] hover:bg-[#22201d] hover:text-[#f3efe7] hover:border-[rgba(243,239,231,0.24)] disabled:text-[#969085] disabled:border-[rgba(243,239,231,0.08)]'
+            : 'border border-[rgba(31,29,26,0.14)] bg-[#f7f5f0] text-[#2e2b27] hover:bg-[#efeae1] hover:text-[#1f1d1a] hover:border-[rgba(31,29,26,0.24)] disabled:text-[#6b655c] disabled:border-[rgba(31,29,26,0.08)]';
 
   return (
     <button

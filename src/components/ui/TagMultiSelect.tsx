@@ -197,9 +197,9 @@ export const TagMultiSelect = ({
                   event.stopPropagation();
                   removeValue(token);
                 }}
-                className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded ${classes.mutedText} hover:opacity-100`}
+                className={`inline-flex h-5 w-5 max-sm:h-7 max-sm:w-7 shrink-0 items-center justify-center rounded ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
               >
-                <X size={11} strokeWidth={1.8} />
+                <X size={12} strokeWidth={1.8} />
               </button>
             )}
           </span>
@@ -231,7 +231,7 @@ export const TagMultiSelect = ({
               onChange([]);
               inputRef.current?.focus();
             }}
-            className={`ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded ${classes.mutedText} ${classes.buttonHover}`}
+            className={`ml-auto inline-flex h-6 w-6 max-sm:h-8 max-sm:w-8 shrink-0 items-center justify-center rounded-[6px] ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
           >
             <X size={13} strokeWidth={1.7} />
           </button>
@@ -281,7 +281,7 @@ export const TagMultiSelect = ({
                 >
                   <span className="truncate">{entry.label}</span>
                   {selected && (
-                    <span className={`shrink-0 text-[11px] font-sans ${classes.accentText}`}>✓</span>
+                    <span className={`shrink-0 text-xs font-sans ${classes.accentText}`}>✓</span>
                   )}
                 </li>
               );

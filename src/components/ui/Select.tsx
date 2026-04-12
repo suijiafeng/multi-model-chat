@@ -114,21 +114,21 @@ export const SegmentedRadio = ({
       role="radiogroup"
       aria-label={ariaLabel}
       style={{ gridTemplateColumns: `repeat(${Math.max(1, options.length)}, minmax(0, 1fr))` }}
-      className={`grid gap-2 w-full ${className}`}
+      className={`grid gap-0.5 w-full rounded-[9px] p-0.5 ${classes.subtle} ${className}`}
     >
       {options.map((opt) => {
         const checked = value === opt.value;
         return (
           <label
             key={opt.value}
-            className={`lr-segmented-option flex min-h-9 max-sm:min-h-10 cursor-pointer items-center justify-center rounded-[8px] border px-2 py-1.5 text-center text-xs sm:text-sm font-medium transition-colors duration-150 ease-out ${
+            className={`lr-segmented-option flex min-h-8 max-sm:min-h-9 cursor-pointer items-center justify-center rounded-[7px] px-2.5 py-1 text-center text-xs sm:text-sm transition-colors duration-150 ease-out ${
               disabled ? 'cursor-not-allowed opacity-50' : ''
             } ${
               checked
-                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[color:var(--accent)]'
-                : isDark
-                  ? 'border-[rgba(243,239,231,0.14)] bg-[#191816] text-[#e3dfd6] hover:border-[rgba(243,239,231,0.24)] hover:text-[#f3efe7]'
-                  : 'border-[rgba(31,29,26,0.14)] bg-[#fdfcf8] text-[#2e2b27] hover:border-[rgba(31,29,26,0.24)] hover:text-[#1f1d1a]'
+                ? isDark
+                  ? 'bg-[#2c2925] text-[#f3efe7] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
+                  : 'bg-[#fdfcf8] text-[#1f1d1a] font-medium shadow-[0_1px_2px_rgba(31,29,26,0.08)]'
+                : `${classes.mutedText} ${classes.hoverText}`
             } ${classes.focusRing}`}
           >
             <input

@@ -75,7 +75,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            minHeight: '100vh',
+            minHeight: '100dvh',
             padding: 24,
             background: 'var(--page-bg, #f7f5f0)',
             color: 'var(--ink, #1f1d1a)',
@@ -92,7 +92,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 fontSize: 14,
                 lineHeight: 1.6,
                 textWrap: 'pretty',
-                color: 'var(--shimmer-base, #63615b)',
+                color: 'var(--ink-muted, #59544c)',
               }}
             >
               {tr('errorBoundaryHint', '请刷新页面或返回首页。')}
@@ -104,7 +104,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 style={{
                   minHeight: 40,
                   padding: '0 16px',
-                  borderRadius: 10,
+                  borderRadius: 8,
                   border: 'none',
                   cursor: 'pointer',
                   background: 'var(--ink, #1f1d1a)',
@@ -121,8 +121,8 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 style={{
                   minHeight: 40,
                   padding: '0 16px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(128,128,128,0.28)',
+                  borderRadius: 8,
+                  border: '1px solid var(--border, rgba(31,29,26,0.14))',
                   cursor: 'pointer',
                   background: 'transparent',
                   color: 'inherit',
@@ -137,7 +137,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               <summary
                 style={{
                   fontSize: 12,
-                  color: 'var(--shimmer-base, #63615b)',
+                  color: 'var(--ink-muted, #59544c)',
                   cursor: 'pointer',
                   userSelect: 'none',
                 }}
@@ -149,12 +149,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                   marginTop: 8,
                   padding: '10px 12px',
                   borderRadius: 10,
-                  border: '1px solid rgba(128,128,128,0.2)',
+                  border: '1px solid var(--border, rgba(31,29,26,0.14))',
                   fontSize: 12,
                   lineHeight: 1.5,
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                   wordBreak: 'break-word',
-                  color: 'var(--shimmer-base, #63615b)',
+                  color: 'var(--ink-muted, #59544c)',
                 }}
               >
                 <div>{detailText}</div>
@@ -163,12 +163,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                   onClick={this.handleCopyError}
                   style={{
                     marginTop: 8,
-                    padding: '4px 8px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(128,128,128,0.24)',
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border, rgba(31,29,26,0.14))',
                     background: 'transparent',
                     color: 'inherit',
-                    fontSize: 11,
+                    fontSize: 12,
                     cursor: 'pointer',
                     fontFamily: 'inherit',
                   }}

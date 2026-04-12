@@ -44,7 +44,7 @@ export const PasswordInput = ({
       <Input
         type={visible ? 'text' : 'password'}
         disabled={disabled}
-        className={`pr-10 ${className}`}
+        className={`pr-10 max-sm:pr-11 ${className}`}
         {...props}
       />
       <button
@@ -52,7 +52,7 @@ export const PasswordInput = ({
         disabled={disabled}
         aria-label={visible ? t('hidePassword') : t('showPassword')}
         onClick={() => setVisible((v) => !v)}
-        className={`absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 max-sm:h-8 max-sm:w-8 items-center justify-center rounded-[6px] transition-colors disabled:opacity-40 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+        className={`absolute right-1 max-sm:right-0.5 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-[6px] transition-colors disabled:opacity-40 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
       >
         {visible ? <EyeOff size={15} strokeWidth={1.6} /> : <Eye size={15} strokeWidth={1.6} />}
       </button>
