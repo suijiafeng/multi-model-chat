@@ -27,20 +27,56 @@ export const getErrorMessage = (error: unknown): string =>
 
 export const getErrorName = (error: unknown): string => (error instanceof Error ? error.name : '');
 
-export const readUpstreamError = async (upstream: globalThis.Response, apiKey = ''): Promise<string> => {
-  const raw = await upstream.text().catch(() => '');
-  let detail = raw;
-  try {
-    const json: unknown = JSON.parse(raw);
-    if (isRecord(json)) {
-      const nestedError = isRecord(json.error) ? json.error.message : undefined;
-      if (typeof nestedError === 'string') detail = nestedError;
-      else if (typeof json.message === 'string') detail = json.message;
+const extractJsonErrorText = (node: unknown): string => {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const extracted = extractJsonErrorText(item);
+      if (extracted) return extracted;
     }
-  } catch {
-    detail = raw;
+    return '';
   }
-  return redactSecrets(detail, apiKey);
+  if (!isRecord(node)) return '';
+  if (typeof node.error === 'string' && node.error.trim()) {
+    return node.error.trim();
+  }
+  const errObj = isRecord(node.error) ? node.error : null;
+  const message =
+    (typeof errObj?.message === 'string' && errObj.message.trim()) ||
+    (typeof node.message === 'string' && node.message.trim()) ||
+    (typeof node.detail === 'string' && node.detail.trim()) ||
+    '';
+  const pickCode = (...vals: unknown[]): string => {
+    for (const v of vals) {
+      if (typeof v === 'string' && v.trim() && !/^\d+$/.test(v.trim())) return v.trim();
+    }
+    for (const v of vals) {
+      if ((typeof v === 'string' || typeof v === 'number') && String(v).trim()) return String(v).trim();
+    }
+    return '';
+  };
+  const code = pickCode(errObj?.status, errObj?.type, errObj?.code, node.status, node.type, node.code);
+  if (message && code && !message.toLowerCase().includes(code.toLowerCase())) {
+    return `[${code}] ${message}`;
+  }
+  return message || code;
+};
+
+export const readUpstreamError = async (upstream: globalThis.Response, apiKey = ''): Promise<string> => {
+  const raw = (await upstream.text().catch(() => '')).trim();
+  let detail = raw;
+  if (raw.startsWith('{') || raw.startsWith('[')) {
+    try {
+      const json: unknown = JSON.parse(raw);
+      const extracted = extractJsonErrorText(json);
+      if (extracted) detail = extracted;
+    } catch {
+      detail = raw;
+    }
+  } else if (/^<!doctype\s+html|^<html\b/i.test(raw)) {
+    const titleMatch = raw.match(/<title[^>]*>([^<]{1,120})<\/title>/i);
+    detail = titleMatch ? titleMatch[1].trim() : `HTTP ${upstream.status}`;
+  }
+  return redactSecrets(detail.slice(0, 400), apiKey);
 };
 
 export const sendUpstreamError = (

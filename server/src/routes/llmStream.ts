@@ -121,13 +121,30 @@ export async function forwardStream(
     }
     if (errorEvent || chunk.error || chunk.type === 'error') {
       const error = chunk.error || chunk;
-      fail(
-        typeof error === 'string'
-          ? error
-          : isRecord(error) && typeof error.message === 'string'
-          ? error.message
-          : JSON.stringify(error)
-      );
+      let detail = '';
+      if (typeof error === 'string') {
+        detail = error;
+      } else if (isRecord(error)) {
+        const msg = typeof error.message === 'string' ? error.message.trim() : '';
+        const pickTag = (...vals: unknown[]): string => {
+          for (const v of vals) {
+            if (typeof v === 'string' && v.trim() && !/^\d+$/.test(v.trim())) return v.trim();
+          }
+          for (const v of vals) {
+            if ((typeof v === 'string' || typeof v === 'number') && String(v).trim()) return String(v).trim();
+          }
+          return '';
+        };
+        const tag = pickTag(error.status, error.type, error.code);
+        if (msg && tag && !msg.toLowerCase().includes(tag.toLowerCase())) {
+          detail = `[${tag}] ${msg}`;
+        } else {
+          detail = msg || tag || JSON.stringify(error);
+        }
+      } else {
+        detail = JSON.stringify(error);
+      }
+      fail(detail);
       return;
     }
 

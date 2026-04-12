@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { parseErrorDisplay, formatHttpStatusError, classifyError } from './errorDisplay';
+import {
+  parseErrorDisplay,
+  formatHttpStatusError,
+  classifyError,
+  sanitizeErrorDetail,
+} from './errorDisplay';
 
 describe('parseErrorDisplay', () => {
   const opts = {
@@ -57,6 +62,34 @@ describe('formatHttpStatusError', () => {
     expect(msg).toContain('上下文长度超出模型限制');
     expect(msg).toContain('HTTP 400');
   });
+
+  it('正确解包 Gemini 数组错误、Ollama 字符串错误并清理 HTML 网关页', () => {
+    const gemini = formatHttpStatusError(
+      429,
+      '[{"error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}]'
+    );
+    expect(gemini).toContain('RESOURCE_EXHAUSTED');
+    expect(gemini).toContain('Resource has been exhausted');
+
+    const ollama = formatHttpStatusError(404, '{"error":"model \'qwen3:8b\' not found, try pulling it first"}');
+    expect(ollama).toContain("model 'qwen3:8b' not found, try pulling it first");
+
+    const html = formatHttpStatusError(502, '<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>');
+    expect(html).toContain('502 Bad Gateway');
+    expect(html).not.toContain('<html>');
+  });
+});
+
+describe('sanitizeErrorDetail', () => {
+  it('剥离重复中文前缀并对各厂商密钥片段打码脱敏', () => {
+    const raw =
+      'API Key 无效或已过期，请到设置里检查密钥（HTTP 401）：Incorrect API key provided: sk-proj-****9x2a and gsk_secretToken12345678';
+    const detail = sanitizeErrorDetail(raw, 'API 密钥无效或已失效');
+    expect(detail).not.toContain('请到设置里检查密钥');
+    expect(detail).not.toContain('sk-proj-');
+    expect(detail).not.toContain('gsk_secret');
+    expect(detail).toContain('[REDACTED]');
+  });
 });
 
 describe('classifyError', () => {
@@ -64,29 +97,136 @@ describe('classifyError', () => {
 
   it('准确区分各类网络、模型与页面异常并给出对应主操作', () => {
     const cases = [
-      [{ code: 'OFFLINE', message: 'offline' }, 'offline', 'retry'],
-      [new TypeError('Failed to fetch'), 'network', 'retry'],
-      [Object.assign(new Error('模型长时间无响应'), { name: 'TimeoutError' }), 'timeout', 'retry'],
-      ['API Key 无效（HTTP 401）：Incorrect API key', 'auth', 'settings'],
-      ['账户余额不足（HTTP 402）', 'quota', 'settings'],
-      ['请求过于频繁（HTTP 429）', 'rateLimit', 'retry'],
-      ['model_not_found (HTTP 404)', 'modelNotFound', 'settings'],
-      ['maximum context length exceeded', 'contextLength', 'new_chat'],
-      ['entity.too.large (HTTP 413)', 'payloadTooLarge', 'none'],
-      ['blocked by content_filter', 'contentFilter', 'retry'],
-      ['模型本次未返回任何内容', 'emptyResponse', 'retry'],
-      ['模型服务暂时不可用（HTTP 503）', 'server', 'retry'],
-      [Object.assign(new Error('quota'), { name: 'QuotaExceededError' }), 'storage', 'none'],
-      ['completely unexpected hiccup', 'unknown', 'retry'],
-    ];
+      [{ code: 'OFFLINE', message: 'offline' }, 'offline', 'retry', true],
+      [new TypeError('Failed to fetch'), 'network', 'retry', true],
+      [Object.assign(new Error('模型长时间无响应'), { name: 'TimeoutError' }), 'timeout', 'retry', true],
+      ['API Key 无效（HTTP 401）：Incorrect API key', 'auth', 'settings', true],
+      ['账户余额不足（HTTP 402）', 'quota', 'settings', true],
+      ['请求过于频繁（HTTP 429）', 'rateLimit', 'retry', true],
+      ['model_not_found (HTTP 404)', 'modelNotFound', 'settings', true],
+      ['maximum context length exceeded', 'contextLength', 'new_chat', false],
+      ['entity.too.large (HTTP 413)', 'payloadTooLarge', 'none', false],
+      ['blocked by content_filter', 'contentFilter', 'retry', true],
+      ['模型本次未返回任何内容', 'emptyResponse', 'retry', true],
+      ['模型服务暂时不可用（HTTP 503）', 'server', 'retry', true],
+      [Object.assign(new Error('quota'), { name: 'QuotaExceededError' }), 'storage', 'none', false],
+      ['completely unexpected hiccup', 'unknown', 'retry', true],
+    ] as const;
 
-    for (const [input, expectedCategory, expectedAction] of cases) {
+    for (const [input, expectedCategory, expectedAction, expectedRetry] of cases) {
       const res = classifyError(input, t);
       expect(res.category, String(input)).toBe(expectedCategory);
       expect(res.primaryAction, String(input)).toBe(expectedAction);
+      expect(res.canRetry, String(input)).toBe(expectedRetry);
       expect(res.title).toBe(`err.${expectedCategory}.title`);
       expect(res.suggestion).toBe(`err.${expectedCategory}.suggestion`);
     }
+  });
+
+  it('准确识别八大主流大模型厂商的真实异构报错载荷', () => {
+    // 1. Anthropic HTTP 400 余额不足 & 529 overloaded_error
+    expect(
+      classifyError(
+        formatHttpStatusError(
+          400,
+          '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}'
+        ),
+        t
+      )
+    ).toMatchObject({ category: 'quota', primaryAction: 'settings', codeBadge: 'HTTP 400' });
+    expect(
+      classifyError('上游返回错误：[overloaded_error] Overloaded', t)
+    ).toMatchObject({ category: 'server', primaryAction: 'retry' });
+
+    // 2. Google Gemini 数组包裹 API_KEY_INVALID & RESOURCE_EXHAUSTED
+    expect(
+      classifyError(
+        formatHttpStatusError(
+          400,
+          '[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]'
+        ),
+        t
+      )
+    ).toMatchObject({ category: 'auth', primaryAction: 'settings' });
+    expect(
+      classifyError(
+        formatHttpStatusError(
+          429,
+          '[{"error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}]'
+        ),
+        t
+      )
+    ).toMatchObject({ category: 'rateLimit', primaryAction: 'retry' });
+
+    // 3. DeepSeek 402 Insufficient Balance
+    expect(
+      classifyError(formatHttpStatusError(402, '{"error":{"message":"Insufficient Balance"}}'), t)
+    ).toMatchObject({ category: 'quota', primaryAction: 'settings', codeBadge: 'HTTP 402' });
+
+    // 4. 通义千问 DashScope DataInspectionFailed / Arrearage / Range of input length
+    expect(
+      classifyError(
+        formatHttpStatusError(
+          400,
+          '{"error":{"code":"DataInspectionFailed","message":"Input data may contain inappropriate content."}}'
+        ),
+        t
+      )
+    ).toMatchObject({ category: 'contentFilter' });
+    expect(
+      classifyError(
+        formatHttpStatusError(
+          403,
+          '{"error":{"code":"Arrearage","message":"Access denied, please make sure your account is in good standing."}}'
+        ),
+        t
+      )
+    ).toMatchObject({ category: 'quota', primaryAction: 'settings' });
+    expect(
+      classifyError(
+        formatHttpStatusError(400, '{"error":{"message":"Range of input length should be [1, 30720]"}}'),
+        t
+      )
+    ).toMatchObject({ category: 'contextLength', primaryAction: 'new_chat', canRetry: false });
+
+    // 5. 智谱 GLM 429 1113 余额不足 & 400 1301 内容安全
+    expect(
+      classifyError(
+        formatHttpStatusError(429, '{"error":{"code":"1113","message":"余额不足或无可用资源包,请充值。"}}'),
+        t
+      )
+    ).toMatchObject({ category: 'quota', primaryAction: 'settings' });
+    expect(
+      classifyError(
+        formatHttpStatusError(400, '{"error":{"code":"1301","message":"系统检测到输入或生成内容可能包含不安全或敏感内容"}}'),
+        t
+      )
+    ).toMatchObject({ category: 'contentFilter' });
+
+    // 6. OpenRouter 403 moderation & SSE 502 Provider returned error
+    expect(
+      classifyError(
+        formatHttpStatusError(403, '{"error":{"code":403,"message":"Your input was flagged by moderation"}}'),
+        t
+      )
+    ).toMatchObject({ category: 'contentFilter' });
+    expect(
+      classifyError('上游返回错误：[502] Provider returned error', t)
+    ).toMatchObject({ category: 'server', codeBadge: 'HTTP 502' });
+
+    // 7. Ollama 404 未拉取模型 & 500 内存不足
+    expect(
+      classifyError(
+        formatHttpStatusError(404, '{"error":"model \'llama4:70b\' not found, try pulling it first"}'),
+        t
+      )
+    ).toMatchObject({ category: 'modelNotFound', primaryAction: 'settings' });
+    expect(
+      classifyError(
+        formatHttpStatusError(500, '{"error":"model requires more system memory (12.4 GiB) than is available (8.0 GiB)"}'),
+        t
+      )
+    ).toMatchObject({ category: 'server', primaryAction: 'retry' });
   });
 
   it('返回语义 tone、状态码徽标与切换模型建议', () => {

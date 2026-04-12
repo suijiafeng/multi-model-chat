@@ -27,6 +27,38 @@ export interface ThinkSplitResult {
 export const createThinkSplitter = () => {
   let inTag = false;
   let pending = '';
+  let inInlineCode = false;
+  let inCodeFence = false;
+  let fenceTicks = 0;
+
+  const scanVisibleCodeState = (chunk: string) => {
+    let idx = 0;
+    while (idx < chunk.length) {
+      if (chunk[idx] === '`') {
+        let run = 0;
+        while (idx + run < chunk.length && chunk[idx + run] === '`') run++;
+        if (run >= 3) {
+          if (!inInlineCode) {
+            if (!inCodeFence) {
+              inCodeFence = true;
+              fenceTicks = run;
+            } else if (run >= fenceTicks) {
+              inCodeFence = false;
+              fenceTicks = 0;
+            }
+          }
+        } else if (run === 1 && !inCodeFence) {
+          inInlineCode = !inInlineCode;
+        }
+        idx += run;
+        continue;
+      }
+      if (chunk[idx] === '\n' && inInlineCode) {
+        inInlineCode = false;
+      }
+      idx++;
+    }
+  };
 
   const push = (input?: string | null): ThinkSplitResult => {
     const source = pending + (input || '');
@@ -52,12 +84,24 @@ export const createThinkSplitter = () => {
 
       const start = source.indexOf(OPEN, i);
       if (start === -1) {
-        const keep = partialTagLen(source.slice(i), OPEN);
-        visible += source.slice(i, source.length - keep);
+        const keep = inInlineCode || inCodeFence ? 0 : partialTagLen(source.slice(i), OPEN);
+        const emitted = source.slice(i, source.length - keep);
+        scanVisibleCodeState(emitted);
+        visible += emitted;
         pending = source.slice(source.length - keep);
         return { visible, reasoning };
       }
-      visible += source.slice(i, start);
+
+      const before = source.slice(i, start);
+      scanVisibleCodeState(before);
+      visible += before;
+
+      if (inInlineCode || inCodeFence) {
+        visible += OPEN;
+        i = start + OPEN.length;
+        continue;
+      }
+
       i = start + OPEN.length;
       inTag = true;
     }
@@ -99,13 +143,22 @@ export const createSseThinkAdapter = (
 
   const dataParser = (parsed: Record<string, unknown>): ParsedStreamChunk[] | ParsedStreamChunk | null => {
     if (parsed.error) {
-      const detail =
-        typeof parsed.error === 'string'
-          ? parsed.error
-          : isRecord(parsed.error) && typeof parsed.error.message === 'string'
-            ? parsed.error.message
+      let detail = '';
+      if (typeof parsed.error === 'string') {
+        detail = parsed.error;
+      } else if (isRecord(parsed.error)) {
+        const errMsg = typeof parsed.error.message === 'string' ? parsed.error.message.trim() : '';
+        const errTagCandidate = parsed.error.code ?? parsed.error.type ?? parsed.error.status;
+        const errTag =
+          typeof errTagCandidate === 'string' || typeof errTagCandidate === 'number'
+            ? String(errTagCandidate).trim()
             : '';
-      const msg = redactSecrets(detail || JSON.stringify(parsed.error), apiKey).slice(0, 200);
+        detail =
+          errMsg && errTag && !errMsg.toLowerCase().includes(errTag.toLowerCase())
+            ? `[${errTag}] ${errMsg}`
+            : errMsg || errTag;
+      }
+      const msg = redactSecrets(detail || JSON.stringify(parsed.error), apiKey).slice(0, 300);
       return { content: `上游返回错误：${msg}`, meta: { isError: true } };
     }
 

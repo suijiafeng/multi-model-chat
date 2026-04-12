@@ -37,8 +37,11 @@ export const parseAnthropicSseEvent = (
 
   if (parsed.type === 'error') {
     const errObj = isRecord(parsed.error) ? parsed.error : null;
-    const rawMsg = typeof errObj?.message === 'string' ? errObj.message : 'Anthropic API error';
-    const msg = redactSecrets(rawMsg, apiKey);
+    const rawMsg = typeof errObj?.message === 'string' ? errObj.message.trim() : 'Anthropic API error';
+    const rawType = typeof errObj?.type === 'string' ? errObj.type.trim() : '';
+    const combined =
+      rawType && !rawMsg.toLowerCase().includes(rawType.toLowerCase()) ? `[${rawType}] ${rawMsg}` : rawMsg;
+    const msg = redactSecrets(combined, apiKey);
     return { content: `上游返回错误：${msg}`, meta: { isError: true } };
   }
 

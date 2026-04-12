@@ -68,6 +68,17 @@ describe('createThinkSplitter', () => {
       reasoning: '一二',
     });
   });
+
+  it('行内代码和代码块中的字面 <think> 不被吞掉', () => {
+    expect(run(['支持 `<think>` 标签与表格续行'])).toEqual({
+      visible: '支持 `<think>` 标签与表格续行',
+      reasoning: '',
+    });
+    expect(run(['```html\n<think>示例\n```\n后续公式'])).toEqual({
+      visible: '```html\n<think>示例\n```\n后续公式',
+      reasoning: '',
+    });
+  });
 });
 
 describe('deltaReasoning', () => {

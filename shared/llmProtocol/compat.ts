@@ -120,9 +120,10 @@ export const maskApiKey = (key: unknown): string => {
   return `••••${trimmed.slice(-4)}`;
 };
 
-const REDACT_BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi;
-const REDACT_SK_RE = /\b(?:sk|rk|pk)-[A-Za-z0-9_-]{12,}\b/gi;
-const REDACT_GOOGLE_KEY_RE = /\bAIza[A-Za-z0-9_-]{20,}\b/g;
+const REDACT_BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/*=-]{10,}/gi;
+const REDACT_SK_RE = /\b(?:sk|rk|pk|xai)-[A-Za-z0-9_*.-]{8,}\b/gi;
+const REDACT_GROQ_KEY_RE = /\bgsk_[A-Za-z0-9_*.-]{10,}\b/g;
+const REDACT_GOOGLE_KEY_RE = /\bAIza[A-Za-z0-9_*.-]{16,}\b/g;
 
 export const redactSecrets = (text: unknown, extraSecret = ''): string => {
   let output = String(text ?? '');
@@ -134,6 +135,7 @@ export const redactSecrets = (text: unknown, extraSecret = ''): string => {
   return output
     .replace(REDACT_BEARER_RE, '$1[REDACTED]')
     .replace(REDACT_SK_RE, '[REDACTED]')
+    .replace(REDACT_GROQ_KEY_RE, '[REDACTED]')
     .replace(REDACT_GOOGLE_KEY_RE, '[REDACTED]');
 };
 
