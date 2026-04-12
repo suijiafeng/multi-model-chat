@@ -14,6 +14,8 @@ COPY server/package*.json server/tsconfig.json server/tsconfig.build.json ./
 RUN npm ci --ignore-scripts
 COPY server/src ./src
 COPY shared /app/shared
+# module: NodeNext 按最近的 package.json 决定产物格式；缺少 "type": "module" 会把 shared 编译成 CJS
+RUN printf '{"type":"module"}\n' > /app/shared/package.json
 RUN npm run build
 
 FROM node:22-bookworm-slim
