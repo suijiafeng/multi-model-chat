@@ -2,7 +2,6 @@ import { v4 as uuidv4 } from 'uuid';
 import { encryptString } from '../utils/keyVault';
 import type { BackupSession, ChatMessage, ChatSession } from '../types';
 import {
-  GUEST_USER_ID,
   MESSAGES_STORE,
   SESSIONS_STORE,
   clearLocalSummary,
@@ -27,7 +26,6 @@ import {
 } from './localDbCrypto';
 
 export {
-  GUEST_USER_ID,
   SESSIONS_STORE,
   currentUserId,
   filterSessionsByUser,

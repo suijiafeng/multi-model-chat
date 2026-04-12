@@ -49,7 +49,7 @@ const GenerationParamsPane = ({
 
   return (
     <div className={`divide-y ${classes.divide}`}>
-      {disabled && <p className={`${helpTextCls} pb-3`}>{t('demoParamsDisabled')}</p>}
+      {disabled && <p className={`${helpTextCls} pb-3`}>{t('connectModelHint')}</p>}
       <div className={`pb-4 flex flex-wrap items-center justify-between gap-3 ${disabled ? 'pt-4' : ''}`}>
         <div>
           <div className="text-sm font-medium">{t('set.contextBudget')}</div>

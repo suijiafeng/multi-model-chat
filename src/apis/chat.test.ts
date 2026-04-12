@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 // mock 配置中心与 provider 注册表，隔离测试 generateTitle 的组装/兜底逻辑
 vi.mock('../store/llmConfig', () => ({
   getConfig: vi.fn(),
-  isDemoMode: vi.fn(),
   resolveProviderName: vi.fn(() => 'custom'),
 }));
 
@@ -15,12 +14,11 @@ vi.mock('./providers', () => ({
 }));
 
 import { captureChatTarget, generateChatCompletion, generateContextSummary, generateTitle } from './chat';
-import { getConfig, isDemoMode, resolveProviderName } from '../store/llmConfig';
+import { getConfig, resolveProviderName } from '../store/llmConfig';
 import { providerRegistry } from './providers';
 import { estimateTokens } from '../utils/context';
 import type { ChatMessage, StreamCallback } from '../types';
 
-const mockIsDemoMode = isDemoMode as unknown as Mock;
 const mockResolveProviderName = resolveProviderName as unknown as Mock;
 const mockGetConfig = getConfig as unknown as Mock;
 const mockGetProvider = providerRegistry.getProvider as unknown as Mock;
@@ -30,16 +28,7 @@ describe('generateTitle', () => {
     vi.clearAllMocks();
   });
 
-  it('演示模式：直接截断用户消息前 20 字', async () => {
-    mockIsDemoMode.mockReturnValue(true);
-    const res = await generateTitle({ model: 'demo', prompt: '  一二三四五六七八九十一二三四五六七八九十超出部分 ', chat_id: 'c1' });
-    expect(res.data.title).toBe('一二三四五六七八九十一二三四五六七八九十');
-    expect(res.data.chat_id).toBe('c1');
-    expect(completeMock).not.toHaveBeenCalled();
-  });
-
   it('正式模式：拼接流式 chunk 并剥离首尾引号', async () => {
-    mockIsDemoMode.mockReturnValue(false);
     completeMock.mockImplementation(async (_params: unknown, callback: StreamCallback) => {
       callback('「周末', undefined);
       callback('旅行计划」', undefined);
@@ -50,7 +39,6 @@ describe('generateTitle', () => {
   });
 
   it('思考流 chunk 不计入标题', async () => {
-    mockIsDemoMode.mockReturnValue(false);
     completeMock.mockImplementation(async (_params: unknown, callback: StreamCallback) => {
       callback('让我想想…', { isReasoning: true });
       callback('标题正文');
@@ -61,7 +49,6 @@ describe('generateTitle', () => {
   });
 
   it('provider 抛错时回退截断兜底', async () => {
-    mockIsDemoMode.mockReturnValue(false);
     completeMock.mockRejectedValue(new Error('network down'));
     const res = await generateTitle({ model: 'gpt', prompt: '兜底标题内容', chat_id: 'c4' });
     expect(res.data.title).toBe('兜底标题内容');
@@ -69,7 +56,6 @@ describe('generateTitle', () => {
   });
 
   it('收到 isError chunk 时回退兜底而不是把错误文案当标题', async () => {
-    mockIsDemoMode.mockReturnValue(false);
     completeMock.mockImplementation(async (_params: unknown, callback: StreamCallback) => {
       callback('上游返回错误：quota', { isError: true });
       callback('[DONE]');
@@ -79,7 +65,6 @@ describe('generateTitle', () => {
   });
 
   it('模型输出为空时回退兜底', async () => {
-    mockIsDemoMode.mockReturnValue(false);
     completeMock.mockImplementation(async (_params: unknown, callback: StreamCallback) => {
       callback('[DONE]');
     });
@@ -88,7 +73,6 @@ describe('generateTitle', () => {
   });
 
   it('传递 think: false、maxTokens: 60 与超时 AbortSignal', async () => {
-    mockIsDemoMode.mockReturnValue(false);
     completeMock.mockImplementation(async (_params: unknown, callback: StreamCallback) => {
       callback('简短标题');
       callback('[DONE]');
@@ -108,7 +92,6 @@ describe('generateTitle', () => {
 describe('长历史压缩和请求路由', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockIsDemoMode.mockReturnValue(false);
     mockResolveProviderName.mockReturnValue('backend');
     mockGetConfig.mockReturnValue({ backendActiveProfileId: 'a' });
   });

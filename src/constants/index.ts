@@ -18,10 +18,5 @@ export const WEBUI_BASE_URL: string =
 
 export const WEBUI_API_BASE_URL = `${WEBUI_BASE_URL}/api/v1`;
 
-export const GUEST_ACCOUNT = {
-  email: 'guest@loftroom.local',
-  name: '周衡',
-} as const;
-
-export const DEFAULT_LLM_PROVIDER: string = import.meta.env.VITE_DEFAULT_LLM_PROVIDER || 'demo';
+export const DEFAULT_LLM_PROVIDER: string = import.meta.env.VITE_DEFAULT_LLM_PROVIDER || 'backend';
 export const DEFAULT_LLM_MODEL: string = import.meta.env.VITE_DEFAULT_LLM_MODEL || 'gpt-5-mini';

@@ -1,6 +1,5 @@
 import request from './config';
 import { WEBUI_API_BASE_URL, USE_LOCAL_DATA } from '../constants';
-import { isGuestMode } from '../utils/session';
 import { parseJson, readStorage, removeStorage, writeStorage } from '../utils/storage';
 import { isStoredSessionUser, type StoredSessionUser } from '../types';
 
@@ -23,10 +22,17 @@ export const getSession = (): StoredSessionUser | null => {
   return isStoredSessionUser(parsed) ? parsed : null;
 };
 
-export const isGuestSession = isGuestMode;
+export interface AuthConfig {
+  allowSignup: boolean;
+}
+
+export const getAuthConfig = async (): Promise<AuthConfig> => {
+  const res = await request.get<AuthConfig>(`${WEBUI_API_BASE_URL}/auths/config`);
+  return { allowSignup: res.data?.allowSignup === true };
+};
 
 export const isServerSignedIn = (): boolean =>
-  !USE_LOCAL_DATA && !isGuestSession() && Boolean(getSession()?.id);
+  !USE_LOCAL_DATA && Boolean(getSession()?.id);
 
 const saveSession = (user: StoredSessionUser): StoredSessionUser => {
   const session: StoredSessionUser = {
@@ -59,13 +65,28 @@ export const userSignIn = async ({ email, password }: SignInPayload): Promise<St
   return saveSession(res.data);
 };
 
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export const changePassword = async ({
+  currentPassword,
+  newPassword,
+}: ChangePasswordPayload): Promise<{ ok: boolean; revokedSessions: number }> => {
+  const res = await request.post<{ ok: boolean; revokedSessions: number }>(
+    `${WEBUI_API_BASE_URL}/auths/password`,
+    { currentPassword, newPassword }
+  );
+  return res.data;
+};
+
 export const updateProfileName = async (name: string): Promise<string> => {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new Error('用户名不能为空');
 
-  if (isGuestSession()) {
-    writeStorage('demo_name', trimmed);
-    return trimmed;
+  if (!USE_LOCAL_DATA) {
+    await request.patch(`${WEBUI_API_BASE_URL}/auths/me`, { name: trimmed });
   }
 
   const session = getSession();
@@ -76,11 +97,6 @@ export const updateProfileName = async (name: string): Promise<string> => {
 };
 
 export const userSignOut = async (): Promise<void> => {
-  if (isGuestSession()) {
-    removeStorage('demo_mode');
-    return;
-  }
-
   if (!USE_LOCAL_DATA) {
     request.post(`${WEBUI_API_BASE_URL}/auths/signout`).catch(() => {});
   }

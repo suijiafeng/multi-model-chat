@@ -17,7 +17,7 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { useUserProfile, userStore } from '../store';
-import { updateProfileName } from '../apis/auths';
+import { changePassword, updateProfileName } from '../apis/auths';
 import { clearAllSessions } from '../store/db';
 import { isServerAccountSession, wipeCurrentAccountConfig } from '../store/llmConfig';
 import { shouldSubmitOnEnter } from '../utils/ime';
@@ -78,6 +78,11 @@ const ProfileModal = ({
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [pendingAction, setPendingAction] = useState<'keys' | 'chats' | null>(null);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
   const [notice, setNotice] = useState<ModalNotice | null>(null);
   const confirmationRef = useRef<HTMLDivElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -87,6 +92,10 @@ const ProfileModal = ({
     if (isOpen) {
       setNameDraft(userStore.userProfile?.name || '');
       setPendingAction(null);
+      setPasswordOpen(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
       setNotice(null);
     }
   }, [isOpen]);
@@ -182,6 +191,35 @@ const ProfileModal = ({
     wipeCurrentAccountConfig();
     setPendingAction(null);
     setNotice({ kind: 'success', text: t('localKeysWiped') });
+  };
+
+  const handleChangePassword = async () => {
+    if (!currentPassword || !newPassword) {
+      setNotice({ kind: 'warning', text: t('passwordFieldsRequired') });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setNotice({ kind: 'warning', text: t('passwordMismatch') });
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      await runAction(async () => {
+        const result = await changePassword({ currentPassword, newPassword });
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        setPasswordOpen(false);
+        const message =
+          result.revokedSessions > 0
+            ? t('passwordChangedRevoked', { count: result.revokedSessions })
+            : t('passwordChanged');
+        setNotice({ kind: 'success', text: message });
+        toast.success(message);
+      });
+    } finally {
+      setChangingPassword(false);
+    }
   };
 
   const actionRowClass = `flex w-full min-h-11 items-center gap-2 px-2 py-2 text-left text-sm rounded-lg transition-colors duration-150 ease-out ${classes.buttonHover} ${classes.focusRing}`;
@@ -335,6 +373,80 @@ const ProfileModal = ({
             <Upload size={16} strokeWidth={1.6} className={classes.mutedText} />
             <span>{t('importBackupJson')}</span>
           </button>
+
+          {isHosted && (
+            <div className={`mt-1 border-t pt-1 ${classes.hairline}`}>
+              <button
+                type="button"
+                onClick={() => setPasswordOpen((v) => !v)}
+                className={`${dataActionRowClass} justify-between`}
+                aria-expanded={passwordOpen}
+              >
+                <span className="flex items-center gap-2">
+                  <KeyRound size={16} strokeWidth={1.6} className={classes.mutedText} />
+                  <span>{t('changePassword')}</span>
+                </span>
+                <ChevronDown
+                  size={15}
+                  strokeWidth={1.6}
+                  className={`transition-transform duration-150 ${classes.tertiaryText} ${passwordOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {passwordOpen && (
+                <div className="space-y-2 px-2 pb-2 pt-1">
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder={t('currentPassword')}
+                    aria-label={t('currentPassword')}
+                    className={`h-9 w-full rounded-[8px] border px-2.5 text-sm outline-none ${classes.focusRing} ${classes.input}`}
+                  />
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder={t('newPassword')}
+                    aria-label={t('newPassword')}
+                    className={`h-9 w-full rounded-[8px] border px-2.5 text-sm outline-none ${classes.focusRing} ${classes.input}`}
+                  />
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (shouldSubmitOnEnter(e)) void handleChangePassword();
+                    }}
+                    placeholder={t('confirmNewPassword')}
+                    aria-label={t('confirmNewPassword')}
+                    className={`h-9 w-full rounded-[8px] border px-2.5 text-sm outline-none ${classes.focusRing} ${classes.input}`}
+                  />
+                  <div className="flex justify-end gap-2 pt-0.5">
+                    <Button
+                      onClick={() => {
+                        setPasswordOpen(false);
+                        setCurrentPassword('');
+                        setNewPassword('');
+                        setConfirmPassword('');
+                      }}
+                    >
+                      {t('cancel')}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      loading={changingPassword}
+                      onClick={() => void handleChangePassword()}
+                    >
+                      {t('updatePassword')}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className={`border-t pt-2 ${classes.hairline}`}>

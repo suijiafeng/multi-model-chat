@@ -19,7 +19,7 @@ const mockGenSummary = generateContextSummary as unknown as Mock;
 const history = Array.from({ length: 100 }, (_, i) => ({
   id: String(i + 1), isUser: i % 2 === 0, text: `message ${i + 1}`,
 }));
-const target: ChatTarget = { providerName: 'demo', profileId: '', model: 'demo-assistant' };
+const target: ChatTarget = { providerName: 'backend', profileId: '', model: 'gpt-4o-mini' };
 const options = {
   sessionId: 's',
   current: EMPTY_COMPRESSION,

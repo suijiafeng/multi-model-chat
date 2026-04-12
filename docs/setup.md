@@ -25,7 +25,6 @@ curl -fsS http://localhost:8080/api/v1/health
 
 | 场景 | 数据在哪 | 备份方式 |
 | --- | --- | --- |
-| 免登录访客 | 当前浏览器的 IndexedDB，按站点地址隔离 | 在原地址、原浏览器导出 JSON（`loftroom-backup-*.json`）；Markdown 仅用于阅读归档 |
 | 自托管账号 | 服务端 SQLite，Docker 命名卷 `server-data` | JSON 可搬会话；完整实例备份请保存整个数据目录和配套的 `.env` |
 
 会话 JSON 不代替整站备份：它不包含账号、登录会话或服务端模型密钥。应用已移除旧本地账号的一键迁移入口；若仍有历史本地数据，请在原站点导出备份后再按需导入。
@@ -80,10 +79,18 @@ cp server/.env.example server/.env
 npm run dev:all
 ```
 
-只调试免登录场景可以单独运行 `npm run dev`。
+
+
+### 内部部署账号管理
+
+关闭公开注册后（`.env` 设置 `ALLOW_SIGNUP=false`），登录页会自动隐藏注册入口，并通过以下命令由管理员直接创建账号：
+
+```bash
+docker compose exec -e USER_PASSWORD='strong-password-123' server \
+  node dist/server/src/scripts/createUser.js --email alice@company.local --name Alice
+```
 
 ## 当前边界
 
 - 这是单实例方案，登录和模型限流不在多实例之间共享。
 - JSON 导入一次请求最多 25 MB（包含附件）；仍兼容导入早期版本导出的同构 JSON 备份（旧文件名不影响）。大实例迁移优先恢复 SQLite 数据卷。Markdown 不可导回。
-- 访客的浏览器加密依赖安全上下文；其他设备使用非 localhost 的 HTTP 地址时并不等效于 localhost。

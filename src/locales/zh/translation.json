@@ -21,11 +21,10 @@
   "landingCapPrivacy": "密钥可在本机或自托管服务器上加密保存。",
   "landingActionTitle": "开始使用",
   "signInSelfHosted": "登录自托管服务器",
-  "tryDemoHint": "退出后，记录和设置仍保留在此浏览器。",
   "signInSelfHostedHint": "跨设备同步，密钥由服务器托管。",
   "backToEntry": "返回选择入口",
   "serverSyncNotice": "账号与聊天记录保存在你的服务器上。",
-  "staticServerUnavailable": "当前为纯静态前端模式（未连接自托管后端），请使用免登录体验。",
+  "staticServerUnavailable": "当前部署未连接后端服务，无法登录使用，请联系管理员检查 VITE_USE_LOCAL_DATA 配置。",
   "pageNotFound": "页面不存在",
   "backToHome": "返回首页",
   "localStorageNotice": "账号数据经过加密，安全存储在您的浏览器本地数据库中。",
@@ -34,7 +33,6 @@
   "signUpSuccess": "账号注册成功！",
   "alreadyLoggedIn": "您已经登录，正在跳转...",
   "sessionExpired": "登录已过期，请重新登录",
-  "demoCredentialsHint": "默认账号：",
   "Confirm Password": "确认密码",
   "Enter Your Password Again": "再次输入密码",
   "passwordMismatch": "两次输入的密码不一致",
@@ -56,11 +54,9 @@
   "sendChatFailed": "消息发送失败，请稍后重试。",
   "settingsSaved": "设置已保存！",
   "backendHosted": "服务器托管",
-  "demoHint": "演示使用预设回复，无需密钥。",
   "apiUrl": "API 接口地址 (Base URL)",
   "apiKey": "API 密钥 (API Key)",
   "modelName": "模型名称 (Model Name)",
-  "tryDemo": "免登录体验",
   "searchChats": "搜索会话",
   "rename": "重命名",
   "pin": "置顶",
@@ -164,7 +160,6 @@
   "invalidCredentials": "邮箱或密码不正确",
   "signOut": "退出登录",
   "signOutConfirmTitle": "确定退出当前身份？",
-  "signOutConfirmDemoHint": "退出后将返回入口页，本机聊天记录与模型配置仍会保留，可随时续用或登录后迁移。",
   "continuePrompt": "请直接从上一条回复中断处无缝继续输出，不要重复已输出的内容，也不要添加开场白。",
   "scrollToBottom": "回到底部",
   "dropFilesHere": "松开以上传图片或文件",
@@ -177,7 +172,6 @@
   "viewErrorDetail": "查看原因",
   "errorSummaryFallback": "暂时未能获取回复，请检查网络连接或模型配置。",
   "errorTimeoutSummary": "模型响应超时，已自动停止。",
-  "demoModeBanner": "演示模式",
   "configureModel": "配置真实模型",
   "starterPrompts": "常用提示词",
   "systemPromptActive": "系统提示词 · 已设定",
@@ -190,7 +184,7 @@
   "groupYesterday": "昨天",
   "groupLast7Days": "近 7 天",
   "groupEarlier": "更早",
-  "demoParamsDisabled": "演示使用预设回复，接入模型后可调整参数。",
+  "connectModelHint": "请先接入模型后再调整生成参数。",
   "set": {
     "testConnection": "测试连接",
     "testing": "测试中...",
@@ -329,7 +323,6 @@
   "showLess": "收起",
   "imageAltIndex": "图片 {{n}}",
   "defaultUser": "用户",
-  "localGuest": "本机访客",
   "artifactShowPanel": "打开文件面板（{{n}}）",
   "artifactHidePanel": "收起文件面板（{{n}}）",
   "artifactOpen": "打开",
@@ -440,17 +433,6 @@
       "suggestion": "请稍后重试，或展开详情查看具体原因。"
     }
   },
-  "demo": {
-    "markdownTitle": "查看排版示例",
-    "codeTitle": "查看代码示例",
-    "markdownPrompt": "用 Markdown 表格列出 Loftroom 的主要功能。",
-    "codePrompt": "写一个 JavaScript 防抖函数，并说明它的用法。",
-    "markdownReply": "**Loftroom 的常用功能**\n\n| 能力 | 说明 |\n| --- | --- |\n| 多模型对话 | 在同一对话中切换模型 |\n| 内容预览 | 查看代码、网页和图表 |\n| 上下文压缩 | 用摘要替代较早的消息，保留原文 |",
-    "codeIntro": "搜索框可以用 `debounce` 等用户停止输入后再发起查询。",
-    "codeExample": "调用 `debounce(search, 300)` 后，只有最后一次输入停顿 300 毫秒才会触发 `search`。",
-    "thinking": "正在读取本地示例",
-    "fallback": "当前为 Loftroom **免登录体验模式**，仅提供预设回复。请在**模型与 API 配置**中接入模型后开始对话。"
-  },
   "tpl": {
     "translate": {
       "title": "翻译助手",
@@ -468,5 +450,14 @@
       "title": "头脑风暴",
       "prompt": "我想围绕一个主题做头脑风暴，请给出 10 个有创意的想法。主题是："
     }
-  }
+  },
+  "changePassword": "修改密码",
+  "currentPassword": "当前密码",
+  "newPassword": "新密码",
+  "confirmNewPassword": "确认新密码",
+  "passwordMismatch": "两次输入的新密码不一致",
+  "passwordFieldsRequired": "请填写当前密码和新密码",
+  "passwordChanged": "密码已更新",
+  "passwordChangedRevoked": "密码已更新，已下线 {{count}} 个其他会话",
+  "updatePassword": "更新密码"
 }

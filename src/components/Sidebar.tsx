@@ -12,7 +12,7 @@ import { useLanguage } from '../hooks';
 import { useDismissable } from '../hooks/useDismissable';
 import { useUserProfile, userStore } from '../store';
 import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, searchSessions } from '../store/db';
-import { isGuestSession, userSignOut } from '../apis/auths';
+import { userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
 import { APP_NAME } from '../constants';
 import { shouldDismissOnEscape } from '../utils/ime';
@@ -319,9 +319,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
     onClose,
   ]);
 
-  const accountLabel = isGuestSession()
-    ? t('localGuest')
-    : userProfile?.name || userProfile?.email?.split('@')[0] || t('defaultUser');
+  const accountLabel = userProfile?.name || userProfile?.email?.split('@')[0] || t('defaultUser');
 
   return (
     <aside
@@ -561,7 +559,6 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
       <ConfirmDialog
         open={confirmSignOutOpen}
         title={t('signOutConfirmTitle')}
-        content={isGuestSession() ? t('signOutConfirmDemoHint') : undefined}
         okText={t('signOut')}
         cancelText={t('cancel')}
         onCancel={() => setConfirmSignOutOpen(false)}

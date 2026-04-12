@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getBackendLlmProfiles } from '../apis/llm';
-import { DEMO_MODELS } from '../store/llmConfig';
 import type { LlmConfig, LlmProfile, ProviderMode } from '../types';
 
 export interface ModelGroup {
@@ -106,7 +105,6 @@ export const useAvailableModels = ({
   const flatModels = useMemo<string[] | null>(() => {
     if (customGroups) return null;
     if (providerName === 'custom') return null;
-    if (providerName === 'demo') return DEMO_MODELS;
     if (providerName === 'backend') {
       return remoteModels || (config.model ? [config.model] : []);
     }

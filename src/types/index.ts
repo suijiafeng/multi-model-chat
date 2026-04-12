@@ -7,7 +7,7 @@ import type {
 
 export type { CompatConfig, OpenAiContentPart, ProviderProtocol, ReasoningEffort };
 
-export type ProviderMode = 'demo' | 'custom' | 'backend';
+export type ProviderMode = 'custom' | 'backend';
 export type ProfileProviderType = 'custom' | 'ollama' | 'anthropic' | '';
 export type ApiFormat = 'anthropic' | '';
 
@@ -116,6 +116,8 @@ export interface LlmProfile {
   enabledModels: string[];
   model: string;
   isActive?: boolean;
+  isShared?: boolean;
+  readOnly?: boolean;
 }
 
 export interface LlmConfig {
@@ -271,7 +273,7 @@ export const isStoredAuthSessionLike = (value: unknown): value is { id: string }
   isRecord(value) && typeof value.id === 'string' && value.id.length > 0;
 
 export const isProviderMode = (value: unknown): value is ProviderMode =>
-  value === 'demo' || value === 'custom' || value === 'backend';
+  value === 'custom' || value === 'backend';
 
 export const isStoredProfileLike = (value: unknown): value is Record<string, unknown> & { apiUrl: string } =>
   isRecord(value) && typeof value.apiUrl === 'string';

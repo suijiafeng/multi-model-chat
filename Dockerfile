@@ -12,7 +12,7 @@ RUN npm ci
 # Copy source files
 COPY . .
 
-# Vite 构建期环境变量（默认使用服务器托管模式；纯静态演示构建可传 --build-arg VITE_USE_LOCAL_DATA=true）
+# Vite 构建期环境变量（默认使用服务器托管模式；纯静态构建可传 --build-arg VITE_USE_LOCAL_DATA=true）
 ARG VITE_USE_LOCAL_DATA=false
 ARG VITE_WEBUI_BASE_URL=
 ARG VITE_APP_NAME=

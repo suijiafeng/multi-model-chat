@@ -588,7 +588,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
         .filter((p) => p.apiUrl?.trim());
       if (validProfiles.length === 0) {
         await saveProfiles([], '');
-        saveConfig({ provider: 'demo', currentModel: 'demo-assistant', ...sharedParams });
+        saveConfig({ provider: 'backend', currentModel: '', ...sharedParams });
         toast.success(t('settingsSaved'));
         setBaseline(formSnapshot);
         onClose();
@@ -648,7 +648,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
       saveConfig(
         active
           ? { provider: 'custom', model: active.model, currentModel: active.model, ...sharedParams }
-          : { provider: 'demo', currentModel: 'demo-assistant', ...sharedParams }
+          : { provider: 'backend', currentModel: '', ...sharedParams }
       );
     } else if (provider === 'backend') {
       const validHosted = backendProfiles
@@ -819,7 +819,6 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
               />
             ) : pane === 'add' ? (
               <AddProviderPane
-                showDemoHint={!isHostedMode && !profiles.length}
                 onAddVendor={addVendorProfile}
                 onAddCustom={addCustomProfile}
               />

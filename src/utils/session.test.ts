@@ -48,12 +48,10 @@ describe('handleSessionExpired', () => {
   it('清掉本地登录态并跳到 hash 路由的登录页', () => {
     const replaced = setupWindow('#/c/abc');
     localStorage.setItem('auth_session', '{"id":"1"}');
-    localStorage.setItem('demo_mode', 'true');
 
     handleSessionExpired();
 
     expect(localStorage.getItem('auth_session')).toBeNull();
-    expect(localStorage.getItem('demo_mode')).toBeNull();
     // 必须是 #/login，跳到服务端并不存在的 /login 会整个离开 SPA
     expect(replaced).toEqual(['/#/login']);
     expect(consumeExpiredFlag()).toBe(true);

@@ -26,7 +26,6 @@ import {
 } from '../types';
 import { readServerAuthUserId } from '../utils/session';
 import {
-  GUEST_USER_ID,
   SESSIONS_STORE,
   createLocalSession,
   currentUserId,
@@ -45,7 +44,7 @@ import {
   updateLocalSession,
 } from './localDb';
 
-export { GUEST_USER_ID, filterSessionsByUser, initDB, sortSessions };
+export { filterSessionsByUser, initDB, sortSessions };
 
 const shouldUseRemoteChats = (): boolean => !USE_LOCAL_DATA && readServerAuthUserId() !== null;
 

@@ -38,10 +38,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('resolveProviderName：演示模式只是兜底，不是一种可选模式', () => {
-  it('一个服务商都没配 → 回落 demo', async () => {
+describe('resolveProviderName：默认走 backend，仅在显式配置可用直连服务商时走 custom', () => {
+  it('一个服务商都没配 → 回落 backend', async () => {
     const { resolveProviderName } = await loadModule();
-    expect(resolveProviderName()).toBe('demo');
+    expect(resolveProviderName()).toBe('backend');
   });
 
   it('有可用服务商时走 custom —— 即使历史上存过 provider=demo', async () => {
@@ -65,7 +65,7 @@ describe('resolveProviderName：演示模式只是兜底，不是一种可选模
     expect(resolveProviderName()).toBe('custom');
   });
 
-  it('只填了地址、一个模型都没勾 → 发不出请求，仍然兜底 demo', async () => {
+  it('只填了地址、一个模型都没勾 → 发不出请求，仍然兜底 backend', async () => {
     putProfiles([
       {
         id: 'custom-1',
@@ -78,7 +78,7 @@ describe('resolveProviderName：演示模式只是兜底，不是一种可选模
       },
     ]);
     const { resolveProviderName } = await loadModule();
-    expect(resolveProviderName()).toBe('demo');
+    expect(resolveProviderName()).toBe('backend');
   });
 
   it('服务器托管是显式配置行为，保持尊重', async () => {
@@ -128,13 +128,12 @@ describe('resolveProviderName：演示模式只是兜底，不是一种可选模
     }
   });
 
-  it('免登录体验模式下不默认走 backend：未配置服务商回落 demo，有直连配置走 custom', async () => {
-    localStorage.setItem('demo_mode', 'true');
+  it('未登录时：未配置服务商回落 backend，有直连配置走 custom', async () => {
     const { resolveProviderName, reloadForCurrentUser } = await loadModule();
-    expect(resolveProviderName()).toBe('demo');
+    expect(resolveProviderName()).toBe('backend');
 
     localStorage.setItem(
-      'llm_profiles:guest-user-fixed-id',
+      'llm_profiles',
       JSON.stringify([
         {
           id: 'openai-compatible',
@@ -305,11 +304,11 @@ describe('resolveProviderName：演示模式只是兜底，不是一种可选模
       const mod = await loadModule();
       await mod.ensureKeyCacheReady();
       expect(localStorage.getItem('llm_profiles:anon')).toBeNull();
-      localStorage.setItem('demo_mode', 'true');
+      localStorage.setItem('auth_session', JSON.stringify({ id: 'srv-migrate-1', email: 'u@company.local' }));
       mod.reloadForCurrentUser();
       await mod.ensureKeyCacheReady();
       expect(mod.getConfig().apiKey).toBe('legacy-credential');
-      expect(localStorage.getItem('llm_profiles:guest-user-fixed-id')).toContain('enc:iv:cipher');
+      expect(localStorage.getItem('llm_profiles:srv-migrate-1')).toContain('enc:iv:cipher');
       expect(localStorage.getItem('llm_api_key')).toBeNull();
     } finally {
       vi.doUnmock('../utils/keyVault');
@@ -410,7 +409,7 @@ describe('resolveProviderName：演示模式只是兜底，不是一种可选模
     const prevIdb = globalThis.indexedDB;
     globalThis.window = { location: { hostname: '127.0.0.1', port: '8080' } } as Window & typeof globalThis;
     globalThis.indexedDB = {} as IDBFactory;
-    localStorage.setItem('demo_mode', 'true');
+    localStorage.setItem('auth_session', JSON.stringify({ id: 'srv-u3', email: 'u3@company.local' }));
     putProfiles(
       [
         {

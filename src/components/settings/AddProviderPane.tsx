@@ -4,19 +4,16 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../hooks';
 
 export interface AddProviderPaneProps {
-  showDemoHint: boolean;
   onAddVendor: (vendor: VendorPreset) => void;
   onAddCustom: () => void;
 }
 
-const AddProviderPane = ({ showDemoHint, onAddVendor, onAddCustom }: AddProviderPaneProps) => {
+const AddProviderPane = ({ onAddVendor, onAddCustom }: AddProviderPaneProps) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
-  const helpTextCls = `text-xs leading-relaxed ${classes.mutedText}`;
 
   return (
     <div>
-      {showDemoHint && <p className={`mb-3 ${helpTextCls}`}>{t('demoHint')}</p>}
       <div className="grid grid-cols-2 gap-x-3 sm:gap-x-5">
         {VENDOR_PRESETS.map((vendor) => (
           <button

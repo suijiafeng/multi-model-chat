@@ -21,11 +21,10 @@
   "landingCapPrivacy": "Keep encrypted API keys locally or on your server.",
   "landingActionTitle": "Get started",
   "signInSelfHosted": "Sign in to self-hosted server",
-  "tryDemoHint": "Chats and settings stay in this browser after sign-out.",
   "signInSelfHostedHint": "Sync across devices and store keys on your server.",
   "backToEntry": "Back",
   "serverSyncNotice": "Your account and chats are stored on your server.",
-  "staticServerUnavailable": "Running in static frontend mode without a backend server. Use guest mode instead.",
+  "staticServerUnavailable": "Backend server is not connected. Sign-in is unavailable; check VITE_USE_LOCAL_DATA configuration.",
   "pageNotFound": "Page not found",
   "backToHome": "Back to home",
   "localStorageNotice": "Your account data is encrypted and stored securely in your browser's local database.",
@@ -34,7 +33,6 @@
   "signUpSuccess": "Account created successfully!",
   "alreadyLoggedIn": "Already logged in, redirecting...",
   "sessionExpired": "Your session has expired, please sign in again",
-  "demoCredentialsHint": "Default account:",
   "Confirm Password": "Confirm Password",
   "Enter Your Password Again": "Enter Your Password Again",
   "passwordMismatch": "Passwords do not match",
@@ -56,11 +54,9 @@
   "sendChatFailed": "Could not send the message. Please try again.",
   "settingsSaved": "Settings saved!",
   "backendHosted": "Server-hosted",
-  "demoHint": "Demo replies are preset. No API key required.",
   "apiUrl": "API Base URL",
   "apiKey": "API Key",
   "modelName": "Model Name",
-  "tryDemo": "Try without signing in",
   "searchChats": "Search chats",
   "rename": "Rename",
   "pin": "Pin",
@@ -164,7 +160,6 @@
   "invalidCredentials": "Incorrect email or password",
   "signOut": "Sign out",
   "signOutConfirmTitle": "Leave current session?",
-  "signOutConfirmDemoHint": "You will return to the entry screen. Your local chats and model settings stay saved on this browser.",
   "continuePrompt": "Continue directly from where your previous response stopped. Do not repeat anything already written or add any preamble.",
   "scrollToBottom": "Scroll to bottom",
   "dropFilesHere": "Drop images or files to attach",
@@ -177,7 +172,6 @@
   "viewErrorDetail": "Details",
   "errorSummaryFallback": "Unable to get a response right now. Please check your network or model settings.",
   "errorTimeoutSummary": "The model took too long to respond and was stopped.",
-  "demoModeBanner": "Demo mode",
   "configureModel": "Configure your model",
   "starterPrompts": "Starter prompts",
   "systemPromptActive": "System prompt · Active",
@@ -190,7 +184,7 @@
   "groupYesterday": "Yesterday",
   "groupLast7Days": "Previous 7 days",
   "groupEarlier": "Earlier",
-  "demoParamsDisabled": "Demo replies are preset. Connect a model to adjust these settings.",
+  "connectModelHint": "Connect a model to adjust these settings.",
   "set": {
     "testConnection": "Test connection",
     "testing": "Testing…",
@@ -329,7 +323,6 @@
   "showLess": "Show less",
   "imageAltIndex": "Image {{n}}",
   "defaultUser": "User",
-  "localGuest": "Local guest",
   "artifactShowPanel": "Open files panel ({{n}})",
   "artifactHidePanel": "Hide files panel ({{n}})",
   "artifactOpen": "Open",
@@ -440,17 +433,6 @@
       "suggestion": "Please try again, or expand details to inspect the error message."
     }
   },
-  "demo": {
-    "markdownTitle": "View table demo",
-    "codeTitle": "View code demo",
-    "markdownPrompt": "Show the main features of Loftroom in a Markdown table.",
-    "codePrompt": "Write a JavaScript debounce function and show how to use it.",
-    "markdownReply": "**Loftroom features**\n\n| Feature | What it does |\n| --- | --- |\n| Model switching | Change models within a chat |\n| Previews | Inspect code, web pages and diagrams |\n| Context compression | Send a summary of earlier messages and keep the originals |",
-    "codeIntro": "Use `debounce` to wait until someone pauses typing before you run a search.",
-    "codeExample": "With `debounce(search, 300)`, the search runs 300 ms after the last keystroke.",
-    "thinking": "Loading a local example",
-    "fallback": "Loftroom **demo mode** uses preset replies. Connect a model in **Model & API settings** to start chatting."
-  },
   "tpl": {
     "translate": {
       "title": "Translate",
@@ -468,5 +450,14 @@
       "title": "Brainstorm",
       "prompt": "I'd like to brainstorm around a topic. Please give me 10 creative ideas. The topic is: "
     }
-  }
+  },
+  "changePassword": "Change password",
+  "currentPassword": "Current password",
+  "newPassword": "New password",
+  "confirmNewPassword": "Confirm new password",
+  "passwordMismatch": "New passwords do not match",
+  "passwordFieldsRequired": "Please enter both current and new passwords",
+  "passwordChanged": "Password updated",
+  "passwordChangedRevoked": "Password updated and {{count}} other session(s) signed out",
+  "updatePassword": "Update password"
 }

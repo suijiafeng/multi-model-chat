@@ -13,7 +13,7 @@ import {
   type ProviderMode,
   type ReasoningEffort,
 } from '../types';
-import { GUEST_USER_ID, isGuestMode, readServerAuthUserId } from '../utils/session';
+import { readServerAuthUserId } from '../utils/session';
 import { parseJson, readStorage } from '../utils/storage';
 
 const KEYS = {
@@ -37,9 +37,8 @@ const KEYS = {
 } as const;
 
 const DEFAULT_API_URL = 'https://api.openai.com/v1';
-export const DEMO_MODELS = ['demo-assistant'];
 
-const currentUserId = (): string => (isGuestMode() ? GUEST_USER_ID : readServerAuthUserId() ?? 'anon');
+const currentUserId = (): string => readServerAuthUserId() ?? 'anon';
 
 const ACCOUNT_SCOPED_KEYS = new Set<string>([
   KEYS.provider,
@@ -474,8 +473,6 @@ export const setCurrentSelection = (profileId: string, model: string): void => {
   saveConfig({ model, currentModel: model });
 };
 
-export const isDemoMode = (): boolean => USE_LOCAL_DATA || isGuestMode();
-
 export const isServerAccountSession = (): boolean =>
   !USE_LOCAL_DATA && readServerAuthUserId() !== null;
 
@@ -494,19 +491,15 @@ export const resolveProviderName = (): ProviderMode => {
 
   if (stored === 'backend') return 'backend';
   if (usable) return 'custom';
-  if (isDemoMode()) return 'demo';
 
-  return DEFAULT_LLM_PROVIDER === 'custom' || DEFAULT_LLM_PROVIDER === 'demo'
+  return DEFAULT_LLM_PROVIDER === 'custom' || DEFAULT_LLM_PROVIDER === 'backend'
     ? DEFAULT_LLM_PROVIDER
-    : 'demo';
+    : 'backend';
 };
 
 export const resolveCurrentModel = (): string => {
   const config = getConfig();
   const provider = resolveProviderName();
-  if (provider === 'demo') {
-    return DEMO_MODELS.includes(config.currentModel) ? config.currentModel : DEMO_MODELS[0];
-  }
   if (provider === 'backend') {
     return config.currentModel || config.model;
   }

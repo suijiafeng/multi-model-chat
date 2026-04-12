@@ -63,7 +63,9 @@ let sessions: MockStore;
 let messages: MockStore;
 
 beforeEach(() => {
-  vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'demo_mode' ? 'true' : null) });
+  vi.stubGlobal('localStorage', {
+    getItem: () => null,
+  });
   sessions = makeStore([
     { id: 's', contextSummaryEnc: 'enc:summary', compressedUntilId: 'b', compressedCount: 2 },
     { id: 'other', userId: 'someone-else' },

@@ -1,6 +1,6 @@
 import { providerRegistry } from './providers';
 import i18n from '../locales/i18n';
-import { getConfig, isDemoMode, resolveProviderName } from '../store/llmConfig';
+import { getConfig, resolveProviderName } from '../store/llmConfig';
 import {
   buildExtractiveSummary,
   summaryBatches,
@@ -73,7 +73,6 @@ export const generateTitle = async (params: GenerateTitleParams): Promise<Genera
     statusText: 'OK',
     data: { title, chat_id, model },
   });
-  if (isDemoMode()) return buildTitleResult(fallbackTitle(prompt));
 
   try {
     const provider = providerRegistry.getProvider(params.providerName || resolveProviderName());
@@ -143,7 +142,7 @@ export const generateContextSummary = async ({
   signal,
 }: GenerateContextSummaryParams = {}): Promise<string> => {
   const lang = String(i18n.language || 'zh');
-  if (useLocal || isDemoMode() || providerName === 'demo') {
+  if (useLocal) {
     return buildExtractiveSummary(messagesToCompress, existingSummary, lang);
   }
 

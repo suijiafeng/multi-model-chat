@@ -30,7 +30,7 @@ describe('handwritten type guards and error helpers', () => {
   });
 
   it('validates provider modes, profiles, and artifact kinds', () => {
-    expect(isProviderMode('demo')).toBe(true);
+    expect(isProviderMode('demo')).toBe(false);
     expect(isProviderMode('custom')).toBe(true);
     expect(isProviderMode('backend')).toBe(true);
     expect(isProviderMode('openai')).toBe(false);

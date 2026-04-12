@@ -37,11 +37,9 @@ import { createSession, setSessionSystemPrompt } from '../store/db';
 import {
   useLlmConfig,
   resolveCurrentModel,
-  resolveProviderName,
   saveConfig,
 } from '../store/llmConfig';
-import { getDemoPrompts, type DemoPromptItem } from '../constants/demoReplies';
-import { getPromptTemplates } from '../constants/promptTemplates';
+import { getPromptTemplates, type PromptTemplateItem } from '../constants/promptTemplates';
 import { useLanguage } from '../hooks';
 import {
   getErrorMessage,
@@ -363,17 +361,13 @@ const ChatInterface = () => {
   );
 
   const handlePromptClick = useCallback(
-    (item: DemoPromptItem) => {
+    (item: PromptTemplateItem) => {
       if (isStreaming || isSendingRef.current || (sessionId && !initialLoaded)) return;
-      if (item.prefill) {
-        const previous = getPromptTemplates(t).find(({ prompt }) => input.startsWith(prompt));
-        setInput(item.prompt + input.slice(previous?.prompt.length ?? 0));
-        setComposerFocusSignal((n) => n + 1);
-        return;
-      }
-      void sendMessage(item.prompt);
+      const previous = getPromptTemplates(t).find(({ prompt }) => input.startsWith(prompt));
+      setInput(item.prompt + input.slice(previous?.prompt.length ?? 0));
+      setComposerFocusSignal((n) => n + 1);
     },
-    [isStreaming, sessionId, initialLoaded, sendMessage, input, setInput, t]
+    [isStreaming, sessionId, initialLoaded, input, setInput, t]
   );
 
   const historyError = sessionId && loadError ? classifyError(loadError, t) : null;
@@ -584,10 +578,7 @@ const ChatInterface = () => {
     },
   });
 
-  const providerMode = resolveProviderName();
-  const isDemo = providerMode === 'demo';
-  const suggestions = isDemo ? getDemoPrompts(t) : getPromptTemplates(t);
-  const showSuggestions = !isDemo || (!input && !pendingImages.length && !pendingFiles.length && !isReadingFiles);
+  const suggestions = getPromptTemplates(t);
 
   const hasMultipleModels = useMemo(() => {
     const models = new Set<string>();
@@ -739,56 +730,38 @@ const ChatInterface = () => {
                         onChangeReasoningEffort={handleChangeReasoningEffort}
                         focusSignal={composerFocusSignal}
                       />
-                      {showSuggestions && (
-                        <div className="mt-4 grid w-full max-w-[360px] grid-cols-2 gap-2 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center">
-                          {suggestions.map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => handlePromptClick(item)}
-                              className={`inline-flex min-h-10 sm:min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border px-2 sm:px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
-                            >
-                              <item.icon size={13} strokeWidth={1.6} className="shrink-0" />
-                              <span className="truncate">{item.title}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {(Boolean(systemPrompt.trim()) || isDemo) && (
+                      <div className="mt-4 grid w-full max-w-[360px] grid-cols-2 gap-2 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center">
+                        {suggestions.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handlePromptClick(item)}
+                            className={`inline-flex min-h-10 sm:min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border px-2 sm:px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            <item.icon size={13} strokeWidth={1.6} className="shrink-0" />
+                            <span className="truncate">{item.title}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {Boolean(systemPrompt.trim()) && (
                         <div className={`mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs ${classes.tertiaryText}`}>
-                          {Boolean(systemPrompt.trim()) && (
-                            <button
-                              type="button"
-                              onClick={() => setSysPreviewOpen((v) => !v)}
-                              aria-expanded={sysPreviewOpen}
-                              className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors duration-150 ${classes.buttonHover} ${classes.focusRing}`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${classes.accentDot}`}
-                                aria-hidden="true"
-                              />
-                              <span>{t('systemPromptActive')}</span>
-                              <ChevronDown
-                                size={12}
-                                strokeWidth={1.6}
-                                className={`transition-transform duration-150 ${sysPreviewOpen ? 'rotate-180' : ''}`}
-                              />
-                            </button>
-                          )}
-                          {Boolean(systemPrompt.trim()) && isDemo && <span aria-hidden="true">·</span>}
-                          {isDemo && (
-                            <div className="inline-flex items-center gap-2 py-1">
-                              <span>{t('demoModeBanner')}</span>
-                              <span aria-hidden="true">·</span>
-                              <button
-                                type="button"
-                                onClick={() => setIsSettingsOpen(true)}
-                                className={`underline underline-offset-4 transition-colors duration-150 ${classes.hoverText} ${classes.focusRing}`}
-                              >
-                                {t('configureModel')}
-                              </button>
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSysPreviewOpen((v) => !v)}
+                            aria-expanded={sysPreviewOpen}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors duration-150 ${classes.buttonHover} ${classes.focusRing}`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${classes.accentDot}`}
+                              aria-hidden="true"
+                            />
+                            <span>{t('systemPromptActive')}</span>
+                            <ChevronDown
+                              size={12}
+                              strokeWidth={1.6}
+                              className={`transition-transform duration-150 ${sysPreviewOpen ? 'rotate-180' : ''}`}
+                            />
+                          </button>
                         </div>
                       )}
                       {sysPreviewOpen && Boolean(systemPrompt.trim()) && (
