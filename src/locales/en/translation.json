@@ -19,6 +19,7 @@
   "landingCapMultiVendor": "Switch between providers in the same chat.",
   "landingCapCompress": "Summarize older messages and keep the originals.",
   "landingCapPrivacy": "Keep encrypted API keys locally or on your server.",
+  "landingMobileSummary": "Switch models mid-thread · Auto-summary · Encrypted keys",
   "landingActionTitle": "Get started",
   "signInSelfHosted": "Sign in to self-hosted server",
   "signInSelfHostedHint": "Sync across devices and store keys on your server.",
@@ -65,7 +66,12 @@
   "clearSearch": "Clear search",
   "welcome": "Start with a message",
   "welcomeHint": "Write in the box below, or pick a starting point.",
-  "visionWarning": "This model may not support images. Try a vision model.",
+  "connectModelBannerTitle": "No model connected yet",
+  "connectModelBannerDesc": "Add a provider and enable at least one model in settings to start chatting.",
+  "connectModelCta": "Connect model",
+  "selectModelPlaceholder": "Connect model",
+  "readyProvidersSummary": "Ready: {{providers}}",
+  "visionWarning": "This model may not support images",
   "removeImage": "Remove image",
   "removeFile": "Remove file",
   "truncatedTag": "truncated",
@@ -74,6 +80,7 @@
   "stopGen": "Stop generating",
   "sendMsg": "Send message",
   "searchModels": "Search models",
+  "searchModelsPlaceholder": "Search models or providers…",
   "noModelsCustom": "No models yet. Add a provider in settings first",
   "noModelsFlat": "No models configured yet",
   "noMatchModels": "No matching models",
@@ -96,7 +103,7 @@
   "errorOccurred": "Something went wrong",
   "thinking": "Thinking ({{time}})",
   "thinkingProcess": "Reasoning",
-  "slowResponse": "The model is responding slowly, waited {{s}}s… (tap the stop button to cancel)",
+  "slowResponse": "Waiting · {{s}}s",
   "timeMinSec": "{{m}}m {{s}}s",
   "timeSec": "{{s}}s",
   "noChats": "No chats yet",
@@ -113,14 +120,23 @@
   "profile": "Profile & Settings",
   "nickname": "Nickname",
   "nicknameRequired": "Nickname cannot be empty",
-  "dataManagement": "Data",
+  "accountSection": "Account",
+  "appearanceSection": "Appearance & Language",
+  "securitySection": "Security & Storage",
+  "dataManagement": "Data & Backup",
+  "exportMdShort": "Export MD",
+  "exportJsonShort": "Backup JSON",
+  "importJsonShort": "Import JSON",
+  "unsavedNicknameTitle": "Discard unsaved nickname?",
+  "unsavedNicknameContent": "Your updated nickname hasn't been saved and will be lost.",
+  "discardClose": "Discard & close",
   "exportAll": "Export all chats (Markdown)",
   "exportBackupJson": "Export full backup (JSON)",
   "importBackupJson": "Import backup (JSON)",
   "importSuccess": "Imported {{sessions}} chats ({{messages}} messages)",
   "importFailed": "Import failed: {{msg}}",
   "contextUsage": "Context ~{{used}} / {{budget}} tokens",
-  "contextTrimmed": "({{n}} earlier messages trimmed)",
+  "contextTrimmed": "{{n}} earlier messages trimmed",
   "compressContext": "Compress context",
   "compressing": "Compressing…",
   "compressMore": "Compress more",
@@ -168,8 +184,10 @@
   "copyFailed": "Copy failed, please copy manually",
   "editMessageFailed": "Failed to save edit. Your original conversation was kept; please try again.",
   "retry": "Retry",
-  "openModelSettings": "Check model settings",
+  "openModelSettings": "Model settings",
   "viewErrorDetail": "Details",
+  "streamInterrupted": "Generation interrupted",
+  "generationStopped": "Stopped",
   "errorSummaryFallback": "Unable to get a response right now. Please check your network or model settings.",
   "errorTimeoutSummary": "The model took too long to respond and was stopped.",
   "configureModel": "Configure your model",
@@ -188,6 +206,17 @@
   "set": {
     "testConnection": "Test connection",
     "testing": "Testing…",
+    "missingKeyBadge": "No key",
+    "groupPopular": "Official providers",
+    "groupGateways": "Gateways & aggregators",
+    "groupLocal": "Local",
+    "vendorDashscope": "Alibaba Qwen",
+    "vendorZhipu": "Zhipu GLM",
+    "vendorOllama": "Ollama (Local)",
+    "temperatureHint": "0 – 2 · Lower is steadier",
+    "topPHint": "0 – 1 · Nucleus sampling",
+    "maxTokensHint": "64 – 128,000",
+    "reasoningEffortDisabledHint": "Enable Show reasoning above to adjust",
     "loginFirstForBackend": "Sign in first to configure server-hosted mode",
     "backendLoadFailed": "Failed to load server config: {{msg}}",
     "maxCustomProviders": "Up to 10 custom providers",
@@ -319,6 +348,11 @@
   "branchTitleSuffix": " (branch)",
   "branchCreated": "Branched into a new chat",
   "editReplacesBelow": "Saving replaces messages below",
+  "editMidThreadTitle": "Replace messages below or branch?",
+  "editMidThreadContent": "Removes {{count}} message(s) below, or branches to keep the thread.",
+  "editReplaceConfirm": "Replace & resend",
+  "editBranchInstead": "Branch instead",
+  "thinkNonReasoningHint": "Current model may not emit native reasoning",
   "showMore": "Show more",
   "showLess": "Show less",
   "imageAltIndex": "Image {{n}}",
@@ -360,7 +394,7 @@
   "codeCollapse": "Collapse",
   "mermaidSource": "View source",
   "mermaidChart": "View chart",
-  "networkOfflineBanner": "You are offline. Reconnect to continue chatting.",
+  "networkOfflineBanner": "You’re offline",
   "networkRestoredBanner": "Back online",
   "errorEmptyResponse": "The model returned an empty response, possibly due to a safety filter or upstream issue.",
   "partialContentKept": "Content generated before the interruption has been kept.",
@@ -377,85 +411,85 @@
   "errorBoundaryDetailLabel": "Technical details",
   "err": {
     "offline": {
-      "title": "You are currently offline",
-      "suggestion": "Check your internet connection and retry once you are back online."
+      "title": "You’re offline",
+      "suggestion": ""
     },
     "network": {
-      "title": "Could not reach the model service",
-      "suggestion": "Check your network, proxy, Base URL, or verify that CORS access is allowed."
+      "title": "Couldn’t reach model service",
+      "suggestion": ""
     },
     "timeout": {
-      "title": "Model response timed out",
-      "suggestion": "The upstream service took too long to respond. Try again or switch to a faster model."
+      "title": "Response timed out",
+      "suggestion": ""
     },
     "auth": {
-      "title": "Invalid API key or insufficient permission",
-      "suggestion": "Open Model & API Settings to verify your API key is valid and has access to this model."
+      "title": "Invalid or expired API key",
+      "suggestion": ""
     },
     "quota": {
       "title": "Insufficient balance or quota",
-      "suggestion": "Check your billing balance or quota on the provider dashboard, or switch models."
+      "suggestion": ""
     },
     "rateLimit": {
-      "title": "Rate limit exceeded",
-      "suggestion": "Too many requests were sent in a short time. Wait a moment and try again."
+      "title": "Too many requests",
+      "suggestion": ""
     },
     "modelNotFound": {
-      "title": "Model or endpoint not found",
-      "suggestion": "Double-check the model name spelling and the Base URL path."
+      "title": "Model unavailable",
+      "suggestion": ""
     },
     "contextLength": {
       "title": "Conversation exceeds context limit",
-      "suggestion": "Start a new chat, lower the context budget, or shorten your attachments."
+      "suggestion": ""
     },
     "payloadTooLarge": {
       "title": "Message or attachment is too large",
-      "suggestion": "Remove large images/files or shorten the message and send again."
+      "suggestion": "Shorten the message or remove large files"
     },
     "contentFilter": {
-      "title": "Response blocked by safety policy",
-      "suggestion": "Try rephrasing your prompt and sending again."
+      "title": "Blocked by safety filter",
+      "suggestion": ""
     },
     "emptyResponse": {
-      "title": "The model returned no content",
-      "suggestion": "This may be an upstream hiccup or safety filter. Retry or try another model."
+      "title": "Model returned no content",
+      "suggestion": ""
     },
     "server": {
       "title": "Model service temporarily unavailable",
-      "suggestion": "The upstream or proxy server returned an error. Please try again shortly."
+      "suggestion": ""
     },
     "storage": {
-      "title": "Local browser storage error",
-      "suggestion": "Check browser storage quota and permissions, or clear old chats to free space."
+      "title": "Local storage unavailable",
+      "suggestion": "Clear old chats to free space"
     },
     "unknown": {
-      "title": "Could not complete this request",
-      "suggestion": "Please try again, or expand details to inspect the error message."
+      "title": "Couldn’t complete request",
+      "suggestion": ""
     }
   },
   "tpl": {
     "translate": {
-      "title": "Translate",
-      "prompt": "Please translate the following text into English, keeping a natural tone:\n"
+      "title": "Technical translate",
+      "prompt": "Please translate the following technical text naturally while keeping terminology accurate:\n"
     },
     "code": {
-      "title": "Explain code",
-      "prompt": "Please explain step by step what the following code does and any potential issues:\n"
+      "title": "Code review",
+      "prompt": "Review the following code for correctness, race conditions, and performance issues, with minimal fixes:\n"
     },
     "polish": {
-      "title": "Polish writing",
-      "prompt": "Please polish the following text to make it smoother and more persuasive:\n"
+      "title": "Compare options",
+      "prompt": "Compare these technical approaches in a table covering trade-offs, fit, and risks:\n"
     },
     "brainstorm": {
-      "title": "Brainstorm",
-      "prompt": "I'd like to brainstorm around a topic. Please give me 10 creative ideas. The topic is: "
+      "title": "System breakdown",
+      "prompt": "Break down this feature into core modules, state transitions, and failure recovery paths:\n"
     }
   },
   "changePassword": "Change password",
   "currentPassword": "Current password",
   "newPassword": "New password",
   "confirmNewPassword": "Confirm new password",
-  "passwordMismatch": "New passwords do not match",
+  "newPasswordMismatch": "New passwords do not match",
   "passwordFieldsRequired": "Please enter both current and new passwords",
   "passwordChanged": "Password updated",
   "passwordChangedRevoked": "Password updated and {{count}} other session(s) signed out",

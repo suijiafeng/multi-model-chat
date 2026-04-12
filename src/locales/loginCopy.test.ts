@@ -27,3 +27,12 @@ describe('404 文案', () => {
     expect(en.backToHome).toBe('Back to home');
   });
 });
+
+describe('密码不一致文案', () => {
+  it('注册与修改密码使用各自独立文案，不再互相覆盖', () => {
+    expect(zh.passwordMismatch).toBe('两次输入的密码不一致');
+    expect(zh.newPasswordMismatch).toBe('两次输入的新密码不一致');
+    expect(en.passwordMismatch).toBe('Passwords do not match');
+    expect(en.newPasswordMismatch).toBe('New passwords do not match');
+  });
+});
