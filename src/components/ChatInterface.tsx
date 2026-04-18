@@ -1,6 +1,6 @@
 import { useCallback, useState, useLayoutEffect, useEffect, useRef, useMemo, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ChevronDown, Upload, Wifi, WifiOff, RefreshCw, Plus, Loader2 } from 'lucide-react';
+import { ArrowDown, ChevronDown, Upload, Wifi, WifiOff, RefreshCw, Plus, GitBranch, Settings } from 'lucide-react';
 import {
   useChat,
   toConversation,
@@ -8,6 +8,7 @@ import {
   getMessageVersions,
   getActiveVersionIndex,
 } from '../hooks';
+import { useAvailableModels } from '../hooks/useAvailableModels';
 import { captureChatTarget } from '../apis/chat';
 import { classifyError } from '../utils/errorDisplay';
 import { shouldDismissOnEscape } from '../utils/ime';
@@ -20,7 +21,7 @@ import {
   buildUserContent,
   isSupportedFile,
 } from '../utils/attachments';
-import { isLikelyVisionModel } from '../utils/modelCapabilities';
+import { isLikelyVisionModel, isLikelyReasoningModel } from '../utils/modelCapabilities';
 import { toast } from '../utils/toast';
 import Sidebar from './Sidebar';
 import ChatMessage from './ChatMessage';
@@ -30,6 +31,7 @@ import SystemPromptModal from './SystemPromptModal';
 import SettingsModal from './SettingsModal';
 import ArtifactPanel from './ArtifactPanel';
 import ContextSummaryBar from './ContextSummaryBar';
+import { Button, Dialog } from './ui';
 import { useArtifactPanel } from './chat/useArtifactPanel';
 import { useFileDrop } from './chat/useFileDrop';
 import { useTheme } from '../contexts/ThemeContext';
@@ -37,10 +39,13 @@ import { createSession, setSessionSystemPrompt } from '../store/db';
 import {
   useLlmConfig,
   resolveCurrentModel,
+  resolveProviderName,
   saveConfig,
+  setCurrentSelection,
 } from '../store/llmConfig';
 import { getPromptTemplates, type PromptTemplateItem } from '../constants/promptTemplates';
 import { useLanguage } from '../hooks';
+import type { SettingsPane } from './settings/SettingsNav';
 import {
   getErrorMessage,
   type ConversationMessage,
@@ -65,9 +70,46 @@ const ChatInterface = () => {
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
   const llmConfig = useLlmConfig();
+  const providerName = resolveProviderName();
   const currentModel = resolveCurrentModel();
   const thinkEnabled = Boolean(llmConfig.think);
   const reasoningEffort = llmConfig.reasoningEffort || 'medium';
+  const { customGroups, flatModels, providerCount, loaded: modelsLoaded } = useAvailableModels({
+    providerName,
+    config: llmConfig,
+    enabled: true,
+  });
+
+  const hasUsableModel = useMemo(() => {
+    if (customGroups && customGroups.length > 0) return true;
+    if (flatModels && flatModels.length > 0) return true;
+    return false;
+  }, [customGroups, flatModels]);
+
+  // 当服务端或自定义配置已加载，但本地缓存的模型名或服务商 ID 已不在可用列表时，自动对齐到激活服务商的首选模型
+  useEffect(() => {
+    if (!modelsLoaded || !customGroups?.length) return;
+    const activeId =
+      providerName === 'backend' ? llmConfig.backendActiveProfileId : llmConfig.activeProfileId;
+    const activeGroup = customGroups.find((g) => g.id === activeId);
+    if (activeGroup && activeGroup.displayModels.includes(currentModel)) return;
+    const preferredGroup =
+      activeGroup ||
+      customGroups.find((g) => g.displayModels.includes(currentModel)) ||
+      customGroups[0];
+    const nextModel =
+      preferredGroup.displayModels.includes(currentModel)
+        ? currentModel
+        : preferredGroup.model && preferredGroup.displayModels.includes(preferredGroup.model)
+          ? preferredGroup.model
+          : preferredGroup.displayModels[0];
+    if (!nextModel) return;
+    if (providerName === 'backend') {
+      saveConfig({ backendActiveProfileId: preferredGroup.id, model: nextModel, currentModel: nextModel });
+    } else {
+      setCurrentSelection(preferredGroup.id, nextModel);
+    }
+  }, [modelsLoaded, customGroups, currentModel, providerName, llmConfig.backendActiveProfileId, llmConfig.activeProfileId]);
 
   const handleToggleThink = useCallback(() => {
     saveConfig({ think: !llmConfig.think });
@@ -83,8 +125,20 @@ const ChatInterface = () => {
 
   const [isSystemPromptOpen, setIsSystemPromptOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialPane, setSettingsInitialPane] = useState<SettingsPane>('provider');
+  const [pendingEdit, setPendingEdit] = useState<{
+    messageId: string;
+    newText: string;
+    subsequentCount: number;
+    messageIndex: number;
+  } | null>(null);
   const [sysPreviewOpen, setSysPreviewOpen] = useState(false);
   const [composerFocusSignal, setComposerFocusSignal] = useState(0);
+
+  const openSettings = useCallback((pane: SettingsPane = 'provider') => {
+    setSettingsInitialPane(pane);
+    setIsSettingsOpen(true);
+  }, []);
 
   useEffect(() => {
     setSysPreviewOpen(false);
@@ -97,6 +151,8 @@ const ChatInterface = () => {
   const { t } = useLanguage();
 
   const {
+    sessionTitle,
+    setSessionTitle,
     systemPrompt,
     setSystemPrompt,
     compressionState,
@@ -156,6 +212,48 @@ const ChatInterface = () => {
     },
     [branchFromMessage, navigate, t]
   );
+
+  const handleRequestEdit = useCallback(
+    (messageId: string, newText: string) => {
+      const idx = messages.findIndex((m) => m.id === messageId);
+      const subsequentCount = idx >= 0 ? messages.length - 1 - idx : 0;
+      if (subsequentCount > 0) {
+        setPendingEdit({ messageId, newText, subsequentCount, messageIndex: idx });
+        return;
+      }
+      void editAndResend(messageId, newText);
+    },
+    [messages, editAndResend]
+  );
+
+  const handleConfirmReplaceEdit = useCallback(() => {
+    if (!pendingEdit) return;
+    const { messageId, newText } = pendingEdit;
+    setPendingEdit(null);
+    void editAndResend(messageId, newText);
+  }, [pendingEdit, editAndResend]);
+
+  const handleBranchInsteadOfEdit = useCallback(async () => {
+    if (!pendingEdit) return;
+    const { messageIndex, newText } = pendingEdit;
+    setPendingEdit(null);
+    if (messageIndex > 0) {
+      const prevMsg = messages[messageIndex - 1];
+      if (prevMsg) {
+        const nextSession = await branchFromMessage(prevMsg.id);
+        if (nextSession?.id) {
+          toast.success(t('branchCreated'));
+          navigate(`/c/${nextSession.id}`);
+          setInput(newText);
+          setComposerFocusSignal((n) => n + 1);
+        }
+        return;
+      }
+    }
+    navigate('/new');
+    setInput(newText);
+    setComposerFocusSignal((n) => n + 1);
+  }, [pendingEdit, messages, branchFromMessage, navigate, setInput, t]);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const {
@@ -425,6 +523,16 @@ const ChatInterface = () => {
         toggleSidebar();
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'o' && !e.isComposing) {
+        e.preventDefault();
+        navigate('/new');
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === ',' && !e.shiftKey && !e.altKey && !e.isComposing) {
+        e.preventDefault();
+        openSettings('provider');
+        return;
+      }
       if (
         shouldDismissOnEscape(e) &&
         isStreaming &&
@@ -432,6 +540,7 @@ const ChatInterface = () => {
         !activeArtifact &&
         !isSystemPromptOpen &&
         !isSettingsOpen &&
+        !pendingEdit &&
         !hasOpenTopLayer()
       ) {
         cancelChatCompletion();
@@ -439,7 +548,7 @@ const ChatInterface = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [toggleSidebar, isStreaming, activeArtifact, drawerOpen, isSystemPromptOpen, isSettingsOpen, cancelChatCompletion]);
+  }, [toggleSidebar, navigate, openSettings, isStreaming, activeArtifact, drawerOpen, isSystemPromptOpen, isSettingsOpen, pendingEdit, cancelChatCompletion]);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const prevScrollHeightRef = useRef(0);
@@ -609,7 +718,7 @@ const ChatInterface = () => {
     <div className={`flex app-full-height ${classes.bg} ${classes.text} ${classes.themeTransition}`}>
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-black/40"
+          className="fixed inset-0 z-[60] bg-[var(--dialog-backdrop)]"
           onClick={closeSidebar}
           aria-hidden="true"
         />
@@ -619,6 +728,11 @@ const ChatInterface = () => {
         asDrawer={sidebarAsDrawer}
         onClose={closeSidebar}
         onOpen={openSidebar}
+        onOpenSettings={() => openSettings('provider')}
+        onSessionRenamed={(id, title) => {
+          if (id === sessionId) setSessionTitle(title);
+        }}
+        providerCount={providerCount}
         refreshKey={sidebarRefreshKey}
       />
       <div aria-live="polite" role="status" className="sr-only">
@@ -632,6 +746,8 @@ const ChatInterface = () => {
           toggleSidebar={toggleSidebar}
           isSidebarOpen={Boolean(isSidebarOpen)}
           onNewChat={() => navigate('/new')}
+          sessionTitle={sessionId ? sessionTitle : ''}
+          onOpenSettings={() => openSettings('provider')}
           artifactCount={conversationArtifacts.length}
           isArtifactPanelOpen={Boolean(activeArtifact)}
           onToggleArtifactPanel={toggleArtifactPanel}
@@ -640,23 +756,23 @@ const ChatInterface = () => {
           <div
             role="status"
             aria-live="polite"
-            className={`flex items-center justify-center gap-2 border-b px-4 py-2 text-xs font-medium transition-colors duration-150 ${
+            className={`flex items-center justify-center gap-2 border-b px-4 py-1.5 text-xs font-medium transition-colors duration-150 ${classes.hairline} ${classes.panel} ${
               !isOnline
                 ? isDark
-                  ? 'border-[#5a3b34] bg-[#2a1f1c] text-[#f3dcd6]'
-                  : 'border-[#e4cbc4] bg-[#f8efec] text-[#7a291e]'
-                : `${classes.hairline} ${classes.accentSoft}`
+                  ? 'text-[#e2b969]'
+                  : 'text-[#8a5b14]'
+                : classes.mutedText
             }`}
           >
             {!isOnline ? (
-              <WifiOff size={14} strokeWidth={1.6} className="shrink-0" />
+              <WifiOff size={13} strokeWidth={1.7} className="shrink-0" />
             ) : (
-              <Wifi size={14} strokeWidth={1.6} className="shrink-0" />
+              <Wifi size={13} strokeWidth={1.7} className="shrink-0" />
             )}
             <span>{!isOnline ? t('networkOfflineBanner') : t('networkRestoredBanner')}</span>
           </div>
         )}
-        <div
+        <main
           className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
           onDragEnter={handleDragEnter}
           onDragOver={handleDragOver}
@@ -664,8 +780,17 @@ const ChatInterface = () => {
           onDrop={handleDrop}
         >
           <div className={`relative flex-1 min-h-0 flex flex-col ${showEmptyState ? '' : 'chat-history'}`}>
+            {!showEmptyState && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 z-10 h-5"
+                style={{
+                  background: 'linear-gradient(to bottom, var(--page-bg, #f7f5f0), transparent)',
+                }}
+              />
+            )}
             <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 md:px-8">
-              <div className="max-w-[720px] mx-auto min-h-full pt-6 pb-8 flex flex-col">
+              <div className="max-w-[720px] mx-auto min-h-full pt-4 sm:pt-6 pb-8 flex flex-col">
                 {initialLoaded && hasMore && <div ref={sentinelRef} className="h-px" />}
                 {historyError ? (
                   <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 pb-12 text-center">
@@ -694,18 +819,44 @@ const ChatInterface = () => {
                   </div>
                 ) : (
                   !initialLoaded && (
-                    <div role="status" className={`flex flex-1 items-center justify-center ${classes.mutedText}`}>
-                      <Loader2 size={20} strokeWidth={1.6} className="animate-spin" />
+                    <div
+                      role="status"
+                      aria-busy="true"
+                      className="flex flex-1 flex-col gap-6 pt-4"
+                    >
+                      <div className="ml-auto h-11 w-2/3 max-w-[360px] rounded-[16px] rounded-br-[4px] opacity-60 bg-[var(--surface-subtle)]" />
+                      <div className="space-y-2.5 max-w-[560px]">
+                        <div className="h-4 w-3/4 rounded-[8px] opacity-55 bg-[var(--surface-subtle)]" />
+                        <div className="h-4 w-full rounded-[8px] opacity-45 bg-[var(--surface-subtle)]" />
+                        <div className="h-4 w-5/6 rounded-[8px] opacity-40 bg-[var(--surface-subtle)]" />
+                      </div>
                       <span className="sr-only">{t('loadingHistory')}</span>
                     </div>
                   )
                 )}
                 {showEmptyState && (
                   <div className="flex flex-1 flex-col items-center justify-center pt-4 pb-12">
-                    <div className="w-full max-w-[680px] flex flex-col items-center text-center">
-                      <h1 className="font-editorial-serif text-2xl sm:text-[30px] mb-6 select-none">
+                    <div className="w-full max-w-[720px] flex flex-col items-center text-center">
+                      <h1 className="font-editorial-serif text-2xl sm:text-3xl mb-6 select-none">
                         {t('welcome')}
                       </h1>
+                      {modelsLoaded && !hasUsableModel && (
+                        <div
+                          className={`mb-4 flex w-full items-center justify-between gap-3 rounded-[10px] px-3.5 py-2.5 text-left ${classes.panel}`}
+                        >
+                          <span className={`text-sm font-medium ${classes.text}`}>
+                            {t('connectModelBannerTitle')}
+                          </span>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            icon={<Settings size={14} strokeWidth={1.6} />}
+                            onClick={() => openSettings('provider')}
+                          >
+                            {t('connectModelCta')}
+                          </Button>
+                        </div>
+                      )}
                       <ChatInput
                         embedded
                         input={input}
@@ -725,9 +876,11 @@ const ChatInterface = () => {
                         hasSystemPrompt={Boolean(systemPrompt)}
                         onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
                         thinkEnabled={thinkEnabled}
+                        nonReasoningThinkHint={Boolean(currentModel) && !isLikelyReasoningModel(currentModel)}
                         reasoningEffort={reasoningEffort}
                         onToggleThink={handleToggleThink}
                         onChangeReasoningEffort={handleChangeReasoningEffort}
+                        onOpenContextSettings={() => openSettings('generation')}
                         focusSignal={composerFocusSignal}
                       />
                       <div className="mt-4 grid w-full max-w-[360px] grid-cols-2 gap-2 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center">
@@ -736,7 +889,7 @@ const ChatInterface = () => {
                             key={item.id}
                             type="button"
                             onClick={() => handlePromptClick(item)}
-                            className={`inline-flex min-h-10 sm:min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border px-2 sm:px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                            className={`inline-flex min-h-10 sm:min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border px-2.5 sm:px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
                           >
                             <item.icon size={13} strokeWidth={1.6} className="shrink-0" />
                             <span className="truncate">{item.title}</span>
@@ -809,6 +962,7 @@ const ChatInterface = () => {
                       errorMessage={message.errorMessage}
                       isUser={message.isUser}
                       isError={message.isError}
+                      interrupted={Boolean(message.interrupted)}
                       isStreaming={isStreaming}
                       isTyping={!message.isUser && index === messages.length - 1 && isStreaming}
                       isLast={index === messages.length - 1}
@@ -825,9 +979,9 @@ const ChatInterface = () => {
                       onBranch={(id) => void handleBranchFromMessage(id)}
                       onRegenerate={(opts) => void regenerate(opts)}
                       onContinue={() => void continueGeneration()}
-                      onEdit={(id, text) => void editAndResend(id, text)}
+                      onEdit={handleRequestEdit}
                       onDelete={(id) => void deleteMessage(id)}
-                      onOpenSettings={() => setIsSettingsOpen(true)}
+                      onOpenSettings={() => openSettings('provider')}
                       onNewChat={() => navigate('/new')}
                       activeArtifactId={activeArtifactId}
                       onOpenArtifact={openArtifact}
@@ -851,19 +1005,21 @@ const ChatInterface = () => {
               </div>
             </div>
             {initialLoaded && showScrollToBottom && !showEmptyState && (
-              <button
-                type="button"
-                onClick={scrollToBottom}
-                aria-label={t('scrollToBottom')}
-                title={t('scrollToBottom')}
-                className={`chat-scroll-bottom absolute bottom-3 left-1/2 -translate-x-1/2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-150 active:scale-95 ${classes.elevated} ${classes.border} ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing} ${
-                  isDark
-                    ? 'shadow-[0_4px_12px_rgba(0,0,0,0.4)]'
-                    : 'shadow-[0_2px_8px_rgba(24,24,22,0.10)]'
-                }`}
-              >
-                <ChevronDown size={15} strokeWidth={1.6} />
-              </button>
+              <div className="chat-scroll-bottom pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-4">
+                <button
+                  type="button"
+                  onClick={scrollToBottom}
+                  aria-label={t('scrollToBottom')}
+                  title={t('scrollToBottom')}
+                  className={`pointer-events-auto inline-flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-full border transition-all duration-150 active:scale-95 ${classes.elevated} ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing} ${
+                    isDark
+                      ? 'shadow-[0_4px_14px_rgba(0,0,0,0.45)]'
+                      : 'shadow-[0_3px_12px_rgba(31,29,26,0.12)]'
+                  }`}
+                >
+                  <ArrowDown size={16} strokeWidth={1.8} />
+                </button>
+              </div>
             )}
           </div>
           {initialLoaded && isDraggingFiles && (
@@ -898,9 +1054,11 @@ const ChatInterface = () => {
               hasSystemPrompt={Boolean(systemPrompt)}
               onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
               thinkEnabled={thinkEnabled}
+              nonReasoningThinkHint={Boolean(currentModel) && !isLikelyReasoningModel(currentModel)}
               reasoningEffort={reasoningEffort}
               onToggleThink={handleToggleThink}
               onChangeReasoningEffort={handleChangeReasoningEffort}
+              onOpenContextSettings={() => openSettings('generation')}
               focusSignal={composerFocusSignal}
             />
           )}
@@ -910,8 +1068,39 @@ const ChatInterface = () => {
             value={systemPrompt}
             onSave={handleSystemPromptChange}
           />
-          <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
-        </div>
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            initialPane={settingsInitialPane}
+            onClose={() => setIsSettingsOpen(false)}
+          />
+          <Dialog
+            open={Boolean(pendingEdit)}
+            onClose={() => setPendingEdit(null)}
+            title={t('editMidThreadTitle')}
+            widthClass="max-w-[440px]"
+            lightDismiss={false}
+            compact
+            showCloseButton={false}
+            footer={
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button onClick={() => setPendingEdit(null)}>{t('cancel')}</Button>
+                <Button
+                  icon={<GitBranch size={14} strokeWidth={1.6} />}
+                  onClick={() => void handleBranchInsteadOfEdit()}
+                >
+                  {t('editBranchInstead')}
+                </Button>
+                <Button variant="danger" onClick={handleConfirmReplaceEdit}>
+                  {t('editReplaceConfirm')}
+                </Button>
+              </div>
+            }
+          >
+            <p className={`py-2 text-sm leading-6 text-pretty ${classes.mutedText}`}>
+              {t('editMidThreadContent', { count: pendingEdit?.subsequentCount ?? 0 })}
+            </p>
+          </Dialog>
+        </main>
       </div>
       {activeArtifact && (
         <ArtifactPanel

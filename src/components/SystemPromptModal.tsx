@@ -36,7 +36,6 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }: SystemPromptModal
       open={isOpen}
       onClose={onClose}
       title={t('systemPrompt')}
-      subtitle={t('systemPromptHint')}
       widthClass="max-w-[520px]"
       footer={
         <div className="flex items-center justify-between gap-3">
@@ -83,7 +82,7 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }: SystemPromptModal
           rows={6}
           aria-label={t('systemPrompt')}
           placeholder={t('systemPromptPlaceholder')}
-          className={`block w-full rounded-xl border px-3 py-2.5 text-base sm:text-sm leading-6 outline-none resize-y ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
+          className={`block w-full rounded-[8px] border px-3 py-2.5 text-base sm:text-sm leading-6 outline-none resize-y ${classes.focusRing} ${classes.input} ${classes.themeTransition}`}
         />
       </div>
     </Dialog>

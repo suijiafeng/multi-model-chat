@@ -1,7 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { X, PenSquare, Search, RefreshCw, Loader2 } from 'lucide-react';
+import { X, PenSquare, Search, RefreshCw, Loader2, Sun, Moon } from 'lucide-react';
 import ProfileModal from './ProfileModal';
-import SettingsModal from './SettingsModal';
 import AppLogo from './AppLogo';
 import { ConfirmDialog } from './ui';
 import SidebarSessionItem from './sidebar/SidebarSessionItem';
@@ -28,9 +27,10 @@ const getPlatformHint = (): string => {
   return nav.userAgentData?.platform || navigator.userAgent || '';
 };
 
-const SEARCH_SHORTCUT_HINT = /Mac|iPhone|iPad|iPod|macOS|iOS/i.test(getPlatformHint())
-  ? '⌘K'
-  : 'Ctrl K';
+const IS_APPLE = /Mac|iPhone|iPad|iPod|macOS|iOS/i.test(getPlatformHint());
+const SEARCH_SHORTCUT_HINT = IS_APPLE ? '⌘K' : 'Ctrl K';
+const NEW_CHAT_SHORTCUT_HINT = IS_APPLE ? '⌘⇧O' : 'Ctrl⇧O';
+const SETTINGS_SHORTCUT_HINT = IS_APPLE ? '⌘,' : 'Ctrl+,';
 
 const GROUP_LABEL_KEYS: Record<string, string> = {
   pinned: 'groupPinned',
@@ -45,14 +45,25 @@ export interface SidebarProps {
   asDrawer: boolean;
   onClose: () => void;
   onOpen?: () => void;
+  onOpenSettings: () => void;
+  onSessionRenamed?: (id: string, title: string) => void;
+  providerCount?: number;
   refreshKey: number;
 }
 
-const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps) => {
-  const { classes, isDark } = useTheme();
+const Sidebar = ({
+  isOpen,
+  asDrawer,
+  onClose,
+  onOpen,
+  onOpenSettings,
+  onSessionRenamed,
+  providerCount = 0,
+  refreshKey,
+}: SidebarProps) => {
+  const { classes, isDark, toggleTheme } = useTheme();
   const { t } = useLanguage();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
   const navigate = useNavigate();
@@ -61,15 +72,12 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
   const [sessions, setSessions] = useState<ChatSession[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [openMenuSessionId, setOpenMenuSessionId] = useState<string | null>(null);
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchResults, setSearchResults] = useState<ChatSession[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const userMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const profileActionRef = useRef<HTMLButtonElement | null>(null);
-  const sessionMenuRef = useRef<HTMLDivElement | null>(null);
-  const sessionMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const focusSearchOnOpen = useRef(false);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -141,21 +149,9 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
     dismissOnFocusOut: true,
   });
 
-  useDismissable({
-    open: isOpen && Boolean(openMenuSessionId),
-    refs: [sessionMenuRef],
-    onDismiss: () => setOpenMenuSessionId(null),
-    onEscape: () => {
-      setOpenMenuSessionId(null);
-      sessionMenuButtonRef.current?.focus({ preventScroll: true });
-    },
-    dismissOnFocusOut: true,
-  });
-
   useEffect(() => {
     if (!isOpen) {
       setIsUserMenuOpen(false);
-      setOpenMenuSessionId(null);
     }
   }, [isOpen]);
 
@@ -184,7 +180,6 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
 
   const startRename = useCallback(
     (session: ChatSession) => {
-      setOpenMenuSessionId(null);
       setRenamingId(session.id);
       setRenameDraft(session.title || t('newChatTitle'));
     },
@@ -198,15 +193,15 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
     if (!id || !title) return;
     try {
       await updateSessionTitle(id, title);
+      onSessionRenamed?.(id, title);
       await loadSessions();
     } catch (error: unknown) {
       notifyActionError('Error renaming session:', error);
     }
-  }, [renamingId, renameDraft, loadSessions, notifyActionError]);
+  }, [renamingId, renameDraft, onSessionRenamed, loadSessions, notifyActionError]);
 
   const handleTogglePinned = useCallback(
     async (session: ChatSession) => {
-      setOpenMenuSessionId(null);
       try {
         await setSessionPinned(session.id, !session.pinned);
         await loadSessions();
@@ -231,7 +226,6 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
   );
 
   const handleDeleteSession = useCallback((id: string) => {
-    setOpenMenuSessionId(null);
     setConfirmDeleteId(id);
   }, []);
 
@@ -250,7 +244,6 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
 
   const handleDownloadSession = useCallback(
     async (id: string) => {
-      setOpenMenuSessionId(null);
       try {
         const { exportSessionAsMarkdown } = await import('../utils/exportMarkdown');
         await exportSessionAsMarkdown(id);
@@ -293,9 +286,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
       if (
         shouldDismissOnEscape(e) &&
         asDrawer &&
-        !openMenuSessionId &&
         !isUserMenuOpen &&
-        !isSettingsOpen &&
         !isProfileOpen &&
         !confirmDeleteId &&
         !confirmSignOutOpen &&
@@ -310,9 +301,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
   }, [
     isOpen,
     asDrawer,
-    openMenuSessionId,
     isUserMenuOpen,
-    isSettingsOpen,
     isProfileOpen,
     confirmDeleteId,
     confirmSignOutOpen,
@@ -333,25 +322,39 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
       <div className="w-[260px] flex-1 flex flex-col min-h-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
         <div className="h-14 px-3.5 flex justify-between items-center flex-shrink-0">
           <AppLogo name={APP_NAME} />
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label={t('closeSidebar')}
-            className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} ${asDrawer ? '' : 'hidden'}`}
-          >
-            <X size={16} strokeWidth={1.6} />
-          </button>
+          <div className={`flex items-center gap-0.5 ${asDrawer ? '' : 'hidden'}`}>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? t('switchToLight') : t('switchToDark')}
+              title={isDark ? t('switchToLight') : t('switchToDark')}
+              className={`sm:hidden ${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} ${classes.themeTransition}`}
+            >
+              {isDark ? <Sun size={16} strokeWidth={1.6} /> : <Moon size={16} strokeWidth={1.6} />}
+            </button>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label={t('closeSidebar')}
+              className={`${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
+            >
+              <X size={16} strokeWidth={1.6} />
+            </button>
+          </div>
         </div>
 
         <div className="px-2.5 pt-1 flex-shrink-0 space-y-1.5">
           <button
             type="button"
             onClick={handleNewChat}
-            className={`flex min-h-10 sm:min-h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-sm font-medium ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
+            title={`${t('newChat')} (${NEW_CHAT_SHORTCUT_HINT})`}
+            className={`flex min-h-10 sm:min-h-9 w-full items-center gap-2 rounded-[8px] border px-2.5 text-sm font-medium ${classes.hairline} ${
+              isDark ? 'bg-[#1d1b18] hover:bg-[#252320]' : 'bg-[#f7f5f0]/80 hover:bg-[#fdfcf8]'
+            } ${classes.text} ${classes.focusRing} ${classes.themeTransition}`}
           >
             <PenSquare size={15} strokeWidth={1.6} className="shrink-0" />
-            <span>{t('newChat')}</span>
+            <span className="truncate">{t('newChat')}</span>
           </button>
           <div className="relative">
             {isSearching ? (
@@ -385,7 +388,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
               className={`h-10 sm:h-9 w-full rounded-[8px] pl-8 ${
                 searchKeyword ? 'pr-10 sm:pr-9' : 'pr-2.5 sm:pr-16'
               } text-[16px] sm:text-sm outline-none border border-transparent ${classes.focusRing} ${classes.subtle} ${classes.text} ${
-                isDark ? 'placeholder:text-[#857f74]' : 'placeholder:text-[#787166]'
+                isDark ? 'placeholder:text-[#969085]' : 'placeholder:text-[#666057]'
               } ${classes.themeTransition}`}
             />
             {searchKeyword ? (
@@ -401,7 +404,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
             ) : (
               <kbd
                 aria-hidden="true"
-                className={`pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 text-xs sm:block ${classes.tertiaryText}`}
+                className={`pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 font-mono text-xs sm:block ${classes.tertiaryText}`}
               >
                 {SEARCH_SHORTCUT_HINT}
               </kbd>
@@ -412,24 +415,30 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
           {Boolean(loadError) && (
             <div
               role="alert"
-              className={`mx-0.5 mb-2 rounded-xl border px-3 py-2.5 space-y-2 text-xs ${
-                isDark
-                  ? 'bg-[#2f2624] border-[#4a3935] text-[#f6dfd8]'
-                  : 'bg-[#faf3f1] border-[#e8d5cf] text-[#6d3224]'
-              }`}
+              className={`mx-0.5 mb-2 rounded-[10px] border px-3 py-2.5 space-y-2 text-xs ${classes.errorNotice}`}
             >
               <div className="leading-5">{t('loadSessionsFailed')}</div>
               <button
                 type="button"
                 onClick={() => void loadSessions()}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors ${classes.buttonHover} ${classes.focusRing}`}
+                className={`inline-flex min-h-8 max-sm:min-h-10 items-center gap-1 rounded-[8px] px-2 py-1 font-medium transition-colors ${classes.buttonHover} ${classes.focusRing}`}
               >
                 <RefreshCw size={12} strokeWidth={1.6} />
                 <span>{t('retry')}</span>
               </button>
             </div>
           )}
-          {sessions === null ? null : sessions.length === 0 && !searchKeyword.trim() ? (
+          {sessions === null ? (
+            <div aria-busy="true" aria-label={t('loadingHistory')} className="space-y-2 px-1 pt-2">
+              {[72, 88, 64, 80].map((w, idx) => (
+                <div
+                  key={idx}
+                  className={`h-8 rounded-[8px] ${classes.subtle}`}
+                  style={{ width: `${w}%`, opacity: 0.65 }}
+                />
+              ))}
+            </div>
+          ) : sessions.length === 0 && !searchKeyword.trim() ? (
             loadError ? null : (
               <div className={`px-2 py-6 text-sm ${classes.mutedText}`}>{t('noChats')}</div>
             )
@@ -462,7 +471,6 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
                     key={session.id}
                     session={session}
                     isActive={chatId === session.id}
-                    isMenuOpen={openMenuSessionId === session.id}
                     isRenaming={renamingId === session.id}
                     renameDraft={renameDraft}
                     searchKeyword={searchKeyword}
@@ -470,10 +478,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
                     isDark={isDark}
                     classes={classes}
                     t={t}
-                    menuRef={sessionMenuRef}
-                    menuButtonRef={sessionMenuButtonRef}
                     onSelect={handleSelectSession}
-                    onToggleMenu={(id) => setOpenMenuSessionId((prev) => (prev === id ? null : id))}
                     onStartRename={startRename}
                     onRenameDraftChange={setRenameDraft}
                     onCommitRename={() => void commitRename()}
@@ -518,12 +523,18 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
             userProfile={userProfile}
             accountLabel={accountLabel}
             isOpen={isUserMenuOpen}
+            providerCount={providerCount}
+            settingsShortcutHint={SETTINGS_SHORTCUT_HINT}
             classes={classes}
             t={t}
             userMenuRef={userMenuRef}
             userMenuButtonRef={userMenuButtonRef}
             profileActionRef={profileActionRef}
             onToggle={() => setIsUserMenuOpen((prev) => !prev)}
+            onOpenSettings={() => {
+              if (asDrawer) onClose();
+              onOpenSettings();
+            }}
             onOpenProfile={() => {
               setIsUserMenuOpen(false);
               setIsProfileOpen(true);
@@ -532,12 +543,7 @@ const Sidebar = ({ isOpen, asDrawer, onClose, onOpen, refreshKey }: SidebarProps
           />
         )}
       </div>
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
       <ProfileModal
-        onOpenModelSettings={() => {
-          setIsProfileOpen(false);
-          setIsSettingsOpen(true);
-        }}
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}
         onChatsUpdated={() => void loadSessions()}

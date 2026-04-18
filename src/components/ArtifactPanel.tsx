@@ -96,7 +96,7 @@ const CodeSourceView = React.memo(({ code, lang, wrapped }: { code: string; lang
 
   return (
     <div
-      className={`min-h-full font-mono text-[13px] leading-6 ${
+      className={`min-h-full font-mono text-code leading-6 ${
         isDark ? 'bg-[#22201d] text-[#e3dfd6]' : 'bg-[#efeae1] text-[#2e2b27]'
       }`}
     >
@@ -106,8 +106,8 @@ const CodeSourceView = React.memo(({ code, lang, wrapped }: { code: string; lang
             aria-hidden="true"
             className={`shrink-0 select-none border-r px-3 py-4 text-right tabular-nums ${
               isDark
-                ? 'border-[rgba(243,239,231,0.08)] text-[#857f74]'
-                : 'border-[rgba(31,29,26,0.08)] text-[#787166]'
+                ? 'border-[rgba(243,239,231,0.08)] text-[#969085]'
+                : 'border-[rgba(31,29,26,0.08)] text-[#666057]'
             }`}
           >
             {lines.map((_, idx) => (
@@ -257,7 +257,7 @@ const ArtifactPanel = ({
             <button
               type="button"
               onClick={() => setTab('source')}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${classes.border} ${classes.text} ${classes.buttonHover}`}
+              className={`rounded-[8px] border px-3 py-1.5 text-xs font-medium ${classes.border} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
             >
               {t('artifactSource')}
             </button>
@@ -292,7 +292,7 @@ const ArtifactPanel = ({
     if (artifact.kind === 'markdown') {
       return (
         <ArtifactContext.Provider value={NESTED_ARTIFACT_CTX}>
-          <div className="mx-auto max-w-[68ch] px-6 py-6 text-[15px] leading-7">
+          <div className="mx-auto max-w-[68ch] px-6 py-6 text-body leading-7">
             <MarkdownRenderer content={artifact.code || ''} isTyping={!artifact.isComplete} />
           </div>
         </ArtifactContext.Provider>
@@ -356,7 +356,8 @@ const ArtifactPanel = ({
 
           {switcherOpen && showSwitcher && (
             <div
-              className={`absolute left-0 top-full mt-1.5 z-40 w-[280px] max-w-[calc(100vw-32px)] max-h-[320px] overflow-y-auto rounded-2xl p-1.5 ${classes.menu}`}
+              role="menu"
+              className={`absolute left-0 top-full mt-1.5 z-40 w-[280px] max-w-[calc(100vw-32px)] max-h-[320px] overflow-y-auto rounded-[14px] p-1.5 ${classes.menu}`}
             >
               <div className={`px-2.5 pt-1 pb-1.5 text-xs font-medium ${classes.tertiaryText}`}>
                 {t('artifactAllInChat', { n: artifacts.length })}
@@ -367,12 +368,13 @@ const ArtifactPanel = ({
                 return (
                   <button
                     key={item.id}
+                    role="menuitem"
                     type="button"
                     onClick={() => {
                       onSelectArtifact?.(item.id);
                       setSwitcherOpen(false);
                     }}
-                    className={`flex w-full max-sm:min-h-10 items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-xs transition-colors ${
+                    className={`flex w-full max-sm:min-h-10 items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-xs transition-colors ${classes.focusRing} ${
                       active ? `${classes.accentSoft} font-medium` : `${classes.text} ${classes.buttonHover}`
                     }`}
                   >

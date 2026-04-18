@@ -15,6 +15,7 @@ export interface UseSessionHistoryOptions {
   unsavedIdsRef: MutableRefObject<Set<string>>;
   replyWritesRef: MutableRefObject<Map<string, Promise<boolean>>>;
   applySummary: (next: CompressionState) => void;
+  setSessionTitle: (value: string) => void;
   setSystemPrompt: (value: string) => void;
   setCanContinue: (value: boolean) => void;
   dispatchMessages: Dispatch<MessagesAction>;
@@ -29,6 +30,7 @@ export const useSessionHistory = ({
   unsavedIdsRef,
   replyWritesRef,
   applySummary,
+  setSessionTitle,
   setSystemPrompt,
   setCanContinue,
   dispatchMessages,
@@ -54,6 +56,7 @@ export const useSessionHistory = ({
     if (!skipLoad) unsavedIdsRef.current.clear();
 
     if (!sessionId) {
+      setSessionTitle('');
       setSystemPrompt('');
       applySummary(EMPTY_COMPRESSION);
       dispatchMessages({ type: 'CLEAR_HISTORY' });
@@ -74,6 +77,7 @@ export const useSessionHistory = ({
         cancelled = true;
       };
     }
+    setSessionTitle('');
     setSystemPrompt('');
     applySummary(EMPTY_COMPRESSION);
     setInitialLoaded(false);
@@ -122,6 +126,7 @@ export const useSessionHistory = ({
 
         if (isStale()) return;
         applySummary(readSummary(sessionMeta));
+        setSessionTitle(sessionMeta.title || '');
         setSystemPrompt(sessionMeta.systemPrompt || '');
         dispatchMessages({ type: 'SET_MESSAGES', payload: history });
         setHasMore(gotFullPage);
@@ -154,6 +159,7 @@ export const useSessionHistory = ({
     sessionIdRef,
     loadVersionRef,
     setCanContinue,
+    setSessionTitle,
     setSystemPrompt,
     skipNextLoadRef,
     unsavedIdsRef,

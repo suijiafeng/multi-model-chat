@@ -1,5 +1,5 @@
 import type { MutableRefObject } from 'react';
-import { ChevronUp, LogOut, UserRound } from 'lucide-react';
+import { ChevronUp, LogOut, Settings, UserRound } from 'lucide-react';
 import type { ThemeClasses } from '../../contexts/ThemeContext';
 import type { UserProfile } from '../../types';
 
@@ -7,12 +7,15 @@ export interface SidebarUserMenuProps {
   userProfile: UserProfile;
   accountLabel: string;
   isOpen: boolean;
+  providerCount?: number;
+  settingsShortcutHint?: string;
   classes: ThemeClasses;
   t: (key: string) => string;
   userMenuRef: MutableRefObject<HTMLDivElement | null>;
   userMenuButtonRef: MutableRefObject<HTMLButtonElement | null>;
   profileActionRef: MutableRefObject<HTMLButtonElement | null>;
   onToggle: () => void;
+  onOpenSettings: () => void;
   onOpenProfile: () => void;
   onSignOut: () => void;
 }
@@ -21,25 +24,47 @@ const SidebarUserMenu = ({
   userProfile,
   accountLabel,
   isOpen,
+  providerCount = 0,
+  settingsShortcutHint = '',
   classes,
   t,
   userMenuRef,
   userMenuButtonRef,
   profileActionRef,
   onToggle,
+  onOpenSettings,
   onOpenProfile,
   onSignOut,
 }: SidebarUserMenuProps) => {
   const accountActionClass = `${classes.menuItem} ${classes.focusRing} ${classes.themeTransition} ${classes.text} ${classes.buttonHover}`;
 
   return (
-    <div className={`p-2.5 flex-shrink-0 mt-auto border-t ${classes.hairline}`}>
+    <div className={`p-2.5 flex-shrink-0 mt-auto border-t space-y-1 ${classes.hairline}`}>
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        title={settingsShortcutHint ? `${t('settings')} (${settingsShortcutHint})` : t('settings')}
+        className={`flex min-h-10 sm:min-h-9 w-full items-center justify-between gap-2 rounded-[8px] px-2.5 text-sm font-medium ${classes.focusRing} ${classes.themeTransition} ${classes.mutedText} ${classes.buttonHover}`}
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          <Settings size={15} strokeWidth={1.6} className="shrink-0" />
+          <span className="truncate">{t('settings')}</span>
+        </span>
+        {providerCount === 0 && (
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-full shrink-0 bg-[#8a5b14] dark:bg-[#e2b969]"
+          />
+        )}
+      </button>
+
       <div ref={userMenuRef} className="relative">
         {isOpen && (
           <div className="absolute inset-x-0 bottom-full mb-2 z-20">
-            <div className={`rounded-[14px] p-1.5 ${classes.menu}`}>
+            <div role="menu" aria-label={accountLabel} className={`rounded-[14px] p-1.5 ${classes.menu}`}>
               <button
                 ref={profileActionRef}
+                role="menuitem"
                 type="button"
                 onClick={onOpenProfile}
                 className={accountActionClass}
@@ -48,6 +73,7 @@ const SidebarUserMenu = ({
                 <span>{t('profile')}</span>
               </button>
               <button
+                role="menuitem"
                 type="button"
                 onClick={onSignOut}
                 className={`${classes.menuItem} ${classes.focusRing} ${classes.themeTransition} ${classes.dangerMenuItem}`}
@@ -61,9 +87,10 @@ const SidebarUserMenu = ({
         <button
           ref={userMenuButtonRef}
           type="button"
+          aria-haspopup="menu"
           aria-expanded={isOpen}
           onClick={onToggle}
-          className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2 py-1.5 text-left ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
+          className={`flex min-h-10 sm:min-h-9 w-full items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left ${classes.focusRing} ${classes.themeTransition} ${classes.buttonHover}`}
         >
           <div className="flex items-center min-w-0">
             {userProfile.profile_image_url ? (

@@ -149,6 +149,7 @@ export const useChat = (
   sessionId: string | undefined,
   onSessionTouched?: () => void
 ) => {
+  const [sessionTitle, setSessionTitle] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [compressionState, setCompressionState] = useState<CompressionState>(EMPTY_COMPRESSION);
   const [messages, dispatchMessages] = useReducer(messagesReducer, []);
@@ -310,6 +311,7 @@ export const useChat = (
     unsavedIdsRef,
     replyWritesRef,
     applySummary,
+    setSessionTitle,
     setSystemPrompt,
     setCanContinue,
     dispatchMessages,
@@ -556,6 +558,9 @@ export const useChat = (
 
                   if (nextTitle) {
                     await updateSessionTitle(activeSessionId, nextTitle);
+                    if (sessionIdRef.current === activeSessionId) {
+                      setSessionTitle(nextTitle);
+                    }
                   }
                 } catch (error: unknown) {
                   console.error('Error generating title:', error);
@@ -1089,6 +1094,8 @@ export const useChat = (
   ]);
 
   return {
+    sessionTitle,
+    setSessionTitle,
     systemPrompt,
     setSystemPrompt,
     compressionState,

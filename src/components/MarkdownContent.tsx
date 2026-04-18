@@ -1,4 +1,4 @@
-import React, { useState, useMemo, isValidElement, type ReactNode } from 'react';
+import React, { useState, useMemo, useRef, isValidElement, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -79,6 +79,8 @@ const isTypingTailNode = (node: Element | undefined): boolean =>
   node?.properties?.['data-typing-tail'] === 'true';
 
 const CODE_COLLAPSE_LINES = 30;
+const PROSE_COPY_LANG_RE = /^(?:text|txt|plain|plaintext|markdown|md|prompt|email|copy)$/i;
+const isProseCopyBlock = (lang: string): boolean => !lang || PROSE_COPY_LANG_RE.test(lang.trim());
 
 const ARTIFACT_ICON_BY_KIND: Record<string, LucideIcon> = {
   html: Globe,
@@ -147,7 +149,7 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
     <div
       className={`group/art relative my-3 flex items-center gap-2 sm:gap-3 rounded-[10px] border px-3 sm:px-3.5 py-2.5 transition-colors duration-150 ease-out ${
         isActive
-          ? `border-black/40 dark:border-white/40 ${classes.accentSoft}`
+          ? `border-[var(--accent)] ${classes.accentSoft}`
           : isDark
             ? 'border-[rgba(243,239,231,0.12)] bg-[#22201d] hover:bg-[#282622] hover:border-[rgba(243,239,231,0.20)]'
             : 'border-[rgba(31,29,26,0.11)] bg-[#efeae1] hover:bg-[#e9e3d8] hover:border-[rgba(31,29,26,0.18)]'
@@ -230,7 +232,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
   const { openArtifact, messageId } = useArtifactContext();
   const { copied, copy } = useCopyFeedback();
   const [expanded, setExpanded] = useState(false);
-  const [wrapped, setWrapped] = useState(false);
+  const [wrapped, setWrapped] = useState(() => isProseCopyBlock(lang));
 
   const surface = isDark
     ? 'bg-[#22201d] text-[#e3dfd6] border-[rgba(243,239,231,0.10)]'
@@ -268,8 +270,8 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
   };
 
   return (
-    <div className={`my-4 min-w-0 max-w-full rounded-xl border font-mono text-sm ${surface}`}>
-      <div className={`sticky top-0 z-[2] flex items-center justify-between gap-2 rounded-t-xl border-b pl-3.5 pr-1.5 sm:pr-2.5 py-0.5 text-xs select-none ${chrome}`}>
+    <div className={`my-4 min-w-0 max-w-full rounded-[10px] border font-mono text-code ${surface}`}>
+      <div className={`sticky top-0 z-[2] flex items-center justify-between gap-2 rounded-t-[10px] border-b pl-3.5 pr-1.5 sm:pr-2.5 py-0.5 text-xs select-none ${chrome}`}>
         <span className="min-w-0 truncate font-medium tracking-normal" title={lang || 'text'}>{lang || 'text'}</span>
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1 whitespace-nowrap">
           {openArtifact && (
@@ -304,10 +306,12 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
           <button
             type="button"
             onClick={() => void handleCopy()}
+            title={copied ? t('codeCopied') : t('copy')}
+            aria-label={copied ? t('codeCopied') : t('copy')}
             className={`inline-flex ${toolBtn}`}
           >
             {copied ? <Check size={13} strokeWidth={1.6} /> : <Copy size={13} strokeWidth={1.6} />}
-            <span>{copied ? t('codeCopied') : t('copy')}</span>
+            <span className="hidden sm:inline">{copied ? t('codeCopied') : t('copy')}</span>
           </button>
           <div className="sm:hidden">
             <CodeActionsMenu onDownload={handleDownload} onToggleWrap={toggleWrap} wrapped={wrapped} />
@@ -316,7 +320,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
       </div>
       <div
         className={`relative min-w-0 overflow-x-auto p-4 leading-6 ${
-          collapsed ? 'max-h-[26rem] overflow-y-hidden' : 'rounded-b-xl'
+          collapsed ? 'max-h-[26rem] overflow-y-hidden' : 'rounded-b-[10px]'
         }`}
       >
         <pre
@@ -340,7 +344,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
-          className={`flex max-sm:min-h-10 w-full items-center justify-center gap-1 rounded-b-xl border-t px-3 py-1.5 text-xs transition-colors duration-150 ease-out select-none tabular-nums ${chrome} ${chromeBtn} ${classes.focusRing}`}
+          className={`flex max-sm:min-h-10 w-full items-center justify-center gap-1 rounded-b-[10px] border-t px-3 py-1.5 text-xs transition-colors duration-150 ease-out select-none tabular-nums ${chrome} ${chromeBtn} ${classes.focusRing}`}
         >
           {collapsed ? t('codeExpand', { n: lineCount }) : t('codeCollapse')}
           <ChevronDown
@@ -420,6 +424,64 @@ const wash = 'bg-[#e9e3d8] dark:bg-[#252320]';
 const washSoft = 'bg-[#e9e3d8] dark:bg-[#22201d]';
 const washHover = 'hover:bg-[#f1ece2] dark:hover:bg-[#211f1c]';
 
+const MarkdownTableBlock = ({ children, isTypingTail }: { children?: ReactNode; isTypingTail?: boolean }) => {
+  const { classes, isDark } = useTheme();
+  const { t } = useLanguage();
+  const { copied, copy } = useCopyFeedback();
+  const tableRef = useRef<HTMLTableElement | null>(null);
+
+  const handleCopyTable = () => {
+    const table = tableRef.current;
+    if (!table) return;
+    const rows = Array.from(table.querySelectorAll('tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('th, td')).map((cell) =>
+        (cell.textContent || '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|')
+      )
+    );
+    if (!rows.length) return;
+    const header = rows[0];
+    const sep = header.map(() => '---');
+    const lines = [
+      `| ${header.join(' | ')} |`,
+      `| ${sep.join(' | ')} |`,
+      ...rows.slice(1).map((r) => `| ${r.join(' | ')} |`),
+    ];
+    void copy(lines.join('\n'));
+  };
+
+  return (
+    <>
+      <div className="group/tbl relative my-4 min-w-0 max-w-full">
+        <div className={`markdown-table-scroller min-w-0 max-w-full overflow-x-auto rounded-[10px] border ${line}`}>
+          <table ref={tableRef} className="w-full border-collapse text-left">
+            {children}
+          </table>
+        </div>
+        <button
+          type="button"
+          onClick={handleCopyTable}
+          title={copied ? t('codeCopied') : t('copy')}
+          aria-label={copied ? t('codeCopied') : t('copy')}
+          className={`absolute top-1.5 right-1.5 z-[3] inline-flex h-7 w-7 max-sm:h-8 max-sm:w-8 items-center justify-center rounded-[7px] border transition-opacity duration-150 [@media(hover:hover)]:opacity-0 group-hover/tbl:opacity-100 focus-visible:opacity-100 ${
+            copied ? '!opacity-100' : ''
+          } ${classes.focusRing} ${classes.buttonText} ${
+            isDark
+              ? 'border-[rgba(243,239,231,0.12)] bg-[#252320]/95 hover:bg-[#302d29]'
+              : 'border-[rgba(31,29,26,0.12)] bg-[#fdfcf8]/95 hover:bg-[#efeae1]'
+          }`}
+        >
+          {copied ? <Check size={13} strokeWidth={1.7} /> : <Copy size={13} strokeWidth={1.6} />}
+        </button>
+      </div>
+      {isTypingTail && (
+        <div className="mt-1">
+          <span className="typing-cursor" aria-hidden="true" />
+        </div>
+      )}
+    </>
+  );
+};
+
 const components: Components = {
   code({ className, children, ...props }) {
     if (className?.includes('language-') || className?.includes('hljs')) {
@@ -446,7 +508,7 @@ const components: Components = {
         href={safeHref}
         target={safeHref.startsWith('#') ? undefined : '_blank'}
         rel={safeHref.startsWith('#') ? undefined : 'noopener noreferrer'}
-        className="text-[color:var(--accent)] underline decoration-neutral-400 dark:decoration-neutral-500 hover:decoration-current underline-offset-2 break-words"
+        className="text-[color:var(--accent)] underline decoration-[var(--border)] hover:decoration-current underline-offset-2 break-words rounded-[4px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent)]"
       >
         {children}
       </a>
@@ -471,19 +533,19 @@ const components: Components = {
     </h3>
   ),
   h4: ({ children, node }) => (
-    <h4 className="text-base font-semibold mt-3 mb-2 text-inherit">
+    <h4 className="text-base font-semibold leading-snug mt-3 mb-2 text-inherit">
       {children}
       {isTypingTailNode(node) && <span className="typing-cursor" aria-hidden="true" />}
     </h4>
   ),
   h5: ({ children, node }) => (
-    <h5 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-inherit">
+    <h5 className="text-body font-semibold leading-snug tracking-normal mt-3 mb-2 text-inherit">
       {children}
       {isTypingTailNode(node) && <span className="typing-cursor" aria-hidden="true" />}
     </h5>
   ),
   h6: ({ children, node }) => (
-    <h6 className="text-sm font-semibold tracking-normal mt-3 mb-2 text-[#59544c] dark:text-[#aba59a]">
+    <h6 className="text-body font-medium leading-snug tracking-normal mt-3 mb-2 text-[#59544c] dark:text-[#aba59a]">
       {children}
       {isTypingTailNode(node) && <span className="typing-cursor" aria-hidden="true" />}
     </h6>
@@ -511,16 +573,7 @@ const components: Components = {
   ),
   li: ({ children }) => <li className="pl-1 leading-7">{children}</li>,
   table: ({ children, node }) => (
-    <>
-      <div className={`my-4 min-w-0 max-w-full overflow-x-auto rounded-xl border ${line}`}>
-        <table className="w-full border-collapse text-left">{children}</table>
-      </div>
-      {isTypingTailNode(node) && (
-        <div className="mt-1">
-          <span className="typing-cursor" aria-hidden="true" />
-        </div>
-      )}
-    </>
+    <MarkdownTableBlock isTypingTail={isTypingTailNode(node)}>{children}</MarkdownTableBlock>
   ),
   thead: ({ children }) => <thead className={washSoft}>{children}</thead>,
   tr: ({ children }) => (
@@ -529,12 +582,12 @@ const components: Components = {
     </tr>
   ),
   th: ({ children }) => (
-    <th className={`border-r px-4 py-2 text-sm font-semibold whitespace-nowrap last:border-r-0 ${line}`}>
+    <th className={`border-r px-3 sm:px-4 py-2 text-sm font-semibold whitespace-nowrap last:border-r-0 last:pr-10 ${line}`}>
       {children}
     </th>
   ),
   td: ({ children }) => (
-    <td className={`border-r px-4 py-2 align-top text-sm min-w-[110px] last:border-r-0 ${line}`}>
+    <td className={`border-r px-3 sm:px-4 py-2 align-top text-sm min-w-[88px] sm:min-w-[110px] last:border-r-0 ${line}`}>
       {children}
     </td>
   ),

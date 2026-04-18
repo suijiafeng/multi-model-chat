@@ -8,7 +8,7 @@ const NavHeader = () => {
   const isZh = language?.startsWith('zh');
   const themeLabel = isDark ? t('switchToLight') : t('switchToDark');
   const ThemeIcon = isDark ? Sun : Moon;
-  const buttonClass = `${classes.iconBtn} ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover} ${classes.themeTransition}`;
+  const buttonClass = `${classes.iconBtn} ${classes.focusRing} ${classes.tertiaryText} ${classes.buttonHover} ${classes.themeTransition}`;
 
   return (
     <div className="flex items-center gap-1 shrink-0">

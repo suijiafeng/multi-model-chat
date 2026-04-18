@@ -1,11 +1,13 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useDismissable } from '../../hooks/useDismissable';
 
+export type ComposerMenuKind = 'plus' | 'effort' | 'context';
+
 export const useComposerMenu = (
   embedded: boolean,
   textareaRef: RefObject<HTMLTextAreaElement | null>
 ) => {
-  const [menu, setMenu] = useState<'plus' | 'effort' | null>(null);
+  const [menu, setMenu] = useState<ComposerMenuKind | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -17,7 +19,7 @@ export const useComposerMenu = (
     returnFocusRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const toggleMenu = (name: 'plus' | 'effort', event: React.MouseEvent<HTMLButtonElement>) => {
+  const toggleMenu = (name: ComposerMenuKind, event: React.MouseEvent<HTMLButtonElement>) => {
     if (name === menu) {
       closeMenu();
       return;

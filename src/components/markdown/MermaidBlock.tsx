@@ -76,37 +76,37 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
   }, [code, isTyping, isDark]);
 
   const sourceView = (
-    <pre className="overflow-x-auto p-4 text-sm leading-6 !bg-transparent !m-0 font-mono whitespace-pre">
+    <pre className="overflow-x-auto p-4 text-code leading-6 !bg-transparent !m-0 font-mono whitespace-pre">
       {code}
     </pre>
   );
 
-  const chromeBtn = classes.hoverText;
+  const toolBtn = `inline-flex h-10 min-w-10 sm:h-8 sm:min-w-6 items-center justify-center gap-1 rounded-[8px] px-1.5 transition-colors duration-150 ease-out ${classes.buttonHover} ${classes.focusRing}`;
 
   return (
     <div
       className={`my-4 min-w-0 max-w-full overflow-hidden rounded-[10px] border ${
         isDark
           ? 'bg-[#22201d] text-[#e3dfd6] border-[rgba(243,239,231,0.10)]'
-          : 'bg-[#e9e3d8]/55 text-[#2e2b27] border-[rgba(31,29,26,0.10)]'
+          : 'bg-[#efeae1] text-[#2e2b27] border-[rgba(31,29,26,0.10)]'
       }`}
     >
       <div
-        className={`flex items-center justify-between border-b px-3.5 py-2 text-xs select-none ${
+        className={`flex items-center justify-between border-b pl-3.5 pr-1.5 sm:pr-2.5 py-0.5 text-xs select-none ${
           isDark
             ? 'bg-[#1c1a18] text-[#aba59a] border-[rgba(243,239,231,0.07)]'
-            : 'bg-[#e9e3d8] text-[#59544c] border-[rgba(31,29,26,0.08)]'
+            : 'bg-[#e5dfd3] text-[#59544c] border-[rgba(31,29,26,0.08)]'
         }`}
       >
         <span className="font-mono font-medium tracking-normal">mermaid</span>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-0.5 sm:gap-1">
           {openArtifact && (
             <button
               type="button"
               onClick={handleOpenPanel}
               title={t('artifactOpenInPanel')}
               aria-label={t('artifactOpenInPanel')}
-              className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+              className={toolBtn}
             >
               <PanelRightOpen size={13} strokeWidth={1.6} />
               <span className="hidden sm:inline">{t('artifactOpen')}</span>
@@ -115,16 +115,18 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className={`inline-flex items-center gap-1 transition-colors duration-150 ease-out ${chromeBtn}`}
+            title={copied ? t('codeCopied') : t('copy')}
+            aria-label={copied ? t('codeCopied') : t('copy')}
+            className={toolBtn}
           >
             {copied ? <Check size={13} strokeWidth={1.6} /> : <Copy size={13} strokeWidth={1.6} />}
-            <span>{copied ? t('codeCopied') : t('copy')}</span>
+            <span className="hidden sm:inline">{copied ? t('codeCopied') : t('copy')}</span>
           </button>
           {!isTyping && !error && svg && (
             <button
               type="button"
               onClick={() => setShowSource((v) => !v)}
-              className={`transition-colors duration-150 ease-out ${chromeBtn}`}
+              className={toolBtn}
             >
               {showSource ? t('mermaidChart') : t('mermaidSource')}
             </button>
