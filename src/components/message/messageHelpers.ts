@@ -38,60 +38,47 @@ export const ERROR_ICON_BY_CATEGORY: Record<string, LucideIcon> = {
 
 export interface ErrorToneStyles {
   card: string;
+  compactCard: string;
   icon: string;
   title: string;
-  badge: string;
   detail: string;
 }
 
 export const getErrorToneStyles = (tone: string | undefined, isDark: boolean): ErrorToneStyles => {
+  const card = isDark
+    ? 'bg-[#22201d] border-[rgba(243,239,231,0.10)]'
+    : 'bg-[#efeae1]/75 border-[rgba(31,29,26,0.10)]';
+  const compactCard = isDark
+    ? 'bg-[#22201d]/75 border-[rgba(243,239,231,0.08)]'
+    : 'bg-[#efeae1]/55 border-[rgba(31,29,26,0.08)]';
+  const title = isDark ? 'text-[#f3efe7]' : 'text-[#1f1d1a]';
+  const detail = isDark
+    ? 'bg-[#191816] border border-[rgba(243,239,231,0.08)] text-[#aba59a]'
+    : 'bg-[#e9e3d8] text-[#59544c]';
+
   if (tone === 'amber') {
-    return isDark
-      ? {
-          card: 'bg-[#2a251c] border-[#4f422b]',
-          icon: 'text-[#e2be76]',
-          title: 'text-[#f6e6c3]',
-          badge: 'bg-[#e2be76]/15 text-[#e9ca8d] border-[#e2be76]/25',
-          detail: 'bg-[#201c15] text-[#cfc2a7]',
-        }
-      : {
-          card: 'bg-[#fbf7ee] border-[#e7dac0]',
-          icon: 'text-[#956817]',
-          title: 'text-[#4d3712]',
-          badge: 'bg-[#956817]/10 text-[#7d5610] border-[#956817]/20',
-          detail: 'bg-[#f4ecdc] text-[#5f4a27]',
-        };
+    return {
+      card,
+      compactCard,
+      icon: isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]',
+      title,
+      detail,
+    };
   }
   if (tone === 'slate') {
-    return isDark
-      ? {
-          card: 'bg-[#222427] border-[#393f47]',
-          icon: 'text-[#9fb3c8]',
-          title: 'text-[#e2e8f0]',
-          badge: 'bg-[#9fb3c8]/15 text-[#b6c6d6] border-[#9fb3c8]/25',
-          detail: 'bg-[#181a1d] text-[#adb8c4]',
-        }
-      : {
-          card: 'bg-[#f3f5f7] border-[#d6dce2]',
-          icon: 'text-[#465b70]',
-          title: 'text-[#1f2e3d]',
-          badge: 'bg-[#465b70]/10 text-[#384b5d] border-[#465b70]/20',
-          detail: 'bg-[#e9edf1] text-[#3d4d5c]',
-        };
+    return {
+      card,
+      compactCard,
+      icon: isDark ? 'text-[#aba59a]' : 'text-[#59544c]',
+      title,
+      detail,
+    };
   }
-  return isDark
-    ? {
-        card: 'bg-[#2f2624] border-[#4a3935]',
-        icon: 'text-[#e0a292]',
-        title: 'text-[#f6dfd8]',
-        badge: 'bg-[#e0a292]/15 text-[#e9b6a8] border-[#e0a292]/25',
-        detail: 'bg-[#221c1a] text-[#c7b9b5]',
-      }
-    : {
-        card: 'bg-[#faf3f1] border-[#e8d5cf]',
-        icon: 'text-[#9a4d3c]',
-        title: 'text-[#4f261c]',
-        badge: 'bg-[#9a4d3c]/10 text-[#863f30] border-[#9a4d3c]/20',
-        detail: 'bg-[#f4ebe8] text-[#5e443d]',
-      };
+  return {
+    card,
+    compactCard,
+    icon: isDark ? 'text-[#e58f82]' : 'text-[#9e3528]',
+    title,
+    detail,
+  };
 };

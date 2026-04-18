@@ -17,7 +17,6 @@ import {
   AlertTriangle,
   Plus,
   Minimize2,
-  ChevronUp,
   ArrowLeftRight,
 } from 'lucide-react';
 import MarkdownRenderer from './MarkdownRenderer';
@@ -59,6 +58,7 @@ export interface ChatMessageProps {
   isTyping: boolean;
   isUser: boolean;
   isError?: boolean;
+  interrupted?: boolean;
   isLast?: boolean;
   isStreaming?: boolean;
   canContinue?: boolean;
@@ -94,6 +94,7 @@ const ChatMessage = React.memo(
     isTyping,
     isUser,
     isError = false,
+    interrupted = false,
     isLast = false,
     isStreaming = false,
     canContinue = false,
@@ -236,7 +237,7 @@ const ChatMessage = React.memo(
         : 'w-full items-stretch sm:max-w-[720px]'
     }`;
     const messageClasses = `
-      min-w-0 max-w-full text-[15px] leading-7
+      min-w-0 max-w-full text-body leading-7
       ${
         isUser
           ? `px-4 py-2.5 rounded-[16px] rounded-br-[4px] ${
@@ -275,31 +276,24 @@ const ChatMessage = React.memo(
                     setIsEditing(false);
                   }
                 }}
-                className={`w-full bg-transparent text-[16px] sm:text-[15px] leading-7 outline-none resize-none ${classes.text}`}
+                className={`w-full bg-transparent text-[16px] sm:text-body leading-7 outline-none resize-none ${classes.text}`}
               />
-              <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
-                {!isLast ? (
-                  <span className={`text-xs ${classes.tertiaryText}`}>{t('editReplacesBelow')}</span>
-                ) : (
-                  <span />
-                )}
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsEditing(false)}
-                    className={`min-h-9 rounded-[10px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.mutedText} ${classes.buttonHover}`}
-                  >
-                    {t('cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={submitEdit}
-                    disabled={isCompressing || isStreaming || !editText.trim()}
-                    className={`min-h-9 rounded-[10px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 ${classes.accentBtn}`}
-                  >
-                    {t('saveResend')}
-                  </button>
-                </div>
+              <div className="flex items-center justify-end gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(false)}
+                  className={`min-h-9 max-sm:min-h-10 rounded-[8px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.mutedText} ${classes.buttonHover}`}
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={submitEdit}
+                  disabled={isCompressing || isStreaming || !editText.trim()}
+                  className={`min-h-9 max-sm:min-h-10 rounded-[8px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 ${classes.accentBtn}`}
+                >
+                  {t('saveResend')}
+                </button>
               </div>
             </div>
           </div>
@@ -363,50 +357,82 @@ const ChatMessage = React.memo(
     const canResume = !isUser && isLast && !busy && canContinue && Boolean(onContinue);
 
     const moreActions: OverflowAction[] = [];
-    let recovery: ErrorRecoveryAction | null = null;
-    if (errorInfo?.primaryAction === 'settings' && onOpenSettings) {
-      recovery = { label: t('openModelSettings'), icon: KeyRound, run: onOpenSettings };
-    } else if (errorInfo?.primaryAction === 'new_chat') {
-      if (canCompress && isLast && onCompressAndRetry) {
-        recovery = {
-          label: t(isCompressing ? 'compressing' : 'compressAndRetry'),
-          icon: Minimize2,
-          run: onCompressAndRetry,
-          disabled: busy,
-        };
-        moreActions.push({ key: 'new', label: t('newChat'), icon: Plus, run: onNewChat });
-      } else if (onNewChat) {
-        recovery = { label: t('newChat'), icon: Plus, run: onNewChat };
-      }
-    }
-    if (canRetry && (!isError || errorInfo?.showSwitchModel)) {
-      moreActions.push({
-        key: 'model',
-        label: t('retryWithModel'),
-        icon: ArrowLeftRight,
-        run: () => setDialog('model'),
-      });
-    }
+    let primaryErrorAction: ErrorRecoveryAction | null = null;
+    const secondaryErrorActions: ErrorRecoveryAction[] = [];
+
     if (errorInfo) {
-      if (canResume && bodyMarkdown) {
-        moreActions.push({ key: 'continue', label: t('continueGen'), icon: StepForward, run: onContinue });
+      const openModelSwitch = () => setDialog('model');
+      if (isLast && !busy) {
+        if (hasSeparateError && bodyMarkdown && canResume && onContinue) {
+          primaryErrorAction = { key: 'continue', label: t('continueGen'), icon: StepForward, run: onContinue };
+          if (canRetry && errorInfo.canRetry && onRegenerate) {
+            secondaryErrorActions.push({ key: 'retry', label: t('regenerate'), run: () => onRegenerate() });
+          }
+          if (canRetry && errorInfo.showSwitchModel) {
+            secondaryErrorActions.push({ key: 'model', label: t('switchModelRetry'), run: openModelSwitch });
+          }
+        } else if (errorInfo.primaryAction === 'settings') {
+          if (onOpenSettings) {
+            primaryErrorAction = { key: 'settings', label: t('openModelSettings'), icon: KeyRound, run: onOpenSettings };
+          }
+          if (canRetry && errorInfo.showSwitchModel) {
+            secondaryErrorActions.push({ key: 'model', label: t('switchModelRetry'), run: openModelSwitch });
+          }
+          if (canRetry && errorInfo.canRetry && onRegenerate) {
+            moreActions.push({ key: 'retry', label: t('retry'), icon: RefreshCw, run: () => onRegenerate() });
+          }
+        } else if (errorInfo.primaryAction === 'new_chat') {
+          if (canCompress && onCompressAndRetry) {
+            primaryErrorAction = {
+              key: 'compress',
+              label: t(isCompressing ? 'compressing' : 'compressAndRetry'),
+              icon: Minimize2,
+              run: onCompressAndRetry,
+              disabled: busy,
+            };
+            if (onNewChat) {
+              secondaryErrorActions.push({ key: 'new', label: t('newChat'), run: onNewChat });
+            }
+          } else if (onNewChat) {
+            primaryErrorAction = { key: 'new', label: t('newChat'), icon: Plus, run: onNewChat };
+          }
+        } else if (errorInfo.category === 'contentFilter') {
+          if (canRetry && errorInfo.showSwitchModel) {
+            primaryErrorAction = { key: 'model', label: t('switchModelRetry'), icon: ArrowLeftRight, run: openModelSwitch };
+            if (onRegenerate) {
+              secondaryErrorActions.push({ key: 'retry', label: t('retry'), run: () => onRegenerate() });
+            }
+          } else if (canRetry && onRegenerate) {
+            primaryErrorAction = { key: 'retry', label: t('retry'), icon: RefreshCw, run: () => onRegenerate() };
+          }
+        } else if (canRetry && errorInfo.canRetry && onRegenerate) {
+          primaryErrorAction = { key: 'retry', label: t('retry'), icon: RefreshCw, run: () => onRegenerate() };
+          if (errorInfo.showSwitchModel) {
+            secondaryErrorActions.push({ key: 'model', label: t('switchModelRetry'), run: openModelSwitch });
+          }
+        }
       }
-      if (errorInfo.detail) {
+
+      if (bodyMarkdown) {
+        moreActions.push({ key: 'copy', label: t('copy'), icon: Copy, run: () => void handleCopy() });
+      }
+    } else {
+      if (canRetry) {
         moreActions.push({
-          key: 'reason',
-          label: t(errorDetailOpen ? 'showLess' : 'viewErrorDetail'),
-          icon: errorDetailOpen ? ChevronUp : FileText,
-          run: () => setErrorDetailOpen((v) => !v),
+          key: 'model',
+          label: t('retryWithModel'),
+          icon: ArrowLeftRight,
+          run: () => setDialog('model'),
         });
       }
-      moreActions.push({ key: 'copy', label: t('copy'), icon: Copy, run: () => void handleCopy() });
-    } else if (!isUser && !busy && onBranch) {
-      moreActions.push({
-        key: 'branch',
-        label: t('branchInNewChat'),
-        icon: GitBranch,
-        run: () => onBranch(messageId),
-      });
+      if (!isUser && !busy && onBranch) {
+        moreActions.push({
+          key: 'branch',
+          label: t('branchInNewChat'),
+          icon: GitBranch,
+          run: () => onBranch(messageId),
+        });
+      }
     }
     if (!busy && onDelete) {
       moreActions.push({
@@ -426,6 +452,14 @@ const ChatMessage = React.memo(
         onOpenChange={setMenuOpen}
       />
     );
+    const errorTitleOverride =
+      errorInfo &&
+      hasSeparateError &&
+      bodyMarkdown &&
+      (errorInfo.category === 'timeout' || errorInfo.category === 'network' || errorInfo.category === 'server')
+        ? t('streamInterrupted')
+        : undefined;
+    const isManuallyStopped = !isUser && !isError && !isTyping && interrupted && Boolean(bodyMarkdown);
 
     return (
       <div
@@ -455,14 +489,14 @@ const ChatMessage = React.memo(
                   key={i}
                   type="button"
                   onClick={() => setPreviewImage(img)}
-                  className={`block rounded-xl overflow-hidden ${classes.focusRing}`}
+                  className={`block rounded-[10px] overflow-hidden ${classes.focusRing}`}
                 >
                   <img
                     src={img.dataUrl}
                     alt={img.name || t('imageAltIndex', { n: i + 1 })}
                     loading="lazy"
                     decoding="async"
-                    className={`max-h-48 max-w-[240px] rounded-xl object-cover border ${classes.border}`}
+                    className={`max-h-48 max-w-[240px] rounded-[10px] object-cover border ${classes.border}`}
                   />
                 </button>
               ))}
@@ -473,7 +507,7 @@ const ChatMessage = React.memo(
               {attachments.map((file, i) => (
                 <div
                   key={i}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 max-w-[240px] ${classes.subtle} ${classes.hairline}`}
+                  className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 max-w-[240px] ${classes.subtle} ${classes.hairline}`}
                 >
                   <FileText size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
                   <div className="min-w-0">
@@ -507,9 +541,8 @@ const ChatMessage = React.memo(
             ) : message || reasoning || errorMessage ? (
               <>
                 {showModelLabel && model && (
-                  <div className={`mb-1.5 flex items-center gap-1.5 font-mono text-[11px] leading-none select-none ${classes.tertiaryText}`}>
-                    <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${classes.accentDot}`} aria-hidden="true" />
-                    <span className="truncate" title={usageTitle}>{model}</span>
+                  <div className={`mb-1.5 font-mono text-xs leading-none select-none truncate ${classes.tertiaryText}`} title={usageTitle}>
+                    {model}
                   </div>
                 )}
                 {reasoning && (
@@ -517,7 +550,8 @@ const ChatMessage = React.memo(
                     <button
                       type="button"
                       onClick={() => setReasoningExpanded((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 text-sm font-medium select-none transition-colors ${classes.mutedText} ${classes.hoverText}`}
+                      aria-expanded={reasoningExpanded}
+                      className={`inline-flex min-h-8 max-sm:min-h-10 items-center gap-1.5 rounded-[8px] px-2 -ml-2 text-sm font-medium select-none transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
                     >
                       <span className={isThinkingActive ? 'thinking-shimmer' : ''}>
                         {reasoningLabel}
@@ -547,20 +581,20 @@ const ChatMessage = React.memo(
                 {errorInfo && errorTone && (
                   <MessageErrorCard
                     errorInfo={errorInfo}
+                    titleOverride={errorTitleOverride}
                     errorTone={errorTone}
                     ErrorIcon={ErrorIcon}
                     hasBodyMarkdown={Boolean(bodyMarkdown)}
                     isTyping={isTyping}
-                    recovery={recovery}
-                    canRetry={canRetry}
+                    primaryAction={primaryErrorAction}
+                    secondaryActions={secondaryErrorActions}
                     moreMenu={moreMenu}
                     errorDetailOpen={errorDetailOpen}
                     errorDetailCopied={errorDetailCopied}
                     classes={classes}
                     t={t}
-                    onRetry={() => onRegenerate?.()}
+                    onToggleDetail={() => setErrorDetailOpen((v) => !v)}
                     onCopyDetail={(detail) => void handleCopyErrorDetail(detail)}
-                    onCloseDetail={() => setErrorDetailOpen(false)}
                   />
                 )}
               </>
@@ -574,8 +608,8 @@ const ChatMessage = React.memo(
               className={`flex items-center gap-0.5 transition-opacity duration-150 ease-out ${
                 inlineActions
                   ? 'mt-1 min-h-8 flex-wrap'
-                  : `history-actions absolute top-full flex-nowrap max-sm:[&>button]:size-10 ${
-                      isUser ? 'right-0 w-max h-6 sm:[&>button]:h-6' : 'inset-x-0 h-8'
+                  : `history-actions absolute top-full flex-wrap max-sm:[&>button]:size-10 ${
+                      isUser ? 'right-0 w-max min-h-6 sm:[&>button]:h-6' : 'inset-x-0 min-h-8'
                     }`
               } ${isUser ? 'justify-end' : '-ml-1.5 justify-start'} ${isCompressing ? 'invisible' : ''}`}
             >
@@ -587,7 +621,7 @@ const ChatMessage = React.memo(
                     title={t('prevVersion')}
                     disabled={isStreaming || activeVersionIndex <= 0}
                     onClick={() => onSelectVersion(messageId, activeVersionIndex - 1)}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${classes.buttonHover} ${classes.focusRing}`}
+                    className={`inline-flex h-7 w-7 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-[8px] transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${classes.buttonHover} ${classes.focusRing}`}
                   >
                     <ChevronLeft size={14} strokeWidth={1.7} />
                   </button>
@@ -600,7 +634,7 @@ const ChatMessage = React.memo(
                     title={t('nextVersion')}
                     disabled={isStreaming || activeVersionIndex >= versionCount - 1}
                     onClick={() => onSelectVersion(messageId, activeVersionIndex + 1)}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${classes.buttonHover} ${classes.focusRing}`}
+                    className={`inline-flex h-7 w-7 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-[8px] transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${classes.buttonHover} ${classes.focusRing}`}
                   >
                     <ChevronRight size={14} strokeWidth={1.7} />
                   </button>
@@ -630,11 +664,15 @@ const ChatMessage = React.memo(
                   {moreMenu}
                 </>
               )}
-              {!isUser && !isError && (footerModel || footerStat) && (
+              {!isUser && !isError && (isManuallyStopped || footerModel || footerStat) && (
                 <span
                   title={usageTitle}
                   className={`pl-1.5 pr-1 sm:ml-auto sm:pl-3 sm:pr-0 flex items-center gap-1.5 min-w-0 max-w-full text-xs font-mono tabular-nums select-none whitespace-nowrap ${classes.tertiaryText}`}
                 >
+                  {isManuallyStopped && (
+                    <span className="font-sans">{t('generationStopped')}</span>
+                  )}
+                  {isManuallyStopped && (footerModel || footerStat) && <span aria-hidden="true">·</span>}
                   {footerModel && (
                     <span className="truncate max-w-[160px] sm:max-w-[220px]">
                       {footerModel}
