@@ -13,7 +13,7 @@ import { useUserProfile, userStore } from '../store';
 import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, searchSessions } from '../store/db';
 import { userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
-import { APP_NAME } from '../constants';
+import { APP_NAME, USE_LOCAL_DATA } from '../constants';
 import { shouldDismissOnEscape } from '../utils/ime';
 import { hasOpenTopLayer } from '../utils/topLayer';
 import { classifyError } from '../utils/errorDisplay';
@@ -523,6 +523,7 @@ const Sidebar = ({
             userProfile={userProfile}
             accountLabel={accountLabel}
             isOpen={isUserMenuOpen}
+            canSignOut={!USE_LOCAL_DATA}
             providerCount={providerCount}
             settingsShortcutHint={SETTINGS_SHORTCUT_HINT}
             classes={classes}

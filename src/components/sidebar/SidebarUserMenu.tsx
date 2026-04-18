@@ -7,6 +7,7 @@ export interface SidebarUserMenuProps {
   userProfile: UserProfile;
   accountLabel: string;
   isOpen: boolean;
+  canSignOut?: boolean;
   providerCount?: number;
   settingsShortcutHint?: string;
   classes: ThemeClasses;
@@ -24,6 +25,7 @@ const SidebarUserMenu = ({
   userProfile,
   accountLabel,
   isOpen,
+  canSignOut = true,
   providerCount = 0,
   settingsShortcutHint = '',
   classes,
@@ -72,15 +74,17 @@ const SidebarUserMenu = ({
                 <UserRound size={15} strokeWidth={1.6} />
                 <span>{t('profile')}</span>
               </button>
-              <button
-                role="menuitem"
-                type="button"
-                onClick={onSignOut}
-                className={`${classes.menuItem} ${classes.focusRing} ${classes.themeTransition} ${classes.dangerMenuItem}`}
-              >
-                <LogOut size={15} strokeWidth={1.6} />
-                <span>{t('signOut')}</span>
-              </button>
+              {canSignOut && (
+                <button
+                  role="menuitem"
+                  type="button"
+                  onClick={onSignOut}
+                  className={`${classes.menuItem} ${classes.focusRing} ${classes.themeTransition} ${classes.dangerMenuItem}`}
+                >
+                  <LogOut size={15} strokeWidth={1.6} />
+                  <span>{t('signOut')}</span>
+                </button>
+              )}
             </div>
           </div>
         )}

@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 const mockGetConfig = vi.fn();
 vi.mock('../../store/llmConfig', () => ({
   getConfig: () => mockGetConfig(),
+  ensureKeyCacheReady: () => Promise.resolve(),
 }));
 
 import { OpenAIProvider } from './openai';

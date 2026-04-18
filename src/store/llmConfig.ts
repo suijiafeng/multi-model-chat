@@ -132,7 +132,7 @@ interface StoredProfile {
 const initKeyCache = async ({ onlyMissing = false } = {}): Promise<void> => {
   const epoch = ++keyCacheEpoch;
   const accountId = currentUserId();
-  if (accountId === 'anon' && !onlyMissing) return;
+  if (!USE_LOCAL_DATA && accountId === 'anon' && !onlyMissing) return;
   const profiles = readStoredProfiles();
 
   const nextEntries: Array<[string, string]> = [];
@@ -479,6 +479,8 @@ export const isServerAccountSession = (): boolean =>
 const isDevRuntime = (): boolean => Boolean(import.meta.env?.DEV);
 
 export const resolveProviderName = (): ProviderMode => {
+  if (USE_LOCAL_DATA) return 'custom';
+
   const stored = accountScopedStorage.get(KEYS.provider);
   const usable = getConfig().profiles.some(
     (p) => p.apiUrl?.trim() && (p.enabledModels?.length || p.model)

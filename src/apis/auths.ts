@@ -1,9 +1,29 @@
+import i18n from '../locales/i18n';
 import request from './config';
 import { WEBUI_API_BASE_URL, USE_LOCAL_DATA } from '../constants';
 import { parseJson, readStorage, removeStorage, writeStorage } from '../utils/storage';
 import { isStoredSessionUser, type StoredSessionUser } from '../types';
 
 const SESSION_KEY = 'auth_session';
+const LOCAL_PROFILE_KEY = 'local_workspace_profile';
+
+export const getLocalWorkspaceProfile = (): StoredSessionUser => {
+  const parsed = parseJson(readStorage(LOCAL_PROFILE_KEY));
+  if (isStoredSessionUser(parsed)) {
+    return {
+      id: parsed.id || 'local',
+      name: parsed.name || i18n.t('defaultUser'),
+      email: parsed.email || '',
+      profile_image_url: parsed.profile_image_url || '',
+    };
+  }
+  return {
+    id: 'local',
+    name: i18n.t('defaultUser'),
+    email: '',
+    profile_image_url: '',
+  };
+};
 
 export interface SignUpPayload {
   name: string;
@@ -85,9 +105,13 @@ export const updateProfileName = async (name: string): Promise<string> => {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new Error('用户名不能为空');
 
-  if (!USE_LOCAL_DATA) {
-    await request.patch(`${WEBUI_API_BASE_URL}/auths/me`, { name: trimmed });
+  if (USE_LOCAL_DATA) {
+    const localProfile = getLocalWorkspaceProfile();
+    writeStorage(LOCAL_PROFILE_KEY, JSON.stringify({ ...localProfile, name: trimmed }));
+    return trimmed;
   }
+
+  await request.patch(`${WEBUI_API_BASE_URL}/auths/me`, { name: trimmed });
 
   const session = getSession();
   if (session) {

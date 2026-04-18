@@ -1,5 +1,5 @@
 import { BaseProvider } from './base';
-import { getConfig } from '../../store/llmConfig';
+import { ensureKeyCacheReady, getConfig } from '../../store/llmConfig';
 import { createSseThinkAdapter } from './thinkTags';
 import {
   buildOpenAiChatBody,
@@ -28,6 +28,7 @@ export class OpenAIProvider extends BaseProvider {
     const { messages, think, options = {} } = params;
     const thinkEnabled = Boolean(think);
 
+    await ensureKeyCacheReady();
     const config = getConfig();
     const { profiles, activeProfileId } = config;
     const requestedProfileId = typeof params.profileId === 'string' ? params.profileId.trim() : '';

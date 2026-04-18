@@ -31,10 +31,12 @@ const putProfiles = (profiles: Array<Record<string, unknown>>, activeId?: string
 };
 
 beforeEach(() => {
+  vi.stubEnv('VITE_USE_LOCAL_DATA', 'false');
   vi.stubGlobal('localStorage', makeStorage());
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -112,20 +114,12 @@ describe('resolveProviderName：默认走 backend，仅在显式配置可用直�
     );
 
     vi.stubEnv('DEV', true);
-    try {
-      const { resolveProviderName: resolveDev } = await loadModule();
-      expect(resolveDev()).toBe('custom');
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const { resolveProviderName: resolveDev } = await loadModule();
+    expect(resolveDev()).toBe('custom');
 
     vi.stubEnv('DEV', false);
-    try {
-      const { resolveProviderName: resolveProd } = await loadModule();
-      expect(resolveProd()).toBe('backend');
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const { resolveProviderName: resolveProd } = await loadModule();
+    expect(resolveProd()).toBe('backend');
   });
 
   it('未登录时：未配置服务商回落 backend，有直连配置走 custom', async () => {
@@ -485,6 +479,47 @@ describe('resolveProviderName：默认走 backend，仅在显式配置可用直�
       expect(newProfile?.apiKey).toBe('sk-new-2');
     } finally {
       vi.doUnmock('../utils/keyVault');
+      if (prevWindow === undefined) delete (globalThis as { window?: Window }).window;
+      else globalThis.window = prevWindow;
+      if (prevIdb === undefined) delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;
+      else globalThis.indexedDB = prevIdb;
+    }
+  });
+
+  it('纯静态模式（VITE_USE_LOCAL_DATA=true）默认走 custom 且启动时解密本地密钥', async () => {
+    vi.stubEnv('VITE_USE_LOCAL_DATA', 'true');
+    const prevWindow = globalThis.window;
+    const prevIdb = globalThis.indexedDB;
+    try {
+      globalThis.window = { location: { hostname: 'example.com', port: '' } } as unknown as Window & typeof globalThis;
+      globalThis.indexedDB = {} as IDBFactory;
+      vi.doMock('../utils/keyVault', () => ({
+        isEncrypted: (s: unknown) => typeof s === 'string' && s.startsWith('enc:'),
+        encryptString: async (s: string) => `enc:${s}`,
+        decryptString: async (s: string) => s.replace(/^enc:/, ''),
+      }));
+      localStorage.setItem(
+        'llm_profiles:anon',
+        JSON.stringify([
+          {
+            id: 'static-openai',
+            name: 'OpenAI',
+            provider: 'custom',
+            apiUrl: 'https://api.openai.com/v1',
+            apiKey: 'enc:sk-static-local-key',
+            models: ['gpt-4o'],
+            enabledModels: ['gpt-4o'],
+            model: 'gpt-4o',
+          },
+        ])
+      );
+      const mod = await loadModule();
+      expect(mod.resolveProviderName()).toBe('custom');
+      await mod.ensureKeyCacheReady();
+      expect(mod.getConfig().profiles[0].apiKey).toBe('sk-static-local-key');
+    } finally {
+      vi.doUnmock('../utils/keyVault');
+      vi.unstubAllEnvs();
       if (prevWindow === undefined) delete (globalThis as { window?: Window }).window;
       else globalThis.window = prevWindow;
       if (prevIdb === undefined) delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;

@@ -591,7 +591,11 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
         .filter((p) => p.apiUrl?.trim());
       if (validProfiles.length === 0) {
         await saveProfiles([], '');
-        saveConfig({ provider: 'backend', currentModel: '', ...sharedParams });
+        saveConfig({
+          provider: USE_LOCAL_DATA ? 'custom' : 'backend',
+          currentModel: '',
+          ...sharedParams,
+        });
         toast.success(t('settingsSaved'));
         setBaseline(formSnapshot);
         onClose();
@@ -651,7 +655,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
       saveConfig(
         active
           ? { provider: 'custom', model: active.model, currentModel: active.model, ...sharedParams }
-          : { provider: 'backend', currentModel: '', ...sharedParams }
+          : { provider: USE_LOCAL_DATA ? 'custom' : 'backend', currentModel: '', ...sharedParams }
       );
     } else if (provider === 'backend') {
       const validHosted = backendProfiles

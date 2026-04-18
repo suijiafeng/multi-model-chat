@@ -110,9 +110,8 @@ const ProviderEditorPane = ({
       {mode === 'backend' && renderLoadError()}
 
       <div className="space-y-3.5">
-        {((mode === 'direct' && !preset) || mode === 'backend') && (
-          <>
-            <div className="flex items-center justify-between gap-2">
+        <>
+          <div className="flex items-center justify-between gap-2">
               <div className="flex-1 max-w-xs">
                 <Input
                   aria-label={t('set.providerNamePlaceholder')}
@@ -167,8 +166,7 @@ const ProviderEditorPane = ({
                 ]}
               />
             </div>
-          </>
-        )}
+        </>
 
         <ProviderFields
           profile={profile}

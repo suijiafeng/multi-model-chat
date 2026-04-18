@@ -2,7 +2,7 @@ import { Suspense, lazy, type ReactNode } from 'react';
 import { HashRouter as Router, Route, Routes, Navigate, useLocation } from 'react-router-dom';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useAuth } from '../hooks';
-import { APP_NAME } from '../constants';
+import { APP_NAME, USE_LOCAL_DATA } from '../constants';
 
 const ChatInterface = lazy(() => import('../components/ChatInterface'));
 const NotFound = lazy(() => import('../pages/NotFound'));
@@ -20,7 +20,10 @@ const Layout = () => {
       <Suspense fallback={<LoadingSpinner />}>
         <Routes>
           <Route path="/" element={<Navigate to="/new" replace />} />
-          <Route path="/login" element={<Login WEBUI_NAME={APP_NAME} />} />
+          <Route
+            path="/login"
+            element={USE_LOCAL_DATA ? <Navigate to="/new" replace /> : <Login WEBUI_NAME={APP_NAME} />}
+          />
           <Route
             path="/new"
             element={
