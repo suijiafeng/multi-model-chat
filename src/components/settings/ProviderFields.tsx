@@ -36,7 +36,7 @@ export const TestConnection = ({
           ) : state === 'ok' ? (
             <CheckCircle2 size={15} strokeWidth={1.6} className={`inline ${classes.accentText}`} />
           ) : state === 'fail' ? (
-            <XCircle size={15} strokeWidth={1.6} className="inline text-red-600" />
+            <XCircle size={15} strokeWidth={1.6} className={`inline ${classes.dangerText}`} />
           ) : (
             <Zap size={14} strokeWidth={1.6} className="inline" />
           )

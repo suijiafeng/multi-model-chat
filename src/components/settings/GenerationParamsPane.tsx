@@ -42,20 +42,20 @@ const GenerationParamsPane = ({
   setMaxTokens,
   disabled,
 }: GenerationParamsPaneProps) => {
-  const { classes } = useTheme();
+  const { classes, isDark } = useTheme();
   const { t } = useLanguage();
   const labelCls = `block text-xs font-medium ${classes.mutedText}`;
   const helpTextCls = `text-xs leading-relaxed ${classes.mutedText}`;
+  const presetPillActive = isDark
+    ? 'bg-[#2c2925] text-[#f3efe7] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
+    : 'bg-[#fdfcf8] text-[#1f1d1a] font-medium shadow-[0_1px_2px_rgba(31,29,26,0.08)]';
 
   return (
     <div className={`divide-y ${classes.divide}`}>
       {disabled && <p className={`${helpTextCls} pb-3`}>{t('connectModelHint')}</p>}
       <div className={`pb-4 flex flex-wrap items-center justify-between gap-3 ${disabled ? 'pt-4' : ''}`}>
-        <div>
-          <div className="text-sm font-medium">{t('set.contextBudget')}</div>
-          <div className={`text-xs mt-0.5 ${classes.mutedText}`}>1,000 – 200,000 tokens</div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="text-sm font-medium">{t('set.contextBudget')}</div>
+        <div className="flex flex-wrap items-center gap-2">
           <div className="w-24 max-[359px]:w-[72px]">
             <NumberInput
               ariaLabel={t('set.contextBudget')}
@@ -68,31 +68,28 @@ const GenerationParamsPane = ({
               disabled={disabled}
             />
           </div>
-          {[4000, 8000, 32000, 128000].map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              disabled={disabled}
-              onClick={() => setContextTokens(preset)}
-              className={`h-10 min-w-10 sm:h-7 sm:min-w-0 rounded-[8px] border px-2 text-xs font-mono transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${classes.border} ${
-                contextTokens === preset
-                  ? classes.accentSoft
-                  : `${classes.mutedText} ${classes.buttonHover}`
-              }`}
-            >
-              {preset / 1000}K
-            </button>
-          ))}
+          <div className={`inline-flex items-center gap-0.5 rounded-[8px] p-0.5 ${classes.subtle}`}>
+            {[4000, 8000, 32000, 128000].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                disabled={disabled}
+                onClick={() => setContextTokens(preset)}
+                className={`h-9 min-w-10 sm:h-7 sm:min-w-0 rounded-[6px] px-2 text-xs font-mono transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${classes.focusRing} ${
+                  contextTokens === preset ? presetPillActive : `${classes.mutedText} ${classes.hoverText}`
+                }`}
+              >
+                {preset / 1000}K
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {setAutoCompress && (
         <div className="py-4 space-y-3">
           <div className="flex items-center justify-between gap-4">
-            <div>
-              <div className="text-sm font-medium">{t('set.autoCompress')}</div>
-              <div className={`text-xs mt-0.5 ${classes.mutedText}`}>{t('set.autoCompressHint')}</div>
-            </div>
+            <span className="text-sm font-medium">{t('set.autoCompress')}</span>
             <Switch
               ariaLabel={t('set.autoCompress')}
               checked={Boolean(autoCompress)}
@@ -103,17 +100,17 @@ const GenerationParamsPane = ({
           {autoCompress && setCompressThreshold && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={labelCls}>{t('set.compressThreshold')}</span>
-              <div className="flex items-center gap-1.5">
+              <div className={`inline-flex items-center gap-0.5 rounded-[8px] p-0.5 ${classes.subtle}`}>
                 {[0.65, 0.8, 0.9].map((ratio) => (
                   <button
                     key={ratio}
                     type="button"
                     disabled={disabled}
                     onClick={() => setCompressThreshold(ratio)}
-                    className={`h-10 sm:h-7 rounded-[8px] border px-2.5 text-xs font-mono tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${classes.border} ${
+                    className={`h-9 sm:h-7 rounded-[6px] px-2.5 text-xs font-mono tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${classes.focusRing} ${
                       Math.abs((compressThreshold ?? 0.8) - ratio) < 0.01
-                        ? classes.accentSoft
-                        : `${classes.mutedText} ${classes.buttonHover}`
+                        ? presetPillActive
+                        : `${classes.mutedText} ${classes.hoverText}`
                     }`}
                   >
                     {Math.round(ratio * 100)}%
@@ -125,33 +122,36 @@ const GenerationParamsPane = ({
         </div>
       )}
 
-      <div className="py-4 flex items-center justify-between gap-4">
-        <span className="text-sm font-medium">{t('set.showThinking')}</span>
-        <Switch
-          ariaLabel={t('set.showThinking')}
-          checked={think}
-          onChange={setThink}
-          disabled={disabled}
-        />
-      </div>
-
-      <div className="py-4 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm font-medium">{t('set.reasoningEffort')}</span>
-        <Select
-          size="sm"
-          aria-label={t('set.reasoningEffort')}
-          value={reasoningEffort}
-          onChange={(v) => {
-            if (v === 'low' || v === 'medium' || v === 'high') setReasoningEffort(v);
-          }}
-          disabled={disabled || !think}
-          wrapperClassName="w-28"
-          options={[
-            { value: 'low', label: t('set.effortLow') },
-            { value: 'medium', label: t('set.effortMedium') },
-            { value: 'high', label: t('set.effortHigh') },
-          ]}
-        />
+      <div className="py-4 space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm font-medium">{t('set.showThinking')}</span>
+          <Switch
+            ariaLabel={t('set.showThinking')}
+            checked={think}
+            onChange={setThink}
+            disabled={disabled}
+          />
+        </div>
+        {think && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className={labelCls}>{t('set.reasoningEffort')}</span>
+            <Select
+              size="sm"
+              aria-label={t('set.reasoningEffort')}
+              value={reasoningEffort}
+              onChange={(v) => {
+                if (v === 'low' || v === 'medium' || v === 'high') setReasoningEffort(v);
+              }}
+              disabled={disabled}
+              wrapperClassName="w-28"
+              options={[
+                { value: 'low', label: t('set.effortLow') },
+                { value: 'medium', label: t('set.effortMedium') },
+                { value: 'high', label: t('set.effortHigh') },
+              ]}
+            />
+          </div>
+        )}
       </div>
 
       <div className="pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -165,7 +165,7 @@ const GenerationParamsPane = ({
             max={2}
             step={0.1}
             size="sm"
-            placeholder={t('set.defaultPlaceholder')}
+            placeholder="0 – 2"
             disabled={disabled}
           />
         </div>
@@ -179,7 +179,7 @@ const GenerationParamsPane = ({
             max={1}
             step={0.05}
             size="sm"
-            placeholder={t('set.defaultPlaceholder')}
+            placeholder="0 – 1"
             disabled={disabled}
           />
         </div>
@@ -193,7 +193,7 @@ const GenerationParamsPane = ({
             max={128000}
             step={256}
             size="sm"
-            placeholder={t('set.defaultPlaceholder')}
+            placeholder="64 – 128K"
             disabled={disabled}
           />
         </div>

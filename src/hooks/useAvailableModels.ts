@@ -24,22 +24,28 @@ export const useAvailableModels = ({
 }: UseAvailableModelsParams) => {
   const [remoteModels, setRemoteModels] = useState<string[] | null>(null);
   const [backendProfiles, setBackendProfiles] = useState<Array<Partial<LlmProfile> & { id: string }> | null>(null);
+  const [backendSettled, setBackendSettled] = useState(providerName !== 'backend');
   const [loadError, setLoadError] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     setRemoteModels(null);
-    if (providerName !== 'backend') setBackendProfiles(null);
+    if (providerName !== 'backend') {
+      setBackendProfiles(null);
+      setBackendSettled(true);
+    }
   }, [providerName, config.backendActiveProfileId]);
 
   useEffect(() => {
     if (!enabled) return undefined;
     if (providerName !== 'backend') {
       setLoadError(false);
+      setBackendSettled(true);
       return undefined;
     }
     let cancelled = false;
     setLoadError(false);
+    setBackendSettled(false);
     let profileFailed = false;
     let modelsFailed = false;
     const syncError = () => {
@@ -56,6 +62,9 @@ export const useAvailableModels = ({
       .catch(() => {
         profileFailed = true;
         syncError();
+      })
+      .finally(() => {
+        if (!cancelled) setBackendSettled(true);
       });
     void import('../apis/models')
       .then(({ getModels }) => getModels(config.backendActiveProfileId || ''))
@@ -129,6 +138,7 @@ export const useAvailableModels = ({
     activeProfileId,
     activeProfileName,
     providerCount: customGroups?.length || 0,
+    loaded: providerName !== 'backend' || backendSettled,
     loadError,
     reload,
   };

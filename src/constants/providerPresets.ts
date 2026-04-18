@@ -12,9 +12,13 @@ export interface ProviderPreset {
   placeholder: string;
 }
 
+export type VendorGroup = 'popular' | 'gateways' | 'local';
+
 export interface VendorPreset {
   id: string;
   name: string;
+  i18nKey?: string;
+  group: VendorGroup;
   apiUrl: string;
   hostedApiUrl: string;
   apiFormat: ApiFormat;
@@ -61,6 +65,7 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-openai',
     name: 'OpenAI',
+    group: 'popular',
     apiUrl: 'https://api.openai.com/v1',
     hostedApiUrl: 'https://api.openai.com/v1',
     apiFormat: '',
@@ -69,6 +74,7 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-anthropic',
     name: 'Anthropic',
+    group: 'popular',
     apiUrl: 'https://api.anthropic.com/v1',
     hostedApiUrl: 'https://api.anthropic.com/v1',
     apiFormat: 'anthropic',
@@ -77,6 +83,7 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-gemini',
     name: 'Google Gemini',
+    group: 'popular',
     apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     hostedApiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     apiFormat: '',
@@ -85,6 +92,7 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-deepseek',
     name: 'DeepSeek',
+    group: 'popular',
     apiUrl: 'https://api.deepseek.com/v1',
     hostedApiUrl: 'https://api.deepseek.com/v1',
     apiFormat: '',
@@ -93,6 +101,8 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-dashscope',
     name: '通义千问 Qwen',
+    i18nKey: 'set.vendorDashscope',
+    group: 'popular',
     apiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     hostedApiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiFormat: '',
@@ -101,6 +111,8 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-zhipu',
     name: '智谱 GLM',
+    i18nKey: 'set.vendorZhipu',
+    group: 'popular',
     apiUrl: 'https://open.bigmodel.cn/api/paas/v4',
     hostedApiUrl: 'https://open.bigmodel.cn/api/paas/v4',
     apiFormat: '',
@@ -109,14 +121,25 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-moonshot',
     name: 'Moonshot Kimi',
+    group: 'popular',
     apiUrl: 'https://api.moonshot.cn/v1',
     hostedApiUrl: 'https://api.moonshot.cn/v1',
     apiFormat: '',
     providerType: 'custom',
   },
   {
+    id: 'vendor-xai',
+    name: 'xAI Grok',
+    group: 'popular',
+    apiUrl: 'https://api.x.ai/v1',
+    hostedApiUrl: 'https://api.x.ai/v1',
+    apiFormat: '',
+    providerType: 'custom',
+  },
+  {
     id: 'vendor-openrouter',
     name: 'OpenRouter',
+    group: 'gateways',
     apiUrl: 'https://openrouter.ai/api/v1',
     hostedApiUrl: 'https://openrouter.ai/api/v1',
     apiFormat: '',
@@ -125,6 +148,7 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-siliconflow',
     name: 'SiliconFlow',
+    group: 'gateways',
     apiUrl: 'https://api.siliconflow.cn/v1',
     hostedApiUrl: 'https://api.siliconflow.cn/v1',
     apiFormat: '',
@@ -133,22 +157,17 @@ export const VENDOR_PRESETS: readonly VendorPreset[] = [
   {
     id: 'vendor-groq',
     name: 'Groq',
+    group: 'gateways',
     apiUrl: 'https://api.groq.com/openai/v1',
     hostedApiUrl: 'https://api.groq.com/openai/v1',
     apiFormat: '',
     providerType: 'custom',
   },
   {
-    id: 'vendor-xai',
-    name: 'xAI Grok',
-    apiUrl: 'https://api.x.ai/v1',
-    hostedApiUrl: 'https://api.x.ai/v1',
-    apiFormat: '',
-    providerType: 'custom',
-  },
-  {
     id: 'vendor-ollama',
     name: 'Ollama (本机)',
+    i18nKey: 'set.vendorOllama',
+    group: 'local',
     apiUrl: 'http://localhost:11434/v1',
     hostedApiUrl: 'http://localhost:11434',
     apiFormat: '',

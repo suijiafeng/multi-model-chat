@@ -6,6 +6,7 @@ export interface ProviderChip {
   id: string;
   name: string;
   hasKey: boolean;
+  requiresKey?: boolean;
   enabledCount: number;
 }
 
@@ -30,30 +31,49 @@ const SettingsNav = ({
   onSelectChip,
   onSelectPane,
 }: SettingsNavProps) => {
-  const { classes } = useTheme();
+  const { classes, isDark } = useTheme();
   const { t } = useLanguage();
   const providersOpen = activePane !== 'generation';
   const adding = activePane === 'add';
   const loading = isHostedMode && backendLoading;
   const selected = providerChips.find((item) => item.id === selectedId);
-  const statusDot = (item: ProviderChip) => (
-    <span
-      title={item.hasKey ? t('set.chipKeyAndModel') : t('set.chipModelNoKey')}
-      className={`h-1.5 w-1.5 rounded-full ${
-        item.hasKey ? classes.accentDot : `border border-current ${classes.mutedText}`
-      }`}
-    />
-  );
+
+  const renderStatus = (item: ProviderChip) => {
+    const missingKey = item.requiresKey !== false && !item.hasKey;
+    if (missingKey && item.enabledCount > 0) {
+      return (
+        <span
+          title={t('set.chipModelNoKey')}
+          className={`shrink-0 text-xs font-normal ${isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}`}
+        >
+          {t('set.missingKeyBadge')}
+        </span>
+      );
+    }
+    if (item.enabledCount > 0) {
+      return (
+        <span
+          title={t('set.chipKeyAndModel')}
+          className={`ml-auto shrink-0 text-xs font-mono tabular-nums ${classes.tertiaryText}`}
+        >
+          {item.enabledCount}
+        </span>
+      );
+    }
+    return null;
+  };
+
   const itemClasses = (active: boolean) =>
     `flex items-center gap-2 rounded-[8px] px-2.5 text-sm transition-colors duration-150 ease-out ${classes.focusRing} ${
       active
-        ? `bg-black/10 dark:bg-white/15 font-semibold ${classes.accentText}`
+        ? `${classes.accentSoft} font-semibold`
         : `font-medium ${classes.mutedText} ${classes.buttonHover}`
     }`;
 
   return (
     <nav
-      className={`shrink-0 flex flex-col gap-2 p-2 sm:p-2.5 sm:w-[216px] border-b sm:border-b-0 sm:border-r ${classes.panel} ${classes.hairline}`}
+      aria-label={t('settings')}
+      className={`shrink-0 flex flex-col gap-2 p-2 sm:p-2.5 sm:w-[224px] border-b sm:border-b-0 sm:border-r ${classes.panel} ${classes.hairline}`}
     >
       <div className="hidden sm:flex flex-col gap-1 min-h-0 overflow-y-auto">
         <div className={`px-2.5 py-1 text-xs font-medium ${classes.tertiaryText}`}>
@@ -70,14 +90,7 @@ const SettingsNav = ({
               className={`shrink-0 justify-between py-2 text-left ${itemClasses(isActive)}`}
             >
               <span className="truncate">{item.name}</span>
-              {item.enabledCount > 0 && (
-                <span className="ml-auto flex items-center gap-1.5 shrink-0">
-                  {statusDot(item)}
-                  <span className={`text-xs font-mono tabular-nums ${classes.tertiaryText}`}>
-                    {item.enabledCount}
-                  </span>
-                </span>
-              )}
+              {renderStatus(item)}
             </button>
           );
         })}
@@ -86,7 +99,7 @@ const SettingsNav = ({
           disabled={loading}
           onClick={() => onSelectPane('add')}
           aria-pressed={adding}
-          className={`shrink-0 py-2 disabled:opacity-50 ${itemClasses(adding)}`}
+          className={`mt-1 shrink-0 py-2 disabled:opacity-50 ${itemClasses(adding)}`}
         >
           <Plus size={14} strokeWidth={1.6} />
           <span>{t('set.addProvider')}</span>
@@ -127,19 +140,12 @@ const SettingsNav = ({
       {activePane === 'provider' && selected && (
         <div className="flex sm:hidden items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            {selected.enabledCount > 0 && (
-              <span className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
-                {statusDot(selected)}
-              </span>
-            )}
             <select
               aria-label={t('set.providers')}
               disabled={loading}
               value={selected.id}
               onChange={(event) => onSelectChip(event.target.value)}
-              className={`lr-select h-10 w-full truncate rounded-[8px] border pr-9 text-base disabled:opacity-50 ${
-                selected.enabledCount > 0 ? 'pl-7' : 'pl-3'
-              } ${classes.input} ${classes.focusRing}`}
+              className={`lr-select h-10 w-full truncate rounded-[8px] border pl-3 pr-9 text-base disabled:opacity-50 ${classes.input} ${classes.focusRing}`}
             >
               {providerChips.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -158,7 +164,7 @@ const SettingsNav = ({
             type="button"
             disabled={loading}
             onClick={() => onSelectPane('add')}
-            className={`h-10 flex items-center gap-1.5 rounded-[8px] px-2 text-sm disabled:opacity-50 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+            className={`h-10 flex items-center gap-1.5 rounded-[8px] px-2.5 text-sm disabled:opacity-50 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
           >
             <Plus size={16} strokeWidth={1.6} />
             {t('set.addProvider')}

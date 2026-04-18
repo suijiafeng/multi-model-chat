@@ -1,10 +1,10 @@
-import { Trash2 } from 'lucide-react';
+import { RefreshCw, Trash2 } from 'lucide-react';
 import { USE_LOCAL_DATA } from '../../constants';
 import type { ProviderPreset } from '../../constants/providerPresets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../hooks';
 import type { LlmProfile } from '../../types';
-import { Input, Popconfirm, SegmentedRadio, Select } from '../ui';
+import { Button, Input, Popconfirm, SegmentedRadio } from '../ui';
 import CompatSection from './CompatSection';
 import { ProviderFields, TestConnection } from './ProviderFields';
 import { toProfileProvider } from './settingsHelpers';
@@ -17,6 +17,7 @@ export interface ProviderEditorPaneProps {
   canDelete: boolean;
   disabled?: boolean;
   loadError?: string;
+  onRetryLoad?: () => void;
   testState: 'idle' | 'testing' | 'ok' | 'fail';
   testMessage: string;
   modelsLoading: boolean;
@@ -35,6 +36,7 @@ const ProviderEditorPane = ({
   canDelete,
   disabled = false,
   loadError = '',
+  onRetryLoad,
   testState,
   testMessage,
   modelsLoading,
@@ -44,18 +46,33 @@ const ProviderEditorPane = ({
   onOpenModels,
   onTest,
 }: ProviderEditorPaneProps) => {
-  const { isDark, classes } = useTheme();
+  const { classes } = useTheme();
   const { t } = useLanguage();
   const labelCls = `block text-xs font-medium ${classes.mutedText}`;
   const successTextCls = classes.accentText;
-  const errorTextCls = isDark ? 'text-red-400' : 'text-red-600';
+  const errorTextCls = classes.dangerText;
 
-  if (mode === 'backend' && !profile) {
-    return loadError ? (
-      <div role="alert" className={`text-sm ${errorTextCls}`}>
-        {loadError}
+  const renderLoadError = () =>
+    loadError ? (
+      <div
+        role="alert"
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-xs ${classes.errorNotice}`}
+      >
+        <span className="min-w-0 flex-1">{loadError}</span>
+        {onRetryLoad && (
+          <Button
+            size="sm"
+            icon={<RefreshCw size={13} strokeWidth={1.6} />}
+            onClick={onRetryLoad}
+          >
+            {t('retry')}
+          </Button>
+        )}
       </div>
     ) : null;
+
+  if (mode === 'backend' && !profile) {
+    return renderLoadError();
   }
 
   if (!profile) return null;
@@ -86,59 +103,14 @@ const ProviderEditorPane = ({
           ? 'http://localhost:11434'
           : 'https://api.openai.com/v1';
 
+  const currentProtocol = isAnthropic ? 'anthropic' : isLocalOllama ? 'ollama' : 'custom';
+
   return (
     <div className="space-y-4">
-      {mode === 'backend' && loadError && (
-        <div role="alert" className={`text-sm ${errorTextCls}`}>
-          {loadError}
-        </div>
-      )}
+      {mode === 'backend' && renderLoadError()}
 
       <div className="space-y-3.5">
-        {mode === 'direct' && !preset && (
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
-            <Input
-              aria-label={t('set.providerNamePlaceholder')}
-              value={profile.name}
-              onChange={(e) => onPatch({ name: e.target.value })}
-              placeholder={t('set.providerNamePlaceholder')}
-            />
-            <Popconfirm
-              title={t('set.deleteProviderConfirm', { name: profile.name })}
-              onConfirm={onDelete}
-              okText={t('delete')}
-              cancelText={t('cancel')}
-            >
-              <button
-                type="button"
-                className={`sm:order-last inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 rounded-[8px] px-1 text-xs ${classes.focusRing} ${errorTextCls}`}
-              >
-                <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
-              </button>
-            </Popconfirm>
-            <Select
-              aria-label={t('set.apiFormatLabel')}
-              value={isAnthropic ? 'anthropic' : isLocalOllama ? 'ollama' : 'openai'}
-              onChange={(val) => {
-                if (val === 'anthropic') {
-                  onPatch({ apiFormat: 'anthropic', provider: 'anthropic' });
-                } else if (val === 'ollama') {
-                  onPatch({ apiFormat: '', provider: 'ollama' });
-                } else {
-                  onPatch({ apiFormat: '', provider: 'custom' });
-                }
-              }}
-              wrapperClassName="max-sm:col-span-2 w-full"
-              options={[
-                { value: 'openai', label: t('set.openaiCompatible') },
-                { value: 'anthropic', label: t('set.anthropicNative') },
-                { value: 'ollama', label: t('set.ollamaProvider') },
-              ]}
-            />
-          </div>
-        )}
-
-        {mode === 'backend' && (
+        {((mode === 'direct' && !preset) || mode === 'backend') && (
           <>
             <div className="flex items-center justify-between gap-2">
               <div className="flex-1 max-w-xs">
@@ -159,9 +131,10 @@ const ProviderEditorPane = ({
                 >
                   <button
                     type="button"
-                    className={`inline-flex min-h-9 items-center gap-1 rounded-[8px] px-1 text-xs shrink-0 ${classes.focusRing} ${errorTextCls}`}
+                    className={`inline-flex min-h-10 sm:min-h-9 items-center gap-1.5 rounded-[8px] px-2.5 text-xs font-medium transition-colors shrink-0 ${classes.focusRing} ${classes.dangerMenuItem}`}
                   >
-                    <Trash2 size={13} strokeWidth={1.6} /> {t('delete')}
+                    <Trash2 size={13} strokeWidth={1.6} />
+                    <span>{t('delete')}</span>
                   </button>
                 </Popconfirm>
               )}
@@ -171,9 +144,19 @@ const ProviderEditorPane = ({
               <label className={labelCls}>{t('set.apiFormatLabel')}</label>
               <SegmentedRadio
                 ariaLabel={t('set.apiFormatLabel')}
-                value={profile.provider || 'custom'}
+                value={currentProtocol}
                 onChange={(val) => {
-                  onPatch({ provider: toProfileProvider(val) });
+                  if (mode === 'direct') {
+                    if (val === 'anthropic') {
+                      onPatch({ apiFormat: 'anthropic', provider: 'anthropic' });
+                    } else if (val === 'ollama') {
+                      onPatch({ apiFormat: '', provider: 'ollama' });
+                    } else {
+                      onPatch({ apiFormat: '', provider: 'custom' });
+                    }
+                  } else {
+                    onPatch({ provider: toProfileProvider(val) });
+                  }
                   onResetTest();
                 }}
                 disabled={disabled}
@@ -197,7 +180,7 @@ const ProviderEditorPane = ({
             mode === 'direct' &&
             !import.meta.env.DEV &&
             !USE_LOCAL_DATA && (
-              <p className={`text-[11px] leading-relaxed ${isDark ? 'text-amber-300/90' : 'text-amber-700'}`}>
+              <p className={`rounded-[10px] border px-3 py-2 text-xs leading-5 ${classes.warnNotice}`}>
                 {t('set.directProdWarning')}
               </p>
             )

@@ -33,7 +33,7 @@ const CompatSection = ({
   onPatch,
   disabled = false,
 }: CompatSectionProps) => {
-  const { isDark, classes } = useTheme();
+  const { classes } = useTheme();
   const { t } = useLanguage();
   const [compatOpen, setCompatOpen] = useState(false);
   const [headerDrafts, setHeaderDrafts] = useState<HeaderDraftRow[]>([]);
@@ -67,8 +67,7 @@ const CompatSection = ({
     !isValidCustomHeaderName(authHeaderRaw);
 
   const labelCls = `block text-xs font-medium ${classes.mutedText}`;
-  const helpTextCls = `text-xs leading-relaxed ${classes.mutedText}`;
-  const errorTextCls = isDark ? 'text-red-400' : 'text-red-600';
+  const errorTextCls = classes.dangerText;
 
   const setField = (key: string, value: string | boolean | undefined) => {
     const next: Record<string, unknown> = { ...rawCompat };
@@ -112,14 +111,13 @@ const CompatSection = ({
         />
         <span>{t('set.compatToggle')}</span>
         {overrideCount > 0 && (
-          <span className={`font-mono text-[11px] tabular-nums ${classes.accentText}`}>
+          <span className={`font-mono text-xs tabular-nums ${classes.accentText}`}>
             {overrideCount}
           </span>
         )}
       </button>
       {compatOpen && (
         <div className="pt-2.5 space-y-2.5">
-          <p className={helpTextCls}>{t('set.compatHint')}</p>
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={labelCls}>{t('set.compatAuthType')}</span>
@@ -167,7 +165,7 @@ const CompatSection = ({
                   </div>
                 </div>
                 {authHeaderInvalid && (
-                  <p className={`text-[11px] sm:text-right ${errorTextCls}`}>
+                  <p className={`text-xs sm:text-right ${errorTextCls}`}>
                     {t('set.compatAuthHeaderInvalid')}
                   </p>
                 )}
@@ -243,7 +241,7 @@ const CompatSection = ({
                       { id: headerSeqRef.current++, name: '', value: '' },
                     ])
                   }
-                  className={`inline-flex items-center gap-1 text-xs transition-colors ${classes.mutedText} hover:opacity-100 disabled:opacity-40`}
+                  className={`inline-flex min-h-8 max-sm:min-h-10 items-center gap-1 rounded-[8px] px-1.5 text-xs transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing} disabled:opacity-40`}
                 >
                   <Plus size={12} strokeWidth={1.6} />
                   <span>{t('set.compatAddHeader')}</span>
@@ -298,25 +296,25 @@ const CompatSection = ({
                             onClick={() =>
                               syncDraftsToCompat(headerDrafts.filter((d) => d.id !== row.id))
                             }
-                            className={`shrink-0 rounded p-1 transition-colors ${classes.mutedText} ${classes.buttonHover}`}
+                            className={`inline-flex h-8 w-8 max-sm:h-10 max-sm:w-10 shrink-0 items-center justify-center rounded-[8px] transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
                           >
-                            <X size={13} strokeWidth={1.6} />
+                            <X size={14} strokeWidth={1.6} />
                           </button>
                         </div>
                         {nameInvalid && (
-                          <p className={`text-[11px] ${errorTextCls}`}>
+                          <p className={`text-xs ${errorTextCls}`}>
                             {t('set.compatHeaderInvalid')}
                           </p>
                         )}
                         {valInvalid && (
-                          <p className={`text-[11px] ${errorTextCls}`}>
+                          <p className={`text-xs ${errorTextCls}`}>
                             {t('set.compatHeaderValueInvalid')}
                           </p>
                         )}
                       </div>
                     );
                   })}
-                  <p className={`text-[11px] leading-relaxed ${classes.tertiaryText}`}>
+                  <p className={`text-xs leading-relaxed ${classes.tertiaryText}`}>
                     {t('set.compatExtraHeadersHint')}
                   </p>
                 </div>

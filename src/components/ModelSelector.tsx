@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react';
-import { ChevronDown, Check, Settings, Eye, Lightbulb } from 'lucide-react';
+import React, { useState, useCallback, useRef, useEffect, useMemo, useId, type ReactNode } from 'react';
+import { ChevronDown, Check, Settings, Eye, Lightbulb, Search, X } from 'lucide-react';
 import { useTheme, type ThemeClasses } from '../contexts/ThemeContext';
 import SettingsModal from './SettingsModal';
 import { useLanguage } from '../hooks';
@@ -33,6 +33,7 @@ const providerHint = (groups: ModelGroup[] | null, profileId: string, model: str
 };
 
 interface ModelItemProps {
+  id: string;
   model: string;
   isActive: boolean;
   isHighlighted: boolean;
@@ -42,18 +43,19 @@ interface ModelItemProps {
   t: (key: string) => string;
 }
 
-const ModelItem = ({ model, isActive, isHighlighted, onClick, onMouseEnter, classes, t }: ModelItemProps) => {
+const ModelItem = ({ id, model, isActive, isHighlighted, onClick, onMouseEnter, classes, t }: ModelItemProps) => {
   const vision = isLikelyVisionModel(model);
   const reasoning = isLikelyReasoningModel(model);
 
   return (
     <button
+      id={id}
       type="button"
       role="option"
       aria-selected={isActive}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
-      className={`flex min-h-10 sm:min-h-9 w-full items-center justify-between gap-2 text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[8px] transition-colors duration-150 ease-out ${
+      className={`flex min-h-10 sm:min-h-9 w-full items-center justify-between gap-2 text-left px-2.5 py-1.5 mb-0.5 last:mb-0 text-sm leading-5 rounded-[8px] transition-colors duration-150 ease-out ${classes.focusRing} ${
         isActive
           ? `${classes.accentSoft} font-medium`
           : isHighlighted
@@ -61,7 +63,7 @@ const ModelItem = ({ model, isActive, isHighlighted, onClick, onMouseEnter, clas
             : `${classes.text} ${classes.buttonHover}`
       }`}
     >
-      <span className="truncate font-mono text-[13px] tabular-nums min-w-0 flex-1">{model}</span>
+      <span className="truncate font-mono text-code tabular-nums min-w-0 flex-1">{model}</span>
       <span className="flex items-center gap-1 shrink-0">
         {vision && (
           <span title={t('capVision')} className={classes.tertiaryText}>
@@ -123,7 +125,7 @@ const EmptyHint = ({
       <button
         type="button"
         onClick={onClear}
-        className={`mt-2 max-sm:min-h-10 text-sm underline underline-offset-4 ${classes.text}`}
+        className={`mt-2 inline-flex min-h-9 max-sm:min-h-10 items-center rounded-[8px] px-2 text-sm underline underline-offset-4 ${classes.text} ${classes.focusRing}`}
       >
         {clearLabel}
       </button>
@@ -152,10 +154,13 @@ export const ModelPickerPanel = ({
   onClose,
   compact = false,
 }: ModelPickerPanelProps) => {
-  const { classes } = useTheme();
+  const { classes, isDark } = useTheme();
   const { t } = useLanguage();
+  const [query, setQuery] = useState('');
   const [highlightIdx, setHighlightIdx] = useState(-1);
   const listboxRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const listId = useId();
 
   const {
     customGroups,
@@ -165,21 +170,65 @@ export const ModelPickerPanel = ({
     reload,
   } = useAvailableModels({ providerName, config, enabled: true });
 
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const filteredGroups = useMemo(() => {
+    if (customGroups === null) return null;
+    if (!normalizedQuery) return customGroups;
+    return customGroups
+      .map((profile) => {
+        const providerMatch = profile.name.toLowerCase().includes(normalizedQuery);
+        const displayModels = providerMatch
+          ? profile.displayModels
+          : profile.displayModels.filter((m) => m.toLowerCase().includes(normalizedQuery));
+        return { ...profile, displayModels };
+      })
+      .filter((profile) => profile.displayModels.length > 0);
+  }, [customGroups, normalizedQuery]);
+
+  const filteredFlat = useMemo(() => {
+    if (!flatModels) return null;
+    if (!normalizedQuery) return flatModels;
+    return flatModels.filter((m) => m.toLowerCase().includes(normalizedQuery));
+  }, [flatModels, normalizedQuery]);
+
+  const totalModelCount = useMemo(() => {
+    if (customGroups !== null) return customGroups.reduce((sum, g) => sum + g.displayModels.length, 0);
+    return flatModels?.length || 0;
+  }, [customGroups, flatModels]);
+
   const navigableItems = useMemo(() => {
-    if (customGroups !== null) {
-      return customGroups.flatMap((profile) =>
+    if (filteredGroups !== null) {
+      return filteredGroups.flatMap((profile) =>
         profile.displayModels.map((model) => ({ profileId: profile.id as string | null, model }))
       );
     }
-    return (flatModels || []).map((model) => ({ profileId: null as string | null, model }));
-  }, [customGroups, flatModels]);
+    return (filteredFlat || []).map((model) => ({ profileId: null as string | null, model }));
+  }, [filteredGroups, filteredFlat]);
+
+  const clampedHighlight =
+    highlightIdx >= 0 && navigableItems.length > 0
+      ? Math.min(highlightIdx, navigableItems.length - 1)
+      : -1;
+  const activeOptionId = clampedHighlight >= 0 ? `${listId}-opt-${clampedHighlight}` : undefined;
 
   useEffect(() => {
-    if (!compact) listboxRef.current?.focus();
-  }, [compact]);
+    if (compact) return;
+    if (totalModelCount > 0 && searchRef.current) {
+      searchRef.current.focus({ preventScroll: true });
+    } else {
+      listboxRef.current?.focus({ preventScroll: true });
+    }
+  }, [compact, totalModelCount]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
+      if (query && document.activeElement === searchRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        setQuery('');
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       onClose?.();
@@ -187,22 +236,22 @@ export const ModelPickerPanel = ({
     }
     const list = listboxRef.current;
     const count = navigableItems.length;
-    if (!count || !list?.contains(e.target as Node)) return;
+    if (!count) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const next =
         e.key === 'ArrowDown'
-          ? (highlightIdx + 1) % count
-          : highlightIdx <= 0
+          ? (clampedHighlight + 1) % count
+          : clampedHighlight <= 0
             ? count - 1
-            : highlightIdx - 1;
+            : clampedHighlight - 1;
       setHighlightIdx(next);
-      list.focus({ preventScroll: true });
-      list.querySelectorAll('[role="option"]')[next]?.scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'Enter' && e.target === list && highlightIdx >= 0) {
-      e.preventDefault();
-      const chosen = navigableItems[highlightIdx];
+      list?.querySelectorAll('[role="option"]')[next]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && (e.target === list || e.target === searchRef.current)) {
+      const targetIdx = clampedHighlight >= 0 ? clampedHighlight : 0;
+      const chosen = navigableItems[targetIdx];
       if (!chosen) return;
+      e.preventDefault();
       if (chosen.profileId) onProfileSelect(chosen.profileId, chosen.model);
       else onSelect(chosen.model);
     }
@@ -210,8 +259,8 @@ export const ModelPickerPanel = ({
 
   let cursor = 0;
   const body = (() => {
-    if (customGroups !== null) {
-      if (customGroups.length === 0) {
+    if (filteredGroups !== null) {
+      if (customGroups && customGroups.length === 0) {
         return (
           <EmptyHint
             classes={classes}
@@ -222,7 +271,14 @@ export const ModelPickerPanel = ({
           </EmptyHint>
         );
       }
-      return customGroups.map((profile, idx) => (
+      if (filteredGroups.length === 0) {
+        return (
+          <EmptyHint classes={classes} onClear={() => setQuery('')} clearLabel={t('clearSearch')}>
+            {t('noMatchModels')}
+          </EmptyHint>
+        );
+      }
+      return filteredGroups.map((profile, idx) => (
         <div key={profile.id}>
           <GroupLabel
             name={profile.name}
@@ -235,9 +291,10 @@ export const ModelPickerPanel = ({
             return (
               <ModelItem
                 key={`${profile.id}:${model}`}
+                id={`${listId}-opt-${itemIdx}`}
                 model={model}
                 isActive={profile.id === activeProfileId && currentModel === model}
-                isHighlighted={itemIdx === highlightIdx}
+                isHighlighted={itemIdx === clampedHighlight}
                 onMouseEnter={() => setHighlightIdx(itemIdx)}
                 onClick={() => onProfileSelect(profile.id, model)}
                 classes={classes}
@@ -249,7 +306,14 @@ export const ModelPickerPanel = ({
       ));
     }
 
-    if (!flatModels || flatModels.length === 0) {
+    if (!filteredFlat || filteredFlat.length === 0) {
+      if (normalizedQuery) {
+        return (
+          <EmptyHint classes={classes} onClear={() => setQuery('')} clearLabel={t('clearSearch')}>
+            {t('noMatchModels')}
+          </EmptyHint>
+        );
+      }
       if (loadError) {
         return (
           <EmptyHint classes={classes} onClear={reload} clearLabel={t('retry')}>
@@ -267,14 +331,15 @@ export const ModelPickerPanel = ({
         </EmptyHint>
       );
     }
-    return flatModels.map((model) => {
+    return filteredFlat.map((model) => {
       const itemIdx = cursor++;
       return (
         <ModelItem
           key={model}
+          id={`${listId}-opt-${itemIdx}`}
           model={model}
           isActive={currentModel === model}
-          isHighlighted={itemIdx === highlightIdx}
+          isHighlighted={itemIdx === clampedHighlight}
           onMouseEnter={() => setHighlightIdx(itemIdx)}
           onClick={() => onSelect(model)}
           classes={classes}
@@ -286,11 +351,57 @@ export const ModelPickerPanel = ({
 
   return (
     <div onKeyDown={handleKeyDown} className="flex flex-col max-h-full min-h-0">
+      {totalModelCount > 0 && (
+        <div className={`border-b p-2 shrink-0 ${classes.hairline}`}>
+          <div className="relative">
+            <Search
+              size={14}
+              strokeWidth={1.6}
+              className={`pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 ${classes.tertiaryText}`}
+            />
+            <input
+              ref={searchRef}
+              type="text"
+              role="combobox"
+              aria-expanded={true}
+              aria-controls={listId}
+              aria-activedescendant={activeOptionId}
+              aria-label={t('searchModels')}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setHighlightIdx(0);
+              }}
+              placeholder={t('searchModelsPlaceholder')}
+              className={`h-9 max-sm:h-10 w-full rounded-[8px] border pl-8 ${
+                query ? 'pr-9' : 'pr-2.5'
+              } text-[16px] sm:text-xs outline-none focus-visible:border-[var(--accent)] ${classes.input} ${
+                isDark ? 'placeholder:text-[#969085]' : 'placeholder:text-[#666057]'
+              }`}
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label={t('clearSearch')}
+                onClick={() => {
+                  setQuery('');
+                  searchRef.current?.focus();
+                }}
+                className={`absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 max-sm:h-9 max-sm:w-9 items-center justify-center rounded-[6px] ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+              >
+                <X size={13} strokeWidth={1.7} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div
         ref={listboxRef}
+        id={listId}
         tabIndex={-1}
         role="listbox"
-        className={`px-2 py-2 overflow-y-auto outline-none ${compact ? 'max-h-[260px]' : ''}`}
+        aria-activedescendant={activeOptionId}
+        className={`px-2 py-2 overflow-y-auto overscroll-contain outline-none ${compact ? 'max-h-[260px]' : ''}`}
       >
         {body}
       </div>
@@ -310,25 +421,34 @@ export const ModelPickerPanel = ({
   );
 };
 
-const ModelSelector = React.memo(() => {
+export interface ModelSelectorProps {
+  onOpenSettings?: () => void;
+}
+
+const ModelSelector = React.memo(({ onOpenSettings }: ModelSelectorProps) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const config = useLlmConfig();
   const providerName = resolveProviderName();
   const currentModel = resolveCurrentModel();
-  const { customGroups, activeProfileId } = useAvailableModels({
+  const { customGroups, flatModels, activeProfileId, loaded } = useAvailableModels({
     providerName,
     config,
     enabled: providerName === 'backend',
   });
 
-  const provider = providerHint(customGroups, activeProfileId, currentModel);
-  const modelLabel = provider ? `${currentModel} · ${provider.fullName}` : currentModel;
+  const hasAnyModel =
+    (customGroups && customGroups.length > 0) || (flatModels && flatModels.length > 0);
+  const showUnconfigured = loaded && !hasAnyModel;
+  const displayModel = showUnconfigured ? t('selectModelPlaceholder') : currentModel;
+
+  const provider = showUnconfigured ? null : providerHint(customGroups, activeProfileId, currentModel);
+  const modelLabel = provider ? `${displayModel} · ${provider.fullName}` : displayModel;
 
   const toggleOpen = useCallback(() => setIsOpen((prev) => !prev), []);
   const closePicker = useCallback(() => {
@@ -338,8 +458,9 @@ const ModelSelector = React.memo(() => {
 
   const handleOpenSettings = useCallback(() => {
     setIsOpen(false);
-    setIsSettingsOpen(true);
-  }, []);
+    if (onOpenSettings) onOpenSettings();
+    else setLocalSettingsOpen(true);
+  }, [onOpenSettings]);
 
   const handleModelSelect = useCallback(
     (model: string) => {
@@ -384,7 +505,7 @@ const ModelSelector = React.memo(() => {
   }, [isOpen, closePicker]);
 
   return (
-    <div className="relative min-w-0 max-w-sm" ref={containerRef}>
+    <div className="relative min-w-0 max-w-full sm:max-w-sm" ref={containerRef}>
       <button
         ref={triggerRef}
         type="button"
@@ -393,10 +514,18 @@ const ModelSelector = React.memo(() => {
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         title={modelLabel}
-        className={`flex h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2.5 text-sm font-medium leading-5 ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
+        className={`flex h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2 sm:px-2.5 text-sm font-medium leading-5 ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
       >
+        {showUnconfigured && (
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 rounded-full shrink-0 bg-[#8a5b14] dark:bg-[#e2b969]"
+          />
+        )}
         <span className="min-w-0 text-left">
-          <span className="block truncate">{currentModel}</span>
+          <span className={`block truncate ${showUnconfigured ? '' : 'font-mono text-code'}`}>
+            {displayModel}
+          </span>
           {provider && (
             <span className={`block truncate text-xs leading-4 font-normal ${classes.tertiaryText}`}>
               {provider.label}
@@ -411,21 +540,30 @@ const ModelSelector = React.memo(() => {
       </button>
 
       {isOpen && (
-        <div
-          className={`fixed inset-x-3 top-[calc(3.5rem+env(safe-area-inset-top)+4px)] sm:inset-x-auto sm:absolute sm:left-0 sm:top-full sm:mt-1.5 sm:w-[300px] max-h-[min(65dvh,420px)] sm:max-h-[min(440px,calc(100dvh-4rem-env(safe-area-inset-top)))] flex flex-col z-50 overflow-hidden rounded-[14px] ${classes.menu} ${classes.text}`}
-        >
-          <ModelPickerPanel
-            providerName={providerName}
-            config={config}
-            currentModel={currentModel}
-            onSelect={handleModelSelect}
-            onProfileSelect={handleProfileModelSelect}
-            onOpenSettings={handleOpenSettings}
-            onClose={closePicker}
+        <>
+          <div
+            aria-hidden="true"
+            onClick={closePicker}
+            className="fixed inset-0 z-40 bg-[var(--dialog-backdrop)] sm:hidden"
           />
-        </div>
+          <div
+            className={`fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] top-auto max-h-[min(70dvh,480px)] sm:inset-x-auto sm:bottom-auto sm:absolute sm:left-0 sm:top-full sm:mt-1.5 sm:w-[310px] sm:max-h-[min(460px,calc(100dvh-4rem-env(safe-area-inset-top)))] flex flex-col z-50 overflow-hidden rounded-[14px] ${classes.menu} ${classes.text}`}
+          >
+            <ModelPickerPanel
+              providerName={providerName}
+              config={config}
+              currentModel={currentModel}
+              onSelect={handleModelSelect}
+              onProfileSelect={handleProfileModelSelect}
+              onOpenSettings={handleOpenSettings}
+              onClose={closePicker}
+            />
+          </div>
+        </>
       )}
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+      {!onOpenSettings && (
+        <SettingsModal isOpen={localSettingsOpen} onClose={() => setLocalSettingsOpen(false)} />
+      )}
     </div>
   );
 });

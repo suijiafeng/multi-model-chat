@@ -44,10 +44,11 @@ interface ModalNotice {
 
 export interface SettingsModalProps {
   isOpen: boolean;
+  initialPane?: SettingsPane;
   onClose: () => void;
 }
 
-const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
+const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsModalProps) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
   const isHostedMode = isServerAccountSession();
@@ -76,6 +77,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
   const [backendActiveId, setBackendActiveId] = useState('');
   const [backendLoading, setBackendLoading] = useState(false);
   const [backendLoadError, setBackendLoadError] = useState('');
+  const [backendReloadTick, setBackendReloadTick] = useState(0);
 
   const selected = profiles.find((p) => p.id === selectedId) || null;
   const selectedBackend =
@@ -120,7 +122,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     const nextSelectedId = config.activeProfileId || nextProfiles[0]?.id || '';
     setProfiles(nextProfiles);
     setSelectedId(nextSelectedId);
-    setActivePane('provider');
+    setActivePane(initialPane);
     setContextTokens(config.contextTokens || 8000);
     setAutoCompress(Boolean(config.autoCompress));
     setCompressThreshold(config.compressThreshold ?? 0.8);
@@ -216,7 +218,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, backendReloadTick]);
 
   useEffect(() => {
     verifyAbortRef.current?.abort();
@@ -466,6 +468,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
   const addVendorProfile = (vendor: VendorPreset) => {
     const isOllamaVendor = vendor.providerType === 'ollama';
     const isAnthropicVendor = vendor.providerType === 'anthropic';
+    const vendorDisplayName = vendor.i18nKey ? t(vendor.i18nKey) : vendor.name;
     setNotice(null);
 
     if (isHostedMode) {
@@ -489,7 +492,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
           ...prev,
           {
             id,
-            name: vendor.name,
+            name: vendorDisplayName,
             provider: toProfileProvider(vendor.providerType),
             apiUrl: vendor.hostedApiUrl,
             apiKey: '',
@@ -549,7 +552,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
         ...prev,
         {
           id: vendor.id,
-          name: vendor.name,
+          name: vendorDisplayName,
           provider: toProfileProvider(vendor.providerType),
           apiFormat: vendor.apiFormat || '',
           apiUrl: vendor.apiUrl,
@@ -725,10 +728,13 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
     !isHostedMode && selected ? PROVIDER_PRESETS.find((p) => p.id === selected.id) : null;
   const providerChips = (isHostedMode ? backendProfiles : profiles).map((profile) => {
     const preset = !isHostedMode ? PROVIDER_PRESETS.find((p) => p.id === profile.id) : null;
+    const isLocalOllama =
+      profile.provider === 'ollama' || profile.id === 'ollama' || profile.id === 'vendor-ollama';
     return {
       id: profile.id,
       name: preset?.i18nKey ? t(preset.i18nKey) : profile.name || t('set.customProviderDefaultName'),
       hasKey: Boolean(profile.apiKey || profile.hasApiKey),
+      requiresKey: !isLocalOllama,
       enabledCount: profile.enabledModels?.length || (isHostedMode && profile.model ? 1 : 0),
     };
   });
@@ -831,6 +837,7 @@ const SettingsModal = ({ isOpen, onClose }: SettingsModalProps) => {
                 canDelete={isHostedMode ? backendProfiles.length > 1 : true}
                 disabled={isHostedMode && backendLoading}
                 loadError={isHostedMode ? backendLoadError : ''}
+                onRetryLoad={isHostedMode ? () => setBackendReloadTick((n) => n + 1) : undefined}
                 testState={testState}
                 testMessage={testMessage}
                 modelsLoading={modelsAutoLoading}
