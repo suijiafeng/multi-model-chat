@@ -29,9 +29,13 @@ const REASONING_PATTERNS: readonly RegExp[] = [
   /reasoner/i,
   /thinking/i,
   /qwq/i,
-  /claude-(?:3-7|sonnet-4|opus-4|4)/i,
+  /qwen3(?:-|:|\b)/i,
+  /claude-(?:3-7|sonnet-4|opus-4|haiku-4|4)/i,
   /gemini-(?:2\.5|3)/i,
   /gpt-[5-9]/i,
+  /gpt-oss/i,
+  /glm-(?:z1|4\.[5-9])/i,
+  /kimi-k2/i,
   /grok-[3-9].*mini/i,
 ];
 

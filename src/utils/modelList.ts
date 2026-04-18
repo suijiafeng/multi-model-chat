@@ -1,31 +1,23 @@
+import {
+  filterChatModels,
+  isNonChatModel,
+  isNonChatModelEntry,
+  filterChatModelEntries,
+  extractChatModelIdsFromPayload,
+} from '../../shared/llmProtocol';
+
 export {
   normalizeOpenAiUrls,
   usesMaxCompletionTokens,
   maskApiKey,
 } from '../../shared/llmProtocol';
 
-const NON_CHAT_PREFIX_RE =
-  /(?:^|\/)(?:whisper|tts(?:-|$)|dall-e|sora|omni-moderation|text-moderation|text-embedding|babbage|davinci|ada(?:-|$)|curie|gpt-image|image-generation)/i;
-const NON_CHAT_SUFFIX_RE = /(?:-|\/)(?:embedding|embed|rerank|reranker|transcribe|tts)\b/i;
-const REALTIME_RE = /realtime/i;
-
-export const isNonChatModel = (id: unknown): boolean => {
-  if (!id || typeof id !== 'string') return false;
-  return NON_CHAT_PREFIX_RE.test(id) || NON_CHAT_SUFFIX_RE.test(id) || REALTIME_RE.test(id);
-};
-
-export const filterChatModels = (ids: readonly unknown[] | undefined | null): string[] => {
-  const unique: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of ids || []) {
-    if (typeof raw !== 'string') continue;
-    const id = raw.trim();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    unique.push(id);
-  }
-  const chatOnly = unique.filter((id) => !isNonChatModel(id));
-  return chatOnly.length > 0 ? chatOnly : unique;
+export {
+  isNonChatModel,
+  isNonChatModelEntry,
+  filterChatModels,
+  filterChatModelEntries,
+  extractChatModelIdsFromPayload,
 };
 
 export const pickProbeModel = ({

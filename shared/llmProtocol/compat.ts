@@ -178,7 +178,10 @@ export const normalizeAnthropicUrls = (
   baseUrl: unknown
 ): { base: string; modelsUrl: string; messagesUrl: string } => {
   const { path, query } = splitUrlQuery(baseUrl);
-  const base = path.replace(/\/messages$/i, '');
+  let base = path.replace(/\/messages$/i, '');
+  if (/^https?:\/\/api\.anthropic\.com$/i.test(base)) {
+    base = `${base}/v1`;
+  }
   return {
     base: base ? `${base}${query}` : '',
     modelsUrl: base ? `${base}/models${query}` : '',
@@ -189,6 +192,15 @@ export const normalizeAnthropicUrls = (
 export const normalizeOllamaChatUrl = (baseUrl: unknown): string => {
   const base = String(baseUrl ?? '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
   return base ? `${base}/api/chat` : '';
+};
+
+export const normalizeOllamaModelsUrl = (baseUrl: unknown): string => {
+  const { path, query } = splitUrlQuery(baseUrl);
+  const base = path.replace(/\/(?:chat\/completions|api\/chat|api\/tags|models)$/i, '');
+  if (!base) return '';
+  if (/\/v1$/i.test(base)) return `${base}/models${query}`;
+  if (/:11434$/i.test(base)) return `${base}/v1/models${query}`;
+  return `${base}/models${query}`;
 };
 
 export const isSameOrigin = (urlA: unknown, urlB: unknown): boolean => {

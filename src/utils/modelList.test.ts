@@ -3,6 +3,7 @@ import {
   normalizeOpenAiUrls,
   isNonChatModel,
   filterChatModels,
+  extractChatModelIdsFromPayload,
   pickProbeModel,
   usesMaxCompletionTokens,
   maskApiKey,
@@ -54,6 +55,152 @@ describe('isNonChatModel & filterChatModels', () => {
 
   it('falls back to original deduped list when all ids look non-chat', () => {
     expect(filterChatModels(['custom-embed', 'custom-embed'])).toEqual(['custom-embed']);
+  });
+
+  it('filters non-chat models across all major API-key vendors without dropping real chat models', () => {
+    const rawVendorModels = [
+      // OpenAI
+      'gpt-4o',
+      'gpt-5-mini',
+      'o3-mini',
+      'gpt-4o-audio-preview',
+      'gpt-audio',
+      'gpt-image-1',
+      'chatgpt-image-latest',
+      'gpt-3.5-turbo-instruct',
+      'computer-use-preview',
+      'codex-mini-latest',
+      'o3-deep-research',
+      // Anthropic
+      'claude-sonnet-4-5',
+      'claude-opus-4-1',
+      // Gemini
+      'models/gemini-2.5-pro',
+      'models/gemini-2.5-flash',
+      'models/embedding-001',
+      'models/gemini-embedding-001',
+      'models/imagen-4.0-fast-generate-001',
+      'models/veo-3.0-generate-001',
+      'models/gemini-2.5-flash-native-audio-preview',
+      'models/gemini-2.5-flash-preview-tts',
+      'models/lyria-realtime-exp',
+      'models/aqa',
+      // Qwen / DashScope
+      'qwen-max',
+      'qwen3-235b-a22b',
+      'qwq-32b',
+      'wanx2.1-t2i-turbo',
+      'wan2.1-i2v-turbo',
+      'qwen-image-edit',
+      'cosyvoice-v2',
+      'paraformer-v2',
+      'sensevoice-v1',
+      'qwen3-asr-flash',
+      'qwen3-tts-flash',
+      'multimodal-embedding-v1',
+      'gte-rerank-v2',
+      // Zhipu GLM
+      'glm-4-plus',
+      'glm-4.5-air',
+      'cogview-4',
+      'cogvideox-2',
+      'embedding-3',
+      'rerank',
+      'glm-4-voice',
+      'glm-asr',
+      // xAI Grok
+      'grok-4',
+      'grok-3-mini',
+      'grok-2-vision-1212',
+      'grok-2-image-1212',
+      'grok-imagine-video',
+      // Moonshot Kimi
+      'kimi-k2-thinking',
+      'kimi-k2.5',
+      'moonshot-v1-128k',
+      // SiliconFlow
+      'Qwen/Qwen3-32B',
+      'Pro/deepseek-ai/DeepSeek-R1',
+      'zai-org/GLM-4.5',
+      'black-forest-labs/FLUX.1-dev',
+      'stabilityai/stable-diffusion-3-5-large',
+      'Kwai-Kolors/Kolors',
+      'Wan-AI/Wan2.1-T2V-14B',
+      'BAAI/bge-m3',
+      'BAAI/bge-reranker-v2-m3',
+      'Qwen/Qwen3-Embedding-8B',
+      'Qwen/Qwen3-Reranker-8B',
+      'FunAudioLLM/SenseVoiceSmall',
+      'FunAudioLLM/CosyVoice2-0.5B',
+      'fishaudio/fish-speech-1.5',
+      'IndexTeam/IndexTTS-2',
+      'MOSS-TTSD-v0.5',
+      // Groq
+      'llama-3.3-70b-versatile',
+      'qwen/qwen3-32b',
+      'openai/gpt-oss-120b',
+      'distil-whisper-large-v3-en',
+      'playai-tts-arabic',
+      'canopylabs/orpheus-v1-english',
+      'meta-llama/llama-guard-4-12b',
+      'meta-llama/llama-prompt-guard-2-86m',
+      // Ollama
+      'qwen3:8b',
+      'deepseek-r1:14b',
+      'nomic-embed-text:latest',
+      'mxbai-embed-large:latest',
+      'all-minilm:latest',
+      'bge-m3:latest',
+      'shieldgemma:latest',
+    ];
+
+    expect(filterChatModels(rawVendorModels)).toEqual([
+      'gpt-4o',
+      'gpt-5-mini',
+      'o3-mini',
+      'claude-sonnet-4-5',
+      'claude-opus-4-1',
+      'models/gemini-2.5-pro',
+      'models/gemini-2.5-flash',
+      'qwen-max',
+      'qwen3-235b-a22b',
+      'qwq-32b',
+      'glm-4-plus',
+      'glm-4.5-air',
+      'grok-4',
+      'grok-3-mini',
+      'grok-2-vision-1212',
+      'kimi-k2-thinking',
+      'kimi-k2.5',
+      'moonshot-v1-128k',
+      'Qwen/Qwen3-32B',
+      'Pro/deepseek-ai/DeepSeek-R1',
+      'zai-org/GLM-4.5',
+      'llama-3.3-70b-versatile',
+      'qwen/qwen3-32b',
+      'openai/gpt-oss-120b',
+      'qwen3:8b',
+      'deepseek-r1:14b',
+    ]);
+  });
+
+  it('extracts and filters models using upstream metadata and Ollama tags format', () => {
+    expect(
+      extractChatModelIdsFromPayload({
+        data: [
+          { id: 'vendor/chat-alpha', architecture: { output_modalities: ['text'] } },
+          { id: 'vendor/painter-v1', architecture: { output_modalities: ['image'] } },
+          { id: 'vendor/vector-v1', sub_type: 'embedding' },
+          { id: 'vendor/rank-v1', type: 'reranker' },
+        ],
+      })
+    ).toEqual(['vendor/chat-alpha']);
+
+    expect(
+      extractChatModelIdsFromPayload({
+        models: [{ name: 'qwen3:8b' }, { name: 'nomic-embed-text:latest' }],
+      })
+    ).toEqual(['qwen3:8b']);
   });
 });
 

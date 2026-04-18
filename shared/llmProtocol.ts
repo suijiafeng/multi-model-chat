@@ -17,6 +17,7 @@ export {
   normalizeCompat,
   normalizeCustomHeaders,
   normalizeOllamaChatUrl,
+  normalizeOllamaModelsUrl,
   normalizeOpenAiUrls,
   redactSecrets,
   usesMaxCompletionTokens,
@@ -24,3 +25,4 @@ export {
 export * from './llmProtocol/dialects.js';
 export * from './llmProtocol/builders.js';
 export * from './llmProtocol/retry.js';
+export * from './llmProtocol/modelFilter.js';
