@@ -7,7 +7,7 @@ import type {
 } from './types.js';
 
 const INCOMPAT_PARAM_RE =
-  /unsupported|unknown|unrecognized|not\s+(?:supported|allowed|permitted|accepted|valid)|unexpected|extra\s+(?:field|param|input)|invalid\s+param|does\s+not\s+support|doesn't\s+support|only\s+(?:the\s+)?default|only\s+supported\s+with|cannot\s+be\s+(?:set|used|modified|specified)|must\s+not\s+be\s+set|deprecated|not\s+enabled|incompatible|conflict|forbid|disallow/i;
+  /unsupported|unknown|unrecognized|not\s+(?:supported|allowed|permitted|accepted|valid)|unexpected|extra\s+(?:field|param|input)|invalid\s+(?:param|temperature|top_p|max_tokens|max_completion_tokens|reasoning_effort|thinking|enable_thinking|stream_options)|does\s+not\s+support|doesn't\s+support|only\s+(?:the\s+)?(?:default|\d+(?:\.\d+)?\s+is\s+allowed)|only\s+supported\s+with|cannot\s+be\s+(?:set|used|modified|specified)|must\s+not\s+be\s+set|deprecated|not\s+enabled|incompatible|conflict|forbid|disallow/i;
 
 const OPTIONAL_STRIP_ORDER = [
   'reasoning_effort',
@@ -18,8 +18,14 @@ const OPTIONAL_STRIP_ORDER = [
   'temperature',
 ] as const;
 
-const hasParamMention = (detail: string, param: string): boolean =>
-  new RegExp(`(?:^|[^a-z0-9_])${param}(?:$|[^a-z0-9_])`, 'i').test(detail);
+const toCamelCase = (param: string): string =>
+  param.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase());
+
+const hasParamMention = (detail: string, param: string): boolean => {
+  const camel = toCamelCase(param);
+  const pattern = camel !== param ? `(?:${param}|${camel})` : param;
+  return new RegExp(`(?:^|[^a-z0-9_])${pattern}(?:$|[^a-z0-9_])`, 'i').test(detail);
+};
 
 const extractMaxTokenCeiling = (detail: string): number | null => {
   const patterns = [

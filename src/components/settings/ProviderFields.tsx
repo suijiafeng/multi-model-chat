@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react';
 import { CheckCircle2, Loader2, XCircle, Zap } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../hooks';
+import { isNonChatModel } from '../../utils/modelList';
 import type { LlmProfile } from '../../types';
 import { Button, Input, PasswordInput, TagMultiSelect } from '../ui';
 
@@ -160,7 +161,9 @@ export const ProviderFields = ({
               model: vals.includes(profile.model) ? profile.model : vals[0] || '',
             });
           }}
-          options={(profile.models || []).map((m) => ({ value: m, label: m }))}
+          options={(profile.models || [])
+            .filter((m) => !isNonChatModel(m) || (profile.enabledModels || []).includes(m))
+            .map((m) => ({ value: m, label: m }))}
           onOpenChange={(open) => {
             if (open) onOpenModels?.();
           }}

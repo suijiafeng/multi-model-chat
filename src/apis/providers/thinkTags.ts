@@ -188,7 +188,12 @@ export const createSseThinkAdapter = (
       });
     }
 
-    const usage = isRecord(parsed.usage) ? parsed.usage : null;
+    const xGroq = isRecord(parsed.x_groq) ? parsed.x_groq : null;
+    const usage = isRecord(parsed.usage)
+      ? parsed.usage
+      : xGroq && isRecord(xGroq.usage)
+      ? xGroq.usage
+      : null;
     if (
       usage &&
       (typeof usage.prompt_tokens === 'number' ||

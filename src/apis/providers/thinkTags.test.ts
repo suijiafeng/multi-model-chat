@@ -124,7 +124,7 @@ describe('buildProviderThinkParams & buildSamplingParams & usage', () => {
     });
   });
 
-  it('emits usage metadata from SSE chunk', () => {
+  it('emits usage metadata from SSE chunk and Groq x_groq.usage fallback', () => {
     const { dataParser } = createSseThinkAdapter(() => {}, false);
     const res = dataParser({
       choices: [],
@@ -134,6 +134,17 @@ describe('buildProviderThinkParams & buildSamplingParams & usage', () => {
       {
         content: '',
         meta: { usage: { promptTokens: 120, completionTokens: 45, totalTokens: 165 } },
+      },
+    ]);
+
+    const groqRes = dataParser({
+      choices: [{ delta: {}, finish_reason: 'stop' }],
+      x_groq: { usage: { prompt_tokens: 55, completion_tokens: 28, total_tokens: 83 } },
+    });
+    expect(groqRes).toEqual([
+      {
+        content: '',
+        meta: { usage: { promptTokens: 55, completionTokens: 28, totalTokens: 83 } },
       },
     ]);
   });

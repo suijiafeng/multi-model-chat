@@ -24,6 +24,11 @@ describe('anthropic protocol helpers', () => {
       modelsUrl: 'https://api.anthropic.com/v1/models',
       messagesUrl: 'https://api.anthropic.com/v1/messages',
     });
+    expect(normalizeAnthropicUrls('https://api.anthropic.com')).toEqual({
+      base: 'https://api.anthropic.com/v1',
+      modelsUrl: 'https://api.anthropic.com/v1/models',
+      messagesUrl: 'https://api.anthropic.com/v1/messages',
+    });
   });
 
   it('extracts system prompt and converts vision base64 blocks', () => {
@@ -110,6 +115,23 @@ describe('anthropic protocol helpers', () => {
         'custom-secret-value-999'
       )
     ).toEqual({ content: '上游返回错误：bad key [REDACTED]', meta: { isError: true } });
+
+    expect(
+      parseAnthropicSseEvent(
+        { type: 'message_delta', delta: { stop_reason: 'refusal' }, usage: { output_tokens: 12 } },
+        state,
+        true
+      )
+    ).toEqual([
+      {
+        content: '',
+        meta: { usage: { promptTokens: 100, completionTokens: 12, totalTokens: 112 } },
+      },
+      {
+        content: '本次回复因触发平台内容安全策略被中止，请调整提问后重试。',
+        meta: { isError: true },
+      },
+    ]);
   });
 
   it('merges consecutive same-role messages, drops empty messages and leading assistant', () => {

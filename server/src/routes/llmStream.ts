@@ -165,12 +165,28 @@ export async function forwardStream(
         const d = isRecord(chunk.delta) ? chunk.delta : null;
         if (d?.type === 'thinking_delta') delta({ reasoning: d.thinking });
         if (d?.type === 'text_delta') delta({ content: d.text });
-      } else if (
-        chunk.type === 'message_delta' &&
-        isRecord(chunk.usage) &&
-        typeof chunk.usage.output_tokens === 'number'
-      ) {
-        usage(inputTokens, chunk.usage.output_tokens);
+      } else if (chunk.type === 'message_delta') {
+        const d = isRecord(chunk.delta) ? chunk.delta : null;
+        const stopReason = typeof d?.stop_reason === 'string' ? d.stop_reason : '';
+        if (stopReason) {
+          hasFinishReason = true;
+          send({
+            choices: [
+              {
+                delta: {},
+                finish_reason:
+                  stopReason === 'refusal'
+                    ? 'content_filter'
+                    : stopReason === 'max_tokens'
+                    ? 'length'
+                    : 'stop',
+              },
+            ],
+          });
+        }
+        if (isRecord(chunk.usage) && typeof chunk.usage.output_tokens === 'number') {
+          usage(inputTokens, chunk.usage.output_tokens);
+        }
       } else if (chunk.type === 'message_stop') {
         finished = true;
       }

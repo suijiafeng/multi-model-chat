@@ -1,5 +1,5 @@
 import { BaseProvider } from './base';
-import { getConfig } from '../../store/llmConfig';
+import { ensureKeyCacheReady, getConfig } from '../../store/llmConfig';
 import { formatHttpStatusError } from '../../utils/errorDisplay';
 import i18n from '../../locales/i18n';
 import {
@@ -32,7 +32,7 @@ export const parseAnthropicSseEvent = (
   state: AnthropicStreamState,
   thinkEnabled: boolean,
   apiKey = ''
-): ParsedStreamChunk | null => {
+): ParsedStreamChunk | ParsedStreamChunk[] | null => {
   if (!isRecord(parsed)) return null;
 
   if (parsed.type === 'error') {
@@ -65,20 +65,32 @@ export const parseAnthropicSseEvent = (
     return null;
   }
 
-  const usageObj = isRecord(parsed.usage) ? parsed.usage : null;
-  if (parsed.type === 'message_delta' && typeof usageObj?.output_tokens === 'number') {
-    const promptTokens = state.inputTokens || 0;
-    const completionTokens = usageObj.output_tokens;
-    return {
-      content: '',
-      meta: {
-        usage: {
-          promptTokens,
-          completionTokens,
-          totalTokens: promptTokens + completionTokens,
+  if (parsed.type === 'message_delta') {
+    const delta = isRecord(parsed.delta) ? parsed.delta : null;
+    const usageObj = isRecord(parsed.usage) ? parsed.usage : null;
+    const chunks: ParsedStreamChunk[] = [];
+    if (typeof usageObj?.output_tokens === 'number') {
+      const promptTokens = state.inputTokens || 0;
+      const completionTokens = usageObj.output_tokens;
+      chunks.push({
+        content: '',
+        meta: {
+          usage: {
+            promptTokens,
+            completionTokens,
+            totalTokens: promptTokens + completionTokens,
+          },
         },
-      },
-    };
+      });
+    }
+    if (delta?.stop_reason === 'refusal') {
+      chunks.push({
+        content: '本次回复因触发平台内容安全策略被中止，请调整提问后重试。',
+        meta: { isError: true },
+      });
+    }
+    if (chunks.length === 1) return chunks[0];
+    if (chunks.length > 1) return chunks;
   }
 
   return null;
@@ -92,6 +104,7 @@ export class AnthropicProvider extends BaseProvider {
   ): Promise<void> {
     const { messages, think, options = {} } = params;
     const thinkEnabled = Boolean(think);
+    await ensureKeyCacheReady();
     const config = getConfig();
     const requestedProfileId = typeof params.profileId === 'string' ? params.profileId.trim() : '';
     const requestedProfile = requestedProfileId

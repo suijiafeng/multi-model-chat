@@ -3,12 +3,22 @@ import { isAnthropicApi, normalizeAnthropicUrls } from '../../apis/providers/ant
 import {
   buildProtocolProbeBody,
   buildProviderHeaders,
+  extractChatModelIdsFromPayload,
   fetchJsonWithAdaptiveRetry,
+  isOllamaNativeUpstream,
   normalizeCompat,
+  normalizeOllamaModelsUrl,
   redactSecrets,
 } from '../../../shared/llmProtocol';
-import { normalizeOpenAiUrls, filterChatModels } from '../../utils/modelList';
-import { isRecord, type CompatConfig } from '../../types';
+import { normalizeOpenAiUrls } from '../../utils/modelList';
+import { sanitizeErrorDetail } from '../../utils/errorDisplay';
+import { type CompatConfig } from '../../types';
+
+const readUpstreamHttpError = async (res: Response, apiKey = ''): Promise<string> => {
+  const raw = (await res.text().catch(() => '')).trim();
+  const detail = sanitizeErrorDetail(redactSecrets(raw, apiKey));
+  return detail || `HTTP ${res.status}`;
+};
 
 export const fetchOpenAiModelIds = async (
   baseUrl: string,
@@ -18,8 +28,11 @@ export const fetchOpenAiModelIds = async (
   abortSignal?: AbortSignal
 ): Promise<string[]> => {
   const isAnthropic = isAnthropicApi(baseUrl, apiFormat);
+  const isOllama = !isAnthropic && isOllamaNativeUpstream(baseUrl, apiFormat);
   const modelsUrl = isAnthropic
     ? normalizeAnthropicUrls(baseUrl).modelsUrl
+    : isOllama
+    ? normalizeOllamaModelsUrl(baseUrl)
     : normalizeOpenAiUrls(baseUrl).modelsUrl;
   const headers = buildProviderHeaders({
     protocol: isAnthropic ? 'anthropic' : 'openai',
@@ -39,13 +52,12 @@ export const fetchOpenAiModelIds = async (
     }
     throw error;
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    const detail = await readUpstreamHttpError(res, apiKey);
+    throw new Error(detail === `HTTP ${res.status}` ? detail : `HTTP ${res.status}: ${detail}`);
+  }
   const data: unknown = await res.json();
-  const list = isRecord(data) && Array.isArray(data.data) ? data.data : [];
-  const ids = list
-    .map((m) => (isRecord(m) && typeof m.id === 'string' ? m.id : ''))
-    .filter(Boolean);
-  return filterChatModels(ids);
+  return extractChatModelIdsFromPayload(data);
 };
 
 export const probeModelCompletion = async (
@@ -77,19 +89,7 @@ export const probeModelCompletion = async (
   const timeout = AbortSignal.timeout(30000);
   const signal = abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout;
 
-  const readProbeError = async (res: Response): Promise<string> => {
-    let detail = `HTTP ${res.status}`;
-    try {
-      const data: unknown = await res.json();
-      if (isRecord(data)) {
-        const errObj = isRecord(data.error) ? data.error : null;
-        if (typeof errObj?.message === 'string' && errObj.message) detail = errObj.message;
-        else if (typeof data.message === 'string' && data.message) detail = data.message;
-      }
-    } catch {
-    }
-    return detail;
-  };
+  const readProbeError = (res: Response): Promise<string> => readUpstreamHttpError(res, apiKey);
 
   let result: Awaited<ReturnType<typeof fetchJsonWithAdaptiveRetry>>;
   try {

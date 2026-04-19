@@ -540,6 +540,54 @@ describe('official vendor dialect fixes & max_tokens clamping', () => {
     expect(clean).not.toContain('custom-secret-xyz');
     expect(clean).toContain('[REDACTED]');
   });
+
+  it('adapts Moonshot temperature=1 errors and xAI camelCase reasoningEffort errors', () => {
+    const moonshot = adaptRequestBodyOn400(
+      { model: 'kimi-k2.5', messages: [], stream: true, temperature: 0.7 },
+      400,
+      'invalid temperature: only 1 is allowed for this model'
+    );
+    expect(moonshot).toEqual({
+      body: { model: 'kimi-k2.5', messages: [], stream: true },
+      changed: true,
+      action: 'drop:temperature',
+    });
+
+    const xai = adaptRequestBodyOn400(
+      { model: 'grok-3', messages: [], stream: true, reasoning_effort: 'medium' },
+      400,
+      'Model grok-3 does not support parameter reasoningEffort'
+    );
+    expect(xai).toEqual({
+      body: { model: 'grok-3', messages: [], stream: true },
+      changed: true,
+      action: 'drop:reasoning_effort',
+    });
+  });
+
+  it('resolves SiliconFlow, Moonshot, Ollama URLs, and supportsReasoningEffort per vendor', async () => {
+    const { resolveDialect, normalizeOllamaModelsUrl, supportsReasoningEffort } = await import('../../../shared/llmProtocol');
+    expect(
+      resolveDialect({ apiUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen3-32B' })
+    ).toMatchObject({ id: 'siliconflow', thinkingFormat: 'enable_thinking', streamUsage: true });
+    expect(
+      resolveDialect({ apiUrl: 'https://api.moonshot.cn/v1', model: 'kimi-k2.5' })
+    ).toMatchObject({ id: 'moonshot', thinkingFormat: 'thinking_toggle', streamUsage: true });
+    expect(
+      resolveDialect({ apiUrl: 'https://relay.example.com/v1', model: 'o3-mini' })
+    ).toMatchObject({ thinkingFormat: 'reasoning_effort', tokenLimitParam: 'max_completion_tokens' });
+
+    expect(supportsReasoningEffort('thinking_budget')).toBe(true);
+    expect(supportsReasoningEffort('reasoning_effort')).toBe(true);
+    expect(supportsReasoningEffort('reasoning_effort_with_none')).toBe(true);
+    expect(supportsReasoningEffort('thinking_toggle')).toBe(false);
+    expect(supportsReasoningEffort('enable_thinking')).toBe(false);
+    expect(supportsReasoningEffort('ollama_think')).toBe(false);
+    expect(supportsReasoningEffort('none')).toBe(false);
+
+    expect(normalizeOllamaModelsUrl('http://localhost:11434')).toBe('http://localhost:11434/v1/models');
+    expect(normalizeOllamaModelsUrl('http://localhost:11434/v1')).toBe('http://localhost:11434/v1/models');
+  });
 });
 
 describe('isSameOrigin', () => {

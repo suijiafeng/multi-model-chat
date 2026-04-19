@@ -5,11 +5,13 @@ import {
   buildOpenAiChatBody,
   buildProtocolProbeBody,
   buildProviderHeaders,
+  extractChatModelIdsFromPayload,
   fetchJsonWithAdaptiveRetry,
   isAnthropicUpstream,
   isOllamaNativeUpstream,
   normalizeAnthropicUrls,
   normalizeOllamaChatUrl,
+  normalizeOllamaModelsUrl,
   normalizeOpenAiUrls,
   normalizeCompat,
   redactSecrets,
@@ -104,8 +106,11 @@ export const fetchUpstreamModels = async (
   compat: CompatConfig = {}
 ): Promise<void> => {
   const isAnthropic = isAnthropicUpstream(apiUrl, provider);
+  const isOllama = !isAnthropic && isOllamaNativeUpstream(apiUrl, provider);
   const url = isAnthropic
     ? normalizeAnthropicUrls(apiUrl).modelsUrl
+    : isOllama
+    ? normalizeOllamaModelsUrl(apiUrl)
     : normalizeOpenAiUrls(apiUrl.replace(/\/messages$/i, '')).modelsUrl;
   const headers = buildProviderHeaders({
     protocol: isAnthropic ? 'anthropic' : 'openai',
@@ -124,10 +129,7 @@ export const fetchUpstreamModels = async (
       return;
     }
     const data: unknown = await upstream.json();
-    const rawList = isRecord(data) && Array.isArray(data.data) ? data.data : [];
-    const ids = rawList
-      .map((m) => (isRecord(m) && typeof m.id === 'string' ? m.id : ''))
-      .filter(Boolean);
+    const ids = extractChatModelIdsFromPayload(data);
     res.json({ data: ids.map((id) => ({ id })) });
   } catch (error) {
     if (error instanceof UpstreamUrlError) {

@@ -73,8 +73,11 @@ export function parseErrorDisplay(
 const CONTEXT_LENGTH_RE =
   /context_length|maximum context|too many tokens|prompt is too long|token limit|range of input length|input length should be|上下文长度/i;
 
+const AUTH_RE =
+  /invalid.?api.?key|incorrect api key|api key not valid|api_key_invalid|invalid authentication|authentication_error|unauthorized/i;
+
 const QUOTA_RE =
-  /insufficient_quota|insufficient balance|credit balance is too low|arrearage|account is in good standing|requires more credits|billing|\b1113\b|余额不足|无可用资源包|欠费/i;
+  /insufficient_quota|insufficient balance|insufficient_balance|balance is insufficient|exceeded_current_quota|credit balance is too low|arrearage|account is in good standing|requires more credits|available credits|spending limit|credit limit|billing|\b1113\b|余额不足|无可用资源包|欠费/i;
 
 const CONTENT_FILTER_RE =
   /content_filter|content_management|data_?inspection_?failed|prohibited_content|recitation|harm_category|inappropriate content|moderation|flagged|safety|policy violation|blocked by|\b1301\b|敏感|安全限制|内容审核|内容安全策略/i;
@@ -175,6 +178,10 @@ export function formatHttpStatusError(status: number, rawBody = ''): string {
       ? '账户余额不足，请前往平台充值'
       : status === 400 && CONTENT_FILTER_RE.test(snippet)
       ? '内容触发模型安全策略限制'
+      : status === 400 && AUTH_RE.test(snippet)
+      ? 'API Key 无效或已过期，请到设置里检查密钥'
+      : status === 400 && /model_decommissioned|has been decommissioned/i.test(snippet)
+      ? '该模型已下线或不可用，请在设置中切换其他模型'
       : status === 400
       ? '请求参数不被当前模型支持，请检查模型配置或关闭思考/特殊参数'
       : status === 401
@@ -308,7 +315,7 @@ export function classifyError(
   } else if (/HTTP\s*429|\(429\)|\[429\]|rate.?limit|too many requests|resource_exhausted|过于频繁/i.test(raw)) {
     category = 'rateLimit';
   } else if (
-    /HTTP\s*404|\(404\)|model_not_found|not_found_error|does not exist|try pulling it first|no endpoints found|is not found|找不到对应的模型|未配置模型/i.test(
+    /HTTP\s*404|\(404\)|model_not_found|model_decommissioned|has been decommissioned|not_found_error|does not exist|try pulling it first|no endpoints found|is not found|找不到对应的模型|未配置模型|已下线/i.test(
       raw
     )
   ) {

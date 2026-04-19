@@ -66,6 +66,22 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
     streamUsage: false,
   },
   {
+    id: 'siliconflow',
+    match: ({ apiUrl }) => /api\.siliconflow\.cn/i.test(apiUrl),
+    thinkingFormat: ({ model }) =>
+      /qwen3|qwq|thinking|deepseek-v3\.[12]|glm-4\.[5-9]/i.test(String(model || ''))
+        ? 'enable_thinking'
+        : 'none',
+    streamUsage: true,
+  },
+  {
+    id: 'moonshot',
+    match: ({ apiUrl }) => /api\.moonshot\.cn/i.test(apiUrl),
+    thinkingFormat: ({ model }) =>
+      /kimi-k2\.5/i.test(String(model || '')) ? 'thinking_toggle' : 'none',
+    streamUsage: true,
+  },
+  {
     id: 'ollama',
     match: ({ apiUrl, provider }) => provider === 'ollama' || /:11434\b/.test(apiUrl),
     thinkingFormat: 'ollama_think',
@@ -75,13 +91,16 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   {
     id: 'openai-usage-known',
     match: ({ apiUrl }) =>
-      /openrouter\.ai|api\.moonshot\.cn|api\.siliconflow\.cn|api\.x\.ai|api\.groq\.com/i.test(
-        apiUrl
-      ),
+      /openrouter\.ai|api\.x\.ai|api\.groq\.com/i.test(apiUrl),
     thinkingFormat: 'none',
     streamUsage: true,
   },
 ];
+
+export const supportsReasoningEffort = (thinkingFormat: EffectiveThinkingFormat): boolean =>
+  thinkingFormat === 'thinking_budget' ||
+  thinkingFormat === 'reasoning_effort' ||
+  thinkingFormat === 'reasoning_effort_with_none';
 
 export const resolveDialect = ({
   apiUrl = '',
@@ -111,10 +130,17 @@ export const resolveDialect = ({
   const ctx: DialectContext = { apiUrl: safeUrl, provider, apiFormat, protocol: resolvedProtocol, model };
   const matched = PROVIDER_DIALECTS.find((entry) => entry.match(ctx)) || null;
 
-  const defaultThinking: EffectiveThinkingFormat =
-    typeof matched?.thinkingFormat === 'function'
+  const matchedThinking: EffectiveThinkingFormat | null = matched
+    ? typeof matched.thinkingFormat === 'function'
       ? matched.thinkingFormat(ctx)
-      : matched?.thinkingFormat || 'none';
+      : matched.thinkingFormat
+    : null;
+  const defaultThinking: EffectiveThinkingFormat =
+    matchedThinking && matchedThinking !== 'none'
+      ? matchedThinking
+      : resolvedProtocol === 'openai' && usesMaxCompletionTokens(model)
+      ? 'reasoning_effort'
+      : 'none';
   const defaultTokenParam: EffectiveTokenLimitParam =
     resolvedProtocol === 'anthropic'
       ? 'max_tokens'

@@ -227,6 +227,48 @@ describe('classifyError', () => {
         t
       )
     ).toMatchObject({ category: 'server', primaryAction: 'retry' });
+
+    // 8. SiliconFlow 403 balance is insufficient & Moonshot 429 exceeded_current_quota
+    expect(
+      classifyError(
+        formatHttpStatusError(403, '{"code":30001,"message":"Your account balance is insufficient. Please recharge."}'),
+        t
+      )
+    ).toMatchObject({ category: 'quota', primaryAction: 'settings' });
+    expect(
+      classifyError(
+        formatHttpStatusError(
+          429,
+          '{"error":{"message":"Your account is suspended due to insufficient balance","type":"exceeded_current_quota_error"}}'
+        ),
+        t
+      )
+    ).toMatchObject({ category: 'quota', primaryAction: 'settings' });
+
+    // 9. xAI 429 available credits & 400 invalid API key
+    expect(
+      classifyError(
+        formatHttpStatusError(
+          429,
+          '{"code":"Some resource has been exhausted","error":"Your team has either used all available credits or reached its monthly spending limit."}'
+        ),
+        t
+      )
+    ).toMatchObject({ category: 'quota', primaryAction: 'settings' });
+    const xai400Auth = formatHttpStatusError(400, '{"error":"Incorrect API key provided: xai-badsecret123456"}');
+    expect(xai400Auth).toContain('API Key 无效或已过期');
+    expect(xai400Auth).not.toContain('xai-badsecret123456');
+
+    // 10. Groq 400 model_decommissioned
+    expect(
+      classifyError(
+        formatHttpStatusError(
+          400,
+          '{"error":{"message":"The model llama3-70b-8192 has been decommissioned","type":"invalid_request_error","code":"model_decommissioned"}}'
+        ),
+        t
+      )
+    ).toMatchObject({ category: 'modelNotFound', primaryAction: 'settings' });
   });
 
   it('返回语义 tone、状态码徽标与切换模型建议', () => {
