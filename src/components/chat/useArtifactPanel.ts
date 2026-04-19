@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { extractArtifactsFromText } from '../../utils/artifacts';
+import { ARTIFACT_PANEL_MIN_WIDTH, extractArtifactsFromText } from '../../utils/artifacts';
+import { readStorage, removeStorage, writeStorage } from '../../utils/storage';
 import type { ArtifactItem, ChatMessage } from '../../types';
+
+const ARTIFACT_WIDTH_STORAGE_KEY = 'artifact_panel_width';
+
+const readSavedArtifactWidth = (): number | null => {
+  const raw = readStorage(ARTIFACT_WIDTH_STORAGE_KEY);
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= ARTIFACT_PANEL_MIN_WIDTH ? parsed : null;
+};
 
 interface ReadingAnchor {
   sessionId: string | undefined;
@@ -26,7 +36,23 @@ export const useArtifactPanel = ({
   const [activeArtifactId, setActiveArtifactId] = useState<string | null>(null);
   const [manualArtifact, setManualArtifact] = useState<ArtifactItem | null>(null);
   const [isArtifactWide, setIsArtifactWide] = useState(false);
+  const [artifactWidth, setArtifactWidthState] = useState<number | null>(readSavedArtifactWidth);
   const [panelFullscreen, setPanelFullscreen] = useState(false);
+
+  const setArtifactWidth = useCallback((nextWidth: number, persist = true) => {
+    const rounded = Math.round(nextWidth);
+    setArtifactWidthState(rounded);
+    setIsArtifactWide(false);
+    if (persist) {
+      writeStorage(ARTIFACT_WIDTH_STORAGE_KEY, String(rounded));
+    }
+  }, []);
+
+  const resetArtifactWidth = useCallback(() => {
+    setArtifactWidthState(null);
+    setIsArtifactWide(false);
+    removeStorage(ARTIFACT_WIDTH_STORAGE_KEY);
+  }, []);
   const dismissedArtifactsRef = useRef(new Set<string>());
   const autoOpenedArtifactsRef = useRef(new Set<string>());
   const panelAnchorRef = useRef<ReadingAnchor | null>(null);
@@ -182,6 +208,9 @@ export const useArtifactPanel = ({
     previewOpen,
     isArtifactWide,
     setIsArtifactWide,
+    artifactWidth,
+    setArtifactWidth,
+    resetArtifactWidth,
     panelFullscreen,
     setPanelFullscreen,
     rememberReadingPosition,

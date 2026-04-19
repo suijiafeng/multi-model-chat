@@ -22,6 +22,7 @@ import {
   isSupportedFile,
 } from '../utils/attachments';
 import { isLikelyVisionModel, isLikelyReasoningModel } from '../utils/modelCapabilities';
+import { resolveDialect, supportsReasoningEffort } from '../../shared/llmProtocol';
 import { toast } from '../utils/toast';
 import Sidebar from './Sidebar';
 import ChatMessage from './ChatMessage';
@@ -74,11 +75,23 @@ const ChatInterface = () => {
   const currentModel = resolveCurrentModel();
   const thinkEnabled = Boolean(llmConfig.think);
   const reasoningEffort = llmConfig.reasoningEffort || 'medium';
-  const { customGroups, flatModels, providerCount, loaded: modelsLoaded } = useAvailableModels({
+  const { customGroups, flatModels, activeProfileId, providerCount, loaded: modelsLoaded } = useAvailableModels({
     providerName,
     config: llmConfig,
     enabled: true,
   });
+
+  const showReasoningEffort = useMemo(() => {
+    const activeGroup = customGroups?.find((g) => g.id === activeProfileId);
+    const dialect = resolveDialect({
+      apiUrl: activeGroup?.apiUrl || llmConfig.apiUrl || '',
+      provider: activeGroup?.provider || '',
+      apiFormat: activeGroup?.apiFormat || '',
+      model: currentModel,
+      compat: activeGroup?.compat || {},
+    });
+    return supportsReasoningEffort(dialect.thinkingFormat);
+  }, [customGroups, activeProfileId, llmConfig.apiUrl, currentModel]);
 
   const hasUsableModel = useMemo(() => {
     if (customGroups && customGroups.length > 0) return true;
@@ -263,6 +276,9 @@ const ChatInterface = () => {
     previewOpen,
     isArtifactWide,
     setIsArtifactWide,
+    artifactWidth,
+    setArtifactWidth,
+    resetArtifactWidth,
     panelFullscreen,
     setPanelFullscreen,
     rememberReadingPosition,
@@ -877,6 +893,7 @@ const ChatInterface = () => {
                         onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
                         thinkEnabled={thinkEnabled}
                         nonReasoningThinkHint={Boolean(currentModel) && !isLikelyReasoningModel(currentModel)}
+                        showReasoningEffort={showReasoningEffort}
                         reasoningEffort={reasoningEffort}
                         onToggleThink={handleToggleThink}
                         onChangeReasoningEffort={handleChangeReasoningEffort}
@@ -1055,6 +1072,7 @@ const ChatInterface = () => {
               onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}
               thinkEnabled={thinkEnabled}
               nonReasoningThinkHint={Boolean(currentModel) && !isLikelyReasoningModel(currentModel)}
+              showReasoningEffort={showReasoningEffort}
               reasoningEffort={reasoningEffort}
               onToggleThink={handleToggleThink}
               onChangeReasoningEffort={handleChangeReasoningEffort}
@@ -1113,10 +1131,20 @@ const ChatInterface = () => {
           onClose={closeArtifactPanel}
           drawerOpen={drawerOpen}
           fullscreen={panelFullscreen}
-          isWide={isArtifactWide}
+          isWide={isArtifactWide || artifactWidth != null}
           onToggleWide={() => {
             rememberReadingPosition();
-            setIsArtifactWide((w) => !w);
+            if (artifactWidth != null || isArtifactWide) {
+              resetArtifactWidth();
+            } else {
+              setIsArtifactWide(true);
+            }
+          }}
+          customWidth={artifactWidth}
+          onResizeWidth={setArtifactWidth}
+          onResetWidth={() => {
+            rememberReadingPosition();
+            resetArtifactWidth();
           }}
         />
       )}

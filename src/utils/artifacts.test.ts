@@ -6,6 +6,8 @@ import {
   inferArtifactTitle,
   extractArtifactsFromText,
   buildHtmlSrcDoc,
+  getArtifactPanelBounds,
+  clampArtifactPanelWidth,
 } from './artifacts';
 
 describe('artifacts utils', () => {
@@ -117,6 +119,15 @@ describe('artifacts utils', () => {
     const withViewport = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>Hi</body></html>';
     const wrappedWithViewport = buildHtmlSrcDoc(withViewport);
     expect(wrappedWithViewport.match(/name="viewport"/gi)).toHaveLength(1);
+  });
+
+  it('clamps resizable artifact panel width to safe min/max bounds', () => {
+    expect(getArtifactPanelBounds(1192)).toEqual({ min: 360, max: 772 });
+    expect(getArtifactPanelBounds(1800)).toEqual({ min: 360, max: 1380 });
+    expect(clampArtifactPanelWidth(200, 1192)).toBe(360);
+    expect(clampArtifactPanelWidth(640.4, 1192)).toBe(640);
+    expect(clampArtifactPanelWidth(1100, 1192)).toBe(772);
+    expect(clampArtifactPanelWidth(Number.NaN, 1192)).toBe(360);
   });
 
   it('injects CSP into SVG srcDoc to block external beacons', async () => {

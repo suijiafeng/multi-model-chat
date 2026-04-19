@@ -33,9 +33,12 @@ import { hasOpenTopLayer } from '../utils/topLayer';
 import { inferCodeFilename } from '../utils/modelCapabilities';
 import { downloadBlob } from '../utils/download';
 import {
+  ARTIFACT_PANEL_MIN_WIDTH,
   isPreviewableKind,
   buildHtmlSrcDoc,
   buildSvgSrcDoc,
+  getArtifactPanelBounds,
+  clampArtifactPanelWidth,
 } from '../utils/artifacts';
 import type { ArtifactItem } from '../types';
 
@@ -142,6 +145,9 @@ export interface ArtifactPanelProps {
   fullscreen?: boolean;
   isWide?: boolean;
   onToggleWide?: () => void;
+  customWidth?: number | null;
+  onResizeWidth?: (width: number, persist?: boolean) => void;
+  onResetWidth?: () => void;
 }
 
 const ArtifactPanel = ({
@@ -153,6 +159,9 @@ const ArtifactPanel = ({
   fullscreen = false,
   isWide = false,
   onToggleWide,
+  customWidth = null,
+  onResizeWidth,
+  onResetWidth,
 }: ArtifactPanelProps) => {
   const { isDark, classes } = useTheme();
   const { t } = useLanguage();
@@ -171,8 +180,164 @@ const ArtifactPanel = ({
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const asideRef = useRef<HTMLElement | null>(null);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startWidth: number;
+    availableSpace: number;
+    latestWidth: number;
+  } | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [bounds, setBounds] = useState<{ min: number; max: number }>({
+    min: ARTIFACT_PANEL_MIN_WIDTH,
+    max: 960,
+  });
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   const prevArtifactIdRef = useRef(artifact?.id);
   const prevCompleteRef = useRef(artifact?.isComplete);
+
+  const measureAvailableSpace = () => {
+    const aside = asideRef.current;
+    if (!aside) return typeof window !== 'undefined' ? window.innerWidth : 1200;
+    const prev = aside.previousElementSibling;
+    if (prev instanceof HTMLElement) {
+      return prev.getBoundingClientRect().width + aside.getBoundingClientRect().width;
+    }
+    return aside.parentElement?.clientWidth || window.innerWidth;
+  };
+
+  useEffect(() => {
+    if (fullscreen || !artifact) return undefined;
+    const syncBounds = () => {
+      const aside = asideRef.current;
+      if (!aside) return;
+      const available = measureAvailableSpace();
+      const nextBounds = getArtifactPanelBounds(available);
+      setBounds((prev) =>
+        prev.min === nextBounds.min && prev.max === nextBounds.max ? prev : nextBounds
+      );
+      setMeasuredWidth(Math.round(aside.getBoundingClientRect().width));
+      if (customWidth != null && (customWidth > nextBounds.max || customWidth < nextBounds.min)) {
+        onResizeWidth?.(clampArtifactPanelWidth(customWidth, available));
+      }
+    };
+    syncBounds();
+    const target = asideRef.current?.parentElement;
+    let observer: ResizeObserver | null = null;
+    if (target && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(syncBounds);
+      observer.observe(target);
+    }
+    window.addEventListener('resize', syncBounds);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', syncBounds);
+    };
+  }, [fullscreen, artifact, customWidth, onResizeWidth]);
+
+  useEffect(() => {
+    if (!isDragging) return undefined;
+    const bodyStyle = document.body.style as CSSStyleDeclaration & { webkitUserSelect?: string };
+    const prevCursor = bodyStyle.cursor;
+    const prevUserSelect = bodyStyle.userSelect;
+    const prevWebkitUserSelect = bodyStyle.webkitUserSelect;
+    bodyStyle.cursor = 'col-resize';
+    bodyStyle.userSelect = 'none';
+    bodyStyle.webkitUserSelect = 'none';
+    return () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      bodyStyle.cursor = prevCursor;
+      bodyStyle.userSelect = prevUserSelect;
+      bodyStyle.webkitUserSelect = prevWebkitUserSelect;
+    };
+  }, [isDragging]);
+
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || fullscreen || !onResizeWidth || !asideRef.current) return;
+    e.preventDefault();
+    const startWidth = asideRef.current.getBoundingClientRect().width;
+    const availableSpace = measureAvailableSpace();
+    setBounds(getArtifactPanelBounds(availableSpace));
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startWidth,
+      availableSpace,
+      latestWidth: Math.round(startWidth),
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+  };
+
+  const handleResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !onResizeWidth) return;
+    const delta = drag.startX - e.clientX;
+    const nextWidth = clampArtifactPanelWidth(drag.startWidth + delta, drag.availableSpace);
+    drag.latestWidth = nextWidth;
+    if (rafIdRef.current === null) {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        const latest = dragStateRef.current?.latestWidth;
+        if (typeof latest === 'number') {
+          setMeasuredWidth(latest);
+          onResizeWidth(latest, false);
+        }
+      });
+    }
+  };
+
+  const endResizeDrag = (e?: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag) return;
+    if (e && drag.pointerId !== e.pointerId) return;
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    const finalWidth = drag.latestWidth;
+    dragStateRef.current = null;
+    setIsDragging(false);
+    setMeasuredWidth(finalWidth);
+    onResizeWidth?.(finalWidth, true);
+  };
+
+  const handleResizeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (fullscreen || !onResizeWidth) return;
+    const availableSpace = measureAvailableSpace();
+    const currentBounds = getArtifactPanelBounds(availableSpace);
+    const current =
+      customWidth ?? measuredWidth ?? Math.round(asideRef.current?.getBoundingClientRect().width || 560);
+    const step = e.shiftKey ? 64 : 24;
+
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const next = clampArtifactPanelWidth(current + step, availableSpace);
+      setMeasuredWidth(next);
+      onResizeWidth(next);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = clampArtifactPanelWidth(current - step, availableSpace);
+      setMeasuredWidth(next);
+      onResizeWidth(next);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setMeasuredWidth(currentBounds.min);
+      onResizeWidth(currentBounds.min);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setMeasuredWidth(currentBounds.max);
+      onResizeWidth(currentBounds.max);
+    } else if (e.key === 'Enter' || e.key === '0') {
+      e.preventDefault();
+      onResetWidth?.();
+    }
+  };
 
   useLayoutEffect(() => {
     if (fullscreen && !drawerOpen) closeRef.current?.focus({ preventScroll: true });
@@ -312,19 +477,67 @@ const ArtifactPanel = ({
     return <CodeSourceView code={artifact.code} lang={artifact.lang} wrapped={wrapped} />;
   };
 
+  const canDragResize = !fullscreen && Boolean(onResizeWidth);
+  const appliedWidth =
+    !fullscreen && customWidth != null
+      ? Math.max(bounds.min, Math.min(customWidth, bounds.max))
+      : null;
+
   return (
     <aside
+      ref={asideRef}
       id="artifact-panel"
       role={fullscreen ? 'dialog' : undefined}
       aria-modal={fullscreen || undefined}
       aria-label={artifact.title}
+      style={appliedWidth != null ? { width: `${appliedWidth}px` } : undefined}
       {...(drawerOpen ? ({ inert: '' } as Record<string, string>) : {})}
       className={`fixed inset-0 h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] z-50 flex flex-col lg:relative lg:inset-auto lg:h-auto lg:pt-0 lg:pb-0 lg:z-20 lg:border-l shrink-0 ${
-        isWide
-          ? 'lg:w-[66%] lg:max-w-[min(1080px,calc(100%_-_440px))]'
-          : 'lg:w-[46%] xl:w-[48%] lg:min-w-[380px] lg:max-w-[780px]'
-      } ${classes.bg} ${classes.hairline} ${classes.themeTransition}`}
+        appliedWidth != null
+          ? ''
+          : isWide
+            ? 'lg:w-[66%] lg:max-w-[min(1080px,calc(100%_-_440px))]'
+            : 'lg:w-[46%] xl:w-[48%] lg:min-w-[380px] lg:max-w-[780px]'
+      } ${classes.bg} ${classes.hairline} ${isDragging ? '' : classes.themeTransition}`}
     >
+      {canDragResize && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('artifactResizeHandle')}
+          aria-valuemin={bounds.min}
+          aria-valuemax={bounds.max}
+          aria-valuenow={appliedWidth ?? measuredWidth ?? bounds.min}
+          tabIndex={0}
+          title={t('artifactResizeHandle')}
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={endResizeDrag}
+          onPointerCancel={endResizeDrag}
+          onLostPointerCapture={endResizeDrag}
+          onDoubleClick={() => onResetWidth?.()}
+          onKeyDown={handleResizeKeyDown}
+          style={{ touchAction: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
+          className={`group/resize hidden lg:flex absolute inset-y-0 -left-1.5 z-30 w-3 cursor-col-resize items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)]`}
+        >
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none h-full w-0.5 transition-colors duration-150 ${
+              isDragging
+                ? 'bg-[color:var(--accent)]'
+                : 'bg-transparent group-hover/resize:bg-[color:var(--accent)]/55 group-focus-visible/resize:bg-[color:var(--accent)]/70'
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute h-8 w-1 rounded-full transition-opacity duration-150 ${
+              isDragging
+                ? 'opacity-100 bg-[color:var(--accent)]'
+                : 'opacity-0 group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100 bg-[color:var(--accent)]/80'
+            }`}
+          />
+        </div>
+      )}
       <div
         className={`h-14 px-2 sm:px-3 flex items-center justify-between gap-1 sm:gap-2 border-b shrink-0 ${classes.panel} ${classes.hairline}`}
       >
@@ -526,7 +739,7 @@ const ArtifactPanel = ({
         id="artifact-content"
         role={previewable ? 'tabpanel' : undefined}
         aria-labelledby={previewable ? `artifact-${effectiveTab}` : undefined}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className={`min-h-0 flex-1 overflow-y-auto ${isDragging ? 'pointer-events-none select-none' : ''}`}
       >
         {effectiveTab === 'preview' ? (
           renderPreview()

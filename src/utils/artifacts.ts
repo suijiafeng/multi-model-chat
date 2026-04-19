@@ -242,6 +242,24 @@ ${html}
 </html>`;
 }
 
+export const ARTIFACT_PANEL_MIN_WIDTH = 360;
+export const ARTIFACT_PANEL_MIN_CHAT_WIDTH = 420;
+export const ARTIFACT_PANEL_MAX_RATIO = 0.78;
+
+export function getArtifactPanelBounds(availableSpace: number): { min: number; max: number } {
+  const safeSpace = Number.isFinite(availableSpace) && availableSpace > 0 ? availableSpace : 1024;
+  const maxByChat = Math.floor(safeSpace - ARTIFACT_PANEL_MIN_CHAT_WIDTH);
+  const maxByRatio = Math.floor(safeSpace * ARTIFACT_PANEL_MAX_RATIO);
+  const max = Math.max(ARTIFACT_PANEL_MIN_WIDTH, Math.min(maxByChat, maxByRatio));
+  return { min: ARTIFACT_PANEL_MIN_WIDTH, max };
+}
+
+export function clampArtifactPanelWidth(widthPx: number, availableSpace: number): number {
+  const { min, max } = getArtifactPanelBounds(availableSpace);
+  if (!Number.isFinite(widthPx)) return min;
+  return Math.round(Math.max(min, Math.min(widthPx, max)));
+}
+
 export function buildSvgSrcDoc(rawSvg = '', isDark = false): string {
   const bg = isDark ? '#22201d' : '#e9e3d8';
   const color = isDark ? '#e3dfd6' : '#1f1d1a';
