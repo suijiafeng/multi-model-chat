@@ -607,6 +607,8 @@ const components: Components = {
 
 const componentsTyping: Components = { ...components, pre: buildPre(true) };
 const componentsStatic: Components = { ...components, pre: buildPre(false) };
+const REHYPE_PLUGINS_STATIC: PluggableList = [rehypeKatex, rehypeHighlightLite];
+const REHYPE_PLUGINS_TYPING: PluggableList = [rehypeKatex];
 
 export interface MarkdownContentProps {
   content: string;
@@ -626,7 +628,7 @@ const MarkdownContent = ({ content, isTyping, blockIndexOffset = 0 }: MarkdownCo
     <div className="markdown-body min-w-0 max-w-full break-words text-inherit leading-7">
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
-        rehypePlugins={[rehypeKatex, rehypeHighlightLite]}
+        rehypePlugins={isTyping ? REHYPE_PLUGINS_TYPING : REHYPE_PLUGINS_STATIC}
         components={isTyping ? componentsTyping : componentsStatic}
       >
         {content}

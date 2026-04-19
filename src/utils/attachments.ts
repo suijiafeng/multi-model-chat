@@ -63,9 +63,15 @@ export const readImageFile = async (file: File): Promise<ImageAttachment> => {
     canvas.width = Math.max(1, Math.round(img.width * scale));
     canvas.height = Math.max(1, Math.round(img.height * scale));
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('无法创建图片压缩画布');
+    if (!ctx) {
+      canvas.width = 0;
+      canvas.height = 0;
+      throw new Error('无法创建图片压缩画布');
+    }
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const latestUrl = canvas.toDataURL('image/jpeg', step.quality);
+    canvas.width = 0;
+    canvas.height = 0;
     if (estimateDataUrlBytes(latestUrl) <= IMAGE_MAX_DATA_URL_BYTES) {
       return { dataUrl: latestUrl, name: file.name };
     }
@@ -78,19 +84,29 @@ const extractPdfText = async (file: File): Promise<string> => {
   const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
 
-  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
-  const parts: string[] = [];
-  let total = 0;
-  for (let i = 1; i <= doc.numPages && total < FILE_TEXT_LIMIT; i++) {
-    const page = await doc.getPage(i);
-    const content = await page.getTextContent();
-    const text = content.items
-      .map((item) => ('str' in item ? item.str : ''))
-      .join(' ');
-    parts.push(text);
-    total += text.length;
+  const loadingTask = pdfjs.getDocument({ data: await file.arrayBuffer() });
+  try {
+    const doc = await loadingTask.promise;
+    const parts: string[] = [];
+    let total = 0;
+    for (let i = 1; i <= doc.numPages && total < FILE_TEXT_LIMIT; i++) {
+      const page = await doc.getPage(i);
+      try {
+        const content = await page.getTextContent();
+        const text = content.items
+          .map((item) => ('str' in item ? item.str : ''))
+          .join(' ');
+        parts.push(text);
+        total += text.length;
+      } finally {
+        page.cleanup();
+      }
+    }
+    await doc.cleanup().catch(() => {});
+    return parts.join('\n\n');
+  } finally {
+    await loadingTask.destroy().catch(() => {});
   }
-  return parts.join('\n\n');
 };
 
 export const readAttachmentFile = async (file: File): Promise<FileAttachment> => {
@@ -120,6 +136,8 @@ export const composeTextWithAttachments = (
   return `${fileBlocks}\n\n${text}`;
 };
 
+export const HISTORICAL_ATTACHMENT_INLINE_LIMIT = 2000;
+
 export const buildUserContent = (
   text: string,
   images?: readonly ImageAttachment[],
@@ -131,6 +149,33 @@ export const buildUserContent = (
     { type: 'text', text: fullText },
     ...images.map((img): OpenAiContentPart => ({ type: 'image_url', image_url: { url: img.dataUrl } })),
   ];
+};
+
+export const buildHistoricalUserContent = (
+  text: string,
+  images?: readonly ImageAttachment[],
+  attachments?: readonly FileAttachment[]
+): string => {
+  const blocks: string[] = [];
+  if (attachments?.length) {
+    for (const a of attachments) {
+      if ((a.textContent?.length || 0) <= HISTORICAL_ATTACHMENT_INLINE_LIMIT) {
+        blocks.push(
+          `[附件文件: ${a.name}${a.truncated ? '（内容过长已截断）' : ''}]\n"""\n${a.textContent}\n"""`
+        );
+      } else {
+        blocks.push(
+          `[此前上传的附件: ${a.name}（${formatFileSize(a.size)}，已在前文读取，此处省略原文以节省上下文）]`
+        );
+      }
+    }
+  }
+  if (images?.length) {
+    const names = images.map((img, idx) => img.name || `image-${idx + 1}`).join(', ');
+    blocks.push(`[此前上传的图片: ${names}（已省略原图以节省上下文）]`);
+  }
+  if (text.trim()) blocks.push(text);
+  return blocks.join('\n\n');
 };
 
 export const contentToText = (content: string | readonly OpenAiContentPart[] | unknown): string => {

@@ -1,4 +1,4 @@
-import { buildUserContent } from '../utils/attachments';
+import { buildHistoricalUserContent, buildUserContent } from '../utils/attachments';
 import i18n from '../locales/i18n';
 import type { ChatMessage, ConversationMessage, TokenUsage } from '../types';
 import {
@@ -108,19 +108,33 @@ export const messagesReducer = (state: ChatMessage[], action: MessagesAction): C
   }
 };
 
-export const toConversation = (msgs: ChatMessage[] | null | undefined): ConversationMessage[] =>
-  (msgs || [])
-    .filter((msg) => msg && !msg.isError)
-    .map<ConversationMessage>((msg) =>
-      msg.isUser
-        ? { role: 'user', content: buildUserContent(msg.text, msg.images, msg.attachments) }
-        : { role: 'assistant', content: msg.text }
-    )
+export const RECENT_FULL_MEDIA_USER_TURNS = 2;
+
+export const toConversation = (msgs: ChatMessage[] | null | undefined): ConversationMessage[] => {
+  const valid = (msgs || []).filter((msg) => msg && !msg.isError);
+  let totalUserTurns = 0;
+  for (const msg of valid) {
+    if (msg.isUser) totalUserTurns += 1;
+  }
+  let seenUserTurns = 0;
+  return valid
+    .map<ConversationMessage>((msg) => {
+      if (!msg.isUser) return { role: 'assistant', content: msg.text };
+      seenUserTurns += 1;
+      const keepFullMedia = totalUserTurns - seenUserTurns < RECENT_FULL_MEDIA_USER_TURNS;
+      return {
+        role: 'user',
+        content: keepFullMedia
+          ? buildUserContent(msg.text, msg.images, msg.attachments)
+          : buildHistoricalUserContent(msg.text, msg.images, msg.attachments),
+      };
+    })
     .filter((msg) =>
       typeof msg.content === 'string'
         ? msg.content.trim().length > 0
         : Array.isArray(msg.content) && msg.content.length > 0
     );
+};
 
 export const buildContinueConversation = (
   msgs: ChatMessage[],

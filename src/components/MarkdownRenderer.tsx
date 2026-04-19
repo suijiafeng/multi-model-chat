@@ -8,6 +8,7 @@ const MarkdownContent = React.lazy(loadContent);
 void loadContent();
 
 const SPLIT_THRESHOLD = 1500;
+export const MAX_RICH_MARKDOWN_CHARS = 120_000;
 
 const PlainText = ({ content, isTyping }: { content: string; isTyping: boolean }) => (
   <div className="whitespace-pre-wrap break-words text-inherit leading-7">
@@ -39,6 +40,9 @@ const MarkdownRenderer = ({ content, isTyping = false }: MarkdownRendererProps) 
   );
 
   if (!content) return null;
+  if (content.length > MAX_RICH_MARKDOWN_CHARS) {
+    return <PlainText content={content} isTyping={isTyping} />;
+  }
 
   return (
     <ErrorBoundary

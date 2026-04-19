@@ -98,6 +98,48 @@ describe('conversation helpers & stale request guard', () => {
     expect(withSystemPrompt(conv, '   ')).toBe(conv);
   });
 
+  it('compacts older user images and large attachments while keeping recent 2 user turns intact', () => {
+    const bigText = 'x'.repeat(3000);
+    const smallText = 'const a = 1;';
+    const conv = toConversation([
+      userMsg({
+        id: 'u1',
+        text: '看这张图和大文件',
+        images: [{ name: 'old.png', dataUrl: 'data:image/png;base64,AAA' }],
+        attachments: [
+          { name: 'big.log', size: 4096, kind: 'text', textContent: bigText, truncated: false },
+          { name: 'tiny.ts', size: 12, kind: 'text', textContent: smallText, truncated: false },
+        ],
+      }),
+      aiMsg({ id: 'a1', text: '已分析' }),
+      userMsg({
+        id: 'u2',
+        text: '最近倒数第二轮图片',
+        images: [{ name: 'recent1.png', dataUrl: 'data:image/png;base64,BBB' }],
+      }),
+      aiMsg({ id: 'a2', text: '好的' }),
+      userMsg({
+        id: 'u3',
+        text: '最新一轮大附件',
+        attachments: [{ name: 'latest.ts', size: 4096, kind: 'text', textContent: bigText, truncated: false }],
+      }),
+    ]);
+
+    // Older turn u1: image Base64 dropped & >2000-char attachment replaced with placeholder, small attachment kept
+    expect(typeof conv[0].content).toBe('string');
+    const oldContent = String(conv[0].content);
+    expect(oldContent).toContain('old.png');
+    expect(oldContent).not.toContain('data:image/png;base64,AAA');
+    expect(oldContent).toContain('big.log');
+    expect(oldContent).not.toContain(bigText);
+    expect(oldContent).toContain(smallText);
+
+    // Recent turn u2: keeps full image_url payload
+    expect(Array.isArray(conv[2].content)).toBe(true);
+    // Latest turn u3: keeps full attachment body
+    expect(String(conv[4].content)).toContain(bigText);
+  });
+
   it('detects stale session requests by cancelled, version, or session id', () => {
     expect(
       isStaleSessionRequest({
