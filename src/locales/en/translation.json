@@ -373,6 +373,7 @@
   "artifactAllInChat": "{{n}} items in this chat",
   "artifactExpandWidth": "Expand panel",
   "artifactRestoreWidth": "Restore width",
+  "artifactResizeHandle": "Drag to resize files panel (arrow keys supported, double-click to reset)",
   "artifactClose": "Close files panel",
   "switchModelRetry": "Switch model",
   "sysRole": {

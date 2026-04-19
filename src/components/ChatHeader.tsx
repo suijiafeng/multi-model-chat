@@ -37,11 +37,11 @@ const ChatHeader = ({
   const { classes } = useTheme();
   const { t } = useLanguage();
   const panelLabel = t(isArtifactPanelOpen ? 'artifactHidePanel' : 'artifactShowPanel', { n: artifactCount });
-  const showSessionTitle = Boolean(sessionTitle.trim()) && (!isSidebarOpen || isArtifactPanelOpen);
+  const showSessionTitle = Boolean(sessionTitle.trim()) && !isSidebarOpen;
 
   return (
     <header
-      className={`relative z-30 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2.5 sm:px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 ${classes.bg} ${classes.themeTransition}`}
+      className={`chat-header relative z-30 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2.5 sm:px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 ${classes.bg} ${classes.themeTransition}`}
     >
       <div className="flex items-center gap-1 min-w-0 flex-1">
         <button
@@ -64,17 +64,17 @@ const ChatHeader = ({
             <PenSquare size={16} strokeWidth={1.6} />
           </button>
         )}
-        <div className="flex-1 sm:flex-initial min-w-0 flex justify-center sm:justify-start">
+        <div className="flex-1 sm:flex-initial sm:shrink-0 min-w-0 sm:max-w-[240px] flex justify-center sm:justify-start">
           <ModelSelector onOpenSettings={onOpenSettings} />
         </div>
         {showSessionTitle && (
-          <div className="hidden md:flex items-center gap-2 min-w-0">
-            <span aria-hidden="true" className={`text-xs select-none ${classes.tertiaryText}`}>
+          <div className="chat-header-title items-center gap-2 min-w-0 flex-1">
+            <span aria-hidden="true" className={`shrink-0 text-xs select-none ${classes.tertiaryText}`}>
               /
             </span>
             <span
               title={sessionTitle}
-              className={`truncate text-sm max-w-[260px] lg:max-w-[340px] ${classes.mutedText}`}
+              className={`truncate text-sm max-w-[340px] ${classes.mutedText}`}
             >
               {sessionTitle}
             </span>

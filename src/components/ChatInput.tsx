@@ -68,6 +68,7 @@ export interface ChatInputProps {
   onOpenSystemPrompt?: () => void;
   thinkEnabled?: boolean;
   nonReasoningThinkHint?: boolean;
+  showReasoningEffort?: boolean;
   reasoningEffort?: ReasoningEffort;
   onToggleThink?: () => void;
   onChangeReasoningEffort?: (effort: ReasoningEffort) => void;
@@ -98,6 +99,7 @@ const ChatInput = ({
   onOpenSystemPrompt,
   thinkEnabled = false,
   nonReasoningThinkHint = false,
+  showReasoningEffort = true,
   reasoningEffort = 'medium',
   onToggleThink,
   onChangeReasoningEffort,
@@ -399,7 +401,7 @@ const ChatInput = ({
                     <Lightbulb size={14} strokeWidth={1.6} className="shrink-0" />
                     <span>{t('thinkToggle')}</span>
                   </button>
-                  {thinkEnabled && onChangeReasoningEffort && (
+                  {thinkEnabled && showReasoningEffort && onChangeReasoningEffort && (
                     <>
                       <button
                         type="button"

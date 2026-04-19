@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getBackendLlmProfiles } from '../apis/llm';
+import { filterChatModels } from '../utils/modelList';
 import type { LlmConfig, LlmProfile, ProviderMode } from '../types';
 
 export interface ModelGroup {
@@ -7,6 +8,9 @@ export interface ModelGroup {
   name: string;
   displayModels: string[];
   provider?: string;
+  apiUrl?: string;
+  apiFormat?: string;
+  compat?: LlmProfile['compat'];
   model?: string;
   enabledModels?: string[];
 }
@@ -69,9 +73,11 @@ export const useAvailableModels = ({
     void import('../apis/models')
       .then(({ getModels }) => getModels(config.backendActiveProfileId || ''))
       .then((res) => {
-        const ids = (res?.data?.data || [])
-          .map((m) => m.id)
-          .filter((id): id is string => typeof id === 'string' && Boolean(id));
+        const ids = filterChatModels(
+          (res?.data?.data || [])
+            .map((m) => m.id)
+            .filter((id): id is string => typeof id === 'string' && Boolean(id))
+        );
         if (!cancelled) setRemoteModels(ids.length ? ids : null);
       })
       .catch(() => {
@@ -90,6 +96,9 @@ export const useAvailableModels = ({
           id: p.id,
           name: p.name,
           provider: p.provider,
+          apiUrl: p.apiUrl,
+          apiFormat: p.apiFormat,
+          compat: p.compat,
           model: p.model,
           enabledModels: p.enabledModels,
           displayModels: p.enabledModels || [],
@@ -102,6 +111,9 @@ export const useAvailableModels = ({
           id: p.id,
           name: p.name || '',
           provider: p.provider,
+          apiUrl: p.apiUrl,
+          apiFormat: p.apiFormat,
+          compat: p.compat,
           model: p.model,
           enabledModels: p.enabledModels,
           displayModels: p.enabledModels?.length ? p.enabledModels : p.model ? [p.model] : [],

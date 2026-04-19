@@ -373,6 +373,7 @@
   "artifactAllInChat": "本对话共 {{n}} 项内容",
   "artifactExpandWidth": "加宽面板",
   "artifactRestoreWidth": "恢复宽度",
+  "artifactResizeHandle": "拖拽调整文件面板宽度（支持左右方向键，双击恢复默认）",
   "artifactClose": "关闭文件面板",
   "switchModelRetry": "换个模型",
   "sysRole": {
