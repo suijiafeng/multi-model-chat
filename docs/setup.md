@@ -21,11 +21,33 @@ curl -fsS http://localhost:8080/api/v1/health
 - 项目当前适合单实例、受信任的小团队，不建议直接开放公网注册。多加一层代理后，默认限流可能按代理 IP 共享；不要为了绕过共享限流而盲目增加信任代理层数。
 - 模型上游默认走公网 HTTPS。容器内的 `localhost` 是容器自己，不是宿主机。不要为了接本地模型就在多人实例关闭地址限制。
 
+## 纯静态部署（无后端模式）
+
+适合个人单机或纯静态站点托管（Nginx / Cloudflare Pages / Vercel / 单容器 Docker），不需要部署 Express 与 SQLite 后端。
+
+### 构建与运行
+
+```bash
+# 1. 本地构建静态产物到 dist/
+VITE_USE_LOCAL_DATA=true npm run build
+
+# 2. 或直接构建纯静态 Nginx 镜像（注意必须传 build-arg，Dockerfile 默认为服务端模式）
+docker build --build-arg VITE_USE_LOCAL_DATA=true -t loftroom-static .
+docker run -p 8080:80 loftroom-static
+```
+
+### 行为与边界
+
+- **免登录直进**：开启 `VITE_USE_LOCAL_DATA=true` 后，访问站点直接进入 `/#/new` 本地工作区（访问 `/#/login` 会自动重定向），不发起任何 `/api/v1/*` 请求，界面自动隐藏「退出登录」和「修改密码」。
+- **本地加密与直连**：会话存于浏览器 IndexedDB，API Key 存于 `localStorage`，两者均以 WebCrypto `AES-256-GCM` 加密；模型请求由浏览器直接发往上游接口（需上游允许浏览器 CORS；Anthropic 自动携带直连请求头；本机 Ollama 需配置 `OLLAMA_ORIGINS`）。
+- **安全上下文要求**：`crypto.subtle` 仅在 `HTTPS` 或 `localhost` / `127.0.0.1` 下可用；切勿用明文 `http://局域网IP` 部署静态模式。
+
 ## 数据、备份与升级
 
 | 场景 | 数据在哪 | 备份方式 |
 | --- | --- | --- |
-| 自托管账号 | 服务端 SQLite，Docker 命名卷 `server-data` | JSON 可搬会话；完整实例备份请保存整个数据目录和配套的 `.env` |
+| 服务端自托管模式（`VITE_USE_LOCAL_DATA=false`） | 服务端 SQLite，Docker 命名卷 `server-data` | JSON 可搬会话；完整实例备份请保存整个数据目录和配套的 `.env` |
+| 纯静态部署模式（`VITE_USE_LOCAL_DATA=true`） | 当前浏览器 IndexedDB + `localStorage`（AES-256-GCM 加密） | 清理浏览器数据或换设备前，在「个人设置」导出 JSON 备份；不跨设备自动同步 |
 
 会话 JSON 不代替整站备份：它不包含账号、登录会话或服务端模型密钥。应用已移除旧本地账号的一键迁移入口；若仍有历史本地数据，请在原站点导出备份后再按需导入。
 
@@ -73,10 +95,14 @@ cp .env.example .env.local
 cp server/.env.example server/.env
 ```
 
-把 `server/.env` 的两项密钥改成各自独立的随机值。默认前端在 <http://localhost:5173>，后端在 <http://localhost:3000>。
+把 `server/.env` 的两项密钥（`SESSION_SECRET` 与 `ENCRYPTION_KEY`）改成各自独立的 64 位十六进制随机值（`openssl rand -hex 32`）；未配置有效 `ENCRYPTION_KEY` 时保存模型 API Key 会报错。默认前端在 <http://localhost:5173>，后端在 <http://localhost:3000>（请勿将 `vite.config.ts` 改为 `3000` 端口以免与后端及默认 `CORS_ORIGIN` 冲突）。
 
 ```bash
+# 全栈服务端模式（默认，同时启动前端 5173 + 后端 3000）
 npm run dev:all
+
+# 纯静态模式本地调试（无需启动后端）
+VITE_USE_LOCAL_DATA=true npm run dev
 ```
 
 

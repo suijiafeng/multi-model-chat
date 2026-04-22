@@ -4,7 +4,7 @@
 #   3) 打开 http://localhost:8080
 #
 # 前端经 nginx 提供静态资源，并把 /api 反代到 server 容器（同源，无 CORS）。
-# 只需要纯前端静态部署时不需要本文件，直接 `docker build -t chat-web . && docker run -p 8080:80 chat-web`。
+# 只需要纯前端静态部署时不需要本文件，直接 `docker build --build-arg VITE_USE_LOCAL_DATA=true -t loftroom-static . && docker run -p 8080:80 loftroom-static`。
 
 services:
   server:
