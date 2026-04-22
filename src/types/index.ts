@@ -51,6 +51,7 @@ export interface MessageVersionSnapshot {
   errorMessage: string;
   isError: boolean;
   interrupted: boolean;
+  images?: ImageAttachment[];
   usage: TokenUsage | null;
 }
 
@@ -155,6 +156,7 @@ export interface StreamChunkMeta {
   isReasoning?: boolean;
   isError?: boolean;
   usage?: TokenUsage;
+  generatedImages?: ImageAttachment[];
 }
 
 export type StreamCallback = (chunk: string, meta?: StreamChunkMeta) => void;

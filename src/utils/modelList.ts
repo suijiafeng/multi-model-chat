@@ -1,5 +1,7 @@
 import {
   filterChatModels,
+  isImageGenerationModel,
+  isNativeImageChatModel,
   isNonChatModel,
   isNonChatModelEntry,
   filterChatModelEntries,
@@ -13,6 +15,8 @@ export {
 } from '../../shared/llmProtocol';
 
 export {
+  isImageGenerationModel,
+  isNativeImageChatModel,
   isNonChatModel,
   isNonChatModelEntry,
   filterChatModels,
@@ -42,6 +46,8 @@ export const pickProbeModel = ({
   if (matchingFallback) return matchingFallback;
 
   const filteredFetched = filterChatModels(fetchedIds);
+  const textChatFirst = filteredFetched.find((id) => !isImageGenerationModel(id));
+  if (textChatFirst) return textChatFirst;
   if (filteredFetched.length > 0) return filteredFetched[0];
 
   if (fetchedIds.length > 0 && fetchedIds[0]) {

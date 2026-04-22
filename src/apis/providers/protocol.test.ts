@@ -417,6 +417,8 @@ describe('custom auth headers, extra headers, and URL query preservation', () =>
       modelsUrl: 'https://res.openai.azure.com/openai/deployments/gpt-4o/models?api-version=2024-10-21',
       chatUrl:
         'https://res.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21',
+      imagesUrl:
+        'https://res.openai.azure.com/openai/deployments/gpt-4o/images/generations?api-version=2024-10-21',
     });
 
     expect(
@@ -587,6 +589,46 @@ describe('official vendor dialect fixes & max_tokens clamping', () => {
 
     expect(normalizeOllamaModelsUrl('http://localhost:11434')).toBe('http://localhost:11434/v1/models');
     expect(normalizeOllamaModelsUrl('http://localhost:11434/v1')).toBe('http://localhost:11434/v1/models');
+  });
+
+  it('builds image generation payloads and extracts OpenAI & SiliconFlow image responses', async () => {
+    const {
+      buildImageGenerationBody,
+      extractGeneratedImages,
+      extractLastUserPrompt,
+    } = await import('../../../shared/llmProtocol');
+
+    expect(
+      extractLastUserPrompt([
+        { role: 'user', content: 'first' },
+        { role: 'assistant', content: 'reply' },
+        { role: 'user', content: '一只在窗台晒太阳的橘猫' },
+      ])
+    ).toBe('一只在窗台晒太阳的橘猫');
+
+    expect(buildImageGenerationBody({ model: 'gpt-image-1', prompt: 'cat' })).toEqual({
+      model: 'gpt-image-1',
+      prompt: 'cat',
+      n: 1,
+    });
+
+    expect(
+      extractGeneratedImages({
+        data: [{ b64_json: 'AAAA', revised_prompt: 'A warm sunlit orange cat' }],
+      })
+    ).toEqual({
+      images: [{ url: 'data:image/png;base64,AAAA', name: 'generated-1.png' }],
+      revisedPrompt: 'A warm sunlit orange cat',
+    });
+
+    expect(
+      extractGeneratedImages({
+        images: [{ url: 'https://cdn.example/flux.png' }],
+      })
+    ).toEqual({
+      images: [{ url: 'https://cdn.example/flux.png', name: 'generated-1.png' }],
+      revisedPrompt: '',
+    });
   });
 });
 

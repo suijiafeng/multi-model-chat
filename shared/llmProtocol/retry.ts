@@ -14,6 +14,8 @@ const OPTIONAL_STRIP_ORDER = [
   'enable_thinking',
   'thinking',
   'think',
+  'modalities',
+  'n',
   'top_p',
   'temperature',
 ] as const;

@@ -1,3 +1,5 @@
+import { isImageGenerationModel, isNativeImageChatModel } from '../../shared/llmProtocol';
+
 const VISION_PATTERNS: readonly RegExp[] = [
   /gpt-4o/i,
   /gpt-4\.\d/i,
@@ -90,6 +92,11 @@ export const isLikelyVisionModel = (modelName: string | undefined | null): boole
 export const isLikelyReasoningModel = (modelName: string | undefined | null): boolean => {
   if (!modelName) return false;
   return REASONING_PATTERNS.some((re) => re.test(modelName));
+};
+
+export const isLikelyImageGenModel = (modelName: string | undefined | null): boolean => {
+  if (!modelName) return false;
+  return isImageGenerationModel(modelName) || isNativeImageChatModel(modelName);
 };
 
 export const inferCodeFilename = (lang: string | undefined | null): string => {

@@ -1,10 +1,16 @@
 import { isPlainObject } from './compat.js';
 
+const IMAGE_GEN_MODEL_RE =
+  /(?:^|\/)(?:dall-e|gpt-image|chatgpt-image|image-generation|imagen(?:-|$|\d)|qwen-image|wanx[^/]*t2i|cogview|flux|stable-diffusion|sdxl|sd3|kolors|seedream|recraft|ideogram|midjourney|grok-(?:\d+-image|imagine-image))(?:$|\/|-|_|:|\.)/i;
+
+const NATIVE_IMAGE_CHAT_RE =
+  /(?:^|\/)(?:gemini-[^/]*-image|nano-banana|gpt-4o-image)(?:$|\/|-|_|:|\.)/i;
+
 const NON_CHAT_PREFIX_RE =
-  /(?:^|\/)(?:whisper|tts(?:-|$|\d)|dall-e|sora|veo(?:-|$|\d)|imagen(?:-|$|\d)|wanx|wan\d+(?:\.\d+)?|qwen-image|cogview|cogvideo|flux(?:\.|-|$)|stable-diffusion|sdxl|sd3(?:\.|-|$)|kolors|ltx-video|mochi(?:-|$)|kling(?:-|$)|seedream|seedance|vidu(?:-|$)|hailuo(?:-|$)|minimax-video|recraft|ideogram|midjourney|grok-(?:\d+-image|imagine)|cosyvoice|sambert|paraformer|sensevoice|fish-speech|telespeech|indextts|orpheus(?:-|$)|lyria(?:-|$)|suno(?:-|$)|playai-tts|gpt-audio|gpt-image|chatgpt-image|image-generation|omni-moderation|text-moderation|llama-guard|llama-prompt-guard|shieldgemma|qwen\d*guard|qwen-guard|aqa$|text-embedding|embedding(?:-|$|\d)|multimodal-embedding|bge(?:-|$)|bce-(?:embedding|reranker)|all-minilm|snowflake-arctic-embed|voyage-(?:\d|large|lite|code|finance|law|multilingual)|(?:e5|gte)-(?:large|base|small|multilingual|rerank)|babbage|davinci|ada(?:-|$)|curie|gpt-3\.5-turbo-instruct|computer-use-preview|codex-mini)/i;
+  /(?:^|\/)(?:whisper|tts(?:-|$|\d)|sora|veo(?:-|$|\d)|wanx(?!.*t2i)|wan\d+(?:\.\d+)?|cogvideo|ltx-video|mochi(?:-|$)|kling(?:-|$)|seedance|vidu(?:-|$)|hailuo(?:-|$)|minimax-video|grok-imagine-video|cosyvoice|sambert|paraformer|sensevoice|fish-speech|telespeech|indextts|orpheus(?:-|$)|lyria(?:-|$)|suno(?:-|$)|playai-tts|gpt-audio|omni-moderation|text-moderation|llama-guard|llama-prompt-guard|shieldgemma|qwen\d*guard|qwen-guard|aqa$|text-embedding|embedding(?:-|$|\d)|multimodal-embedding|bge(?:-|$)|bce-(?:embedding|reranker)|all-minilm|snowflake-arctic-embed|voyage-(?:\d|large|lite|code|finance|law|multilingual)|(?:e5|gte)-(?:large|base|small|multilingual|rerank)|babbage|davinci|ada(?:-|$)|curie|gpt-3\.5-turbo-instruct|computer-use-preview|codex-mini)/i;
 
 const NON_CHAT_SEGMENT_RE =
-  /(?:^|\/|-|_|:)(?:embedding|embeddings|embed|rerank|reranker|transcribe|transcription|tts|ttsd|asr|whisper|moderation|realtime|audio-preview|native-audio|deep-research|t2i|i2i|t2v|i2v)(?:$|\/|-|_|:|\d)/i;
+  /(?:^|\/|-|_|:)(?:embedding|embeddings|embed|rerank|reranker|transcribe|transcription|tts|ttsd|asr|whisper|moderation|realtime|audio-preview|native-audio|deep-research|t2v|i2v)(?:$|\/|-|_|:|\d)/i;
 
 const NON_CHAT_VOICE_RE = /(?:^|\/)glm-\d+(?:\.\d+)?-voice(?:$|-|:)/i;
 
@@ -13,11 +19,6 @@ const NON_CHAT_META_TYPES = new Set<string>([
   'embeddings',
   'rerank',
   'reranker',
-  'image',
-  'images',
-  'text-to-image',
-  'image-generation',
-  'image-to-image',
   'video',
   'text-to-video',
   'image-to-video',
@@ -32,10 +33,23 @@ const NON_CHAT_META_TYPES = new Set<string>([
   'music',
 ]);
 
+export const isImageGenerationModel = (id: unknown): boolean => {
+  if (!id || typeof id !== 'string') return false;
+  const trimmed = id.trim();
+  return Boolean(trimmed) && IMAGE_GEN_MODEL_RE.test(trimmed);
+};
+
+export const isNativeImageChatModel = (id: unknown): boolean => {
+  if (!id || typeof id !== 'string') return false;
+  const trimmed = id.trim();
+  return Boolean(trimmed) && NATIVE_IMAGE_CHAT_RE.test(trimmed);
+};
+
 export const isNonChatModel = (id: unknown): boolean => {
   if (!id || typeof id !== 'string') return false;
   const trimmed = id.trim();
   if (!trimmed) return false;
+  if (isImageGenerationModel(trimmed) || isNativeImageChatModel(trimmed)) return false;
   return (
     NON_CHAT_PREFIX_RE.test(trimmed) ||
     NON_CHAT_SEGMENT_RE.test(trimmed) ||
@@ -72,7 +86,7 @@ export const isNonChatModelEntry = (entry: unknown): boolean => {
     const outputs = entry.architecture.output_modalities
       .map((m) => String(m ?? '').trim().toLowerCase())
       .filter(Boolean);
-    if (outputs.length > 0 && !outputs.includes('text')) return true;
+    if (outputs.length > 0 && !outputs.includes('text') && !outputs.includes('image')) return true;
   }
 
   if (Array.isArray(entry.supportedGenerationMethods)) {

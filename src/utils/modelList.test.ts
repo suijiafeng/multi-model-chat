@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   normalizeOpenAiUrls,
+  isImageGenerationModel,
+  isNativeImageChatModel,
   isNonChatModel,
   filterChatModels,
   extractChatModelIdsFromPayload,
@@ -15,32 +17,44 @@ describe('normalizeOpenAiUrls', () => {
       base: 'https://api.openai.com/v1',
       modelsUrl: 'https://api.openai.com/v1/models',
       chatUrl: 'https://api.openai.com/v1/chat/completions',
+      imagesUrl: 'https://api.openai.com/v1/images/generations',
     });
   });
 
-  it('strips trailing /chat/completions when computing modelsUrl', () => {
+  it('strips trailing /chat/completions or /images/generations when computing endpoints', () => {
     expect(normalizeOpenAiUrls('https://api.example.com/v1/chat/completions/')).toEqual({
       base: 'https://api.example.com/v1',
       modelsUrl: 'https://api.example.com/v1/models',
       chatUrl: 'https://api.example.com/v1/chat/completions',
+      imagesUrl: 'https://api.example.com/v1/images/generations',
+    });
+    expect(normalizeOpenAiUrls('https://api.example.com/v1/images/generations')).toEqual({
+      base: 'https://api.example.com/v1',
+      modelsUrl: 'https://api.example.com/v1/models',
+      chatUrl: 'https://api.example.com/v1/chat/completions',
+      imagesUrl: 'https://api.example.com/v1/images/generations',
     });
   });
 });
 
 describe('isNonChatModel & filterChatModels', () => {
-  it('identifies audio, image, embedding, moderation, and realtime models', () => {
+  it('identifies audio, embedding, moderation, realtime non-chat models while recognizing image-gen models', () => {
     expect(isNonChatModel('whisper-1')).toBe(true);
     expect(isNonChatModel('tts-1-hd')).toBe(true);
-    expect(isNonChatModel('dall-e-3')).toBe(true);
     expect(isNonChatModel('text-embedding-3-small')).toBe(true);
     expect(isNonChatModel('omni-moderation-latest')).toBe(true);
     expect(isNonChatModel('gpt-4o-realtime-preview')).toBe(true);
     expect(isNonChatModel('BAAI/bge-m3-reranker')).toBe(true);
+    expect(isImageGenerationModel('dall-e-3')).toBe(true);
+    expect(isImageGenerationModel('gpt-image-1')).toBe(true);
+    expect(isImageGenerationModel('black-forest-labs/FLUX.1-dev')).toBe(true);
+    expect(isNativeImageChatModel('google/gemini-2.5-flash-image')).toBe(true);
+    expect(isNonChatModel('dall-e-3')).toBe(false);
     expect(isNonChatModel('gpt-5')).toBe(false);
     expect(isNonChatModel('openai/gpt-5-mini')).toBe(false);
   });
 
-  it('dedupes and filters non-chat models while keeping chat models', () => {
+  it('dedupes and filters unsupported non-chat models while keeping chat and image-gen models', () => {
     expect(
       filterChatModels([
         'whisper-1',
@@ -50,7 +64,7 @@ describe('isNonChatModel & filterChatModels', () => {
         'text-embedding-3-large',
         'gpt-5-mini',
       ])
-    ).toEqual(['gpt-5', 'gpt-5-mini']);
+    ).toEqual(['dall-e-3', 'gpt-5', 'gpt-5-mini']);
   });
 
   it('falls back to original deduped list when all ids look non-chat', () => {
@@ -158,24 +172,34 @@ describe('isNonChatModel & filterChatModels', () => {
       'gpt-4o',
       'gpt-5-mini',
       'o3-mini',
+      'gpt-image-1',
+      'chatgpt-image-latest',
       'claude-sonnet-4-5',
       'claude-opus-4-1',
       'models/gemini-2.5-pro',
       'models/gemini-2.5-flash',
+      'models/imagen-4.0-fast-generate-001',
       'qwen-max',
       'qwen3-235b-a22b',
       'qwq-32b',
+      'wanx2.1-t2i-turbo',
+      'qwen-image-edit',
       'glm-4-plus',
       'glm-4.5-air',
+      'cogview-4',
       'grok-4',
       'grok-3-mini',
       'grok-2-vision-1212',
+      'grok-2-image-1212',
       'kimi-k2-thinking',
       'kimi-k2.5',
       'moonshot-v1-128k',
       'Qwen/Qwen3-32B',
       'Pro/deepseek-ai/DeepSeek-R1',
       'zai-org/GLM-4.5',
+      'black-forest-labs/FLUX.1-dev',
+      'stabilityai/stable-diffusion-3-5-large',
+      'Kwai-Kolors/Kolors',
       'llama-3.3-70b-versatile',
       'qwen/qwen3-32b',
       'openai/gpt-oss-120b',
@@ -194,7 +218,7 @@ describe('isNonChatModel & filterChatModels', () => {
           { id: 'vendor/rank-v1', type: 'reranker' },
         ],
       })
-    ).toEqual(['vendor/chat-alpha']);
+    ).toEqual(['vendor/chat-alpha', 'vendor/painter-v1']);
 
     expect(
       extractChatModelIdsFromPayload({

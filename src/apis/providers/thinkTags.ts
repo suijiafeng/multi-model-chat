@@ -4,7 +4,7 @@ import {
   redactSecrets,
   supportsStreamUsage,
 } from '../../../shared/llmProtocol';
-import { isRecord, type ParsedStreamChunk, type StreamCallback } from '../../types';
+import { isRecord, type ImageAttachment, type ParsedStreamChunk, type StreamCallback } from '../../types';
 
 export { buildProviderThinkParams, buildSamplingParams, supportsStreamUsage };
 
@@ -178,6 +178,43 @@ export const createSseThinkAdapter = (
         chunks.push({ content: tagReasoning, meta: { isReasoning: true } });
       }
       if (visible) chunks.push({ content: visible });
+    } else if (delta && Array.isArray(delta.content)) {
+      const imgs: ImageAttachment[] = [];
+      for (const part of delta.content) {
+        if (!isRecord(part)) continue;
+        if (part.type === 'text' && typeof part.text === 'string' && part.text) {
+          const { visible, reasoning: tagReasoning } = splitter.push(part.text);
+          if (tagReasoning && thinkEnabled) {
+            chunks.push({ content: tagReasoning, meta: { isReasoning: true } });
+          }
+          if (visible) chunks.push({ content: visible });
+        } else if (part.type === 'image_url' && isRecord(part.image_url) && typeof part.image_url.url === 'string' && part.image_url.url) {
+          imgs.push({ name: `generated-${imgs.length + 1}.png`, dataUrl: part.image_url.url });
+        }
+      }
+      if (imgs.length > 0) {
+        chunks.push({ content: '', meta: { generatedImages: imgs } });
+      }
+    }
+
+    if (delta && Array.isArray(delta.images) && delta.images.length > 0) {
+      const imgs: ImageAttachment[] = [];
+      for (const entry of delta.images) {
+        if (!isRecord(entry)) continue;
+        const imgUrl = isRecord(entry.image_url) && typeof entry.image_url.url === 'string'
+          ? entry.image_url.url
+          : typeof entry.url === 'string'
+          ? entry.url
+          : typeof entry.b64_json === 'string' && entry.b64_json
+          ? (entry.b64_json.startsWith('data:') ? entry.b64_json : `data:image/png;base64,${entry.b64_json}`)
+          : '';
+        if (imgUrl) {
+          imgs.push({ name: `generated-${imgs.length + 1}.png`, dataUrl: imgUrl });
+        }
+      }
+      if (imgs.length > 0) {
+        chunks.push({ content: '', meta: { generatedImages: imgs } });
+      }
     }
 
     const finishReason = firstChoice?.finish_reason;

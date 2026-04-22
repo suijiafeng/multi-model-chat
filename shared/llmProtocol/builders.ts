@@ -1,5 +1,6 @@
-import { normalizeEffort } from './compat.js';
+import { isPlainObject, normalizeEffort } from './compat.js';
 import { buildProviderThinkParams, buildSamplingParams, resolveDialect } from './dialects.js';
+import { isNativeImageChatModel } from './modelFilter.js';
 import {
   THINK_BUDGET_BY_EFFORT,
   type AnthropicContentBlock,
@@ -135,6 +136,7 @@ export const buildOpenAiChatBody = ({
     messages: messages.map((m) => ({ role: m.role, content: m.content })),
     stream,
     ...(stream && dialect.streamUsage ? { stream_options: { include_usage: true } } : {}),
+    ...(isNativeImageChatModel(model) ? { modalities: ['text', 'image'] } : {}),
     ...buildSamplingParams({
       model,
       apiUrl,
@@ -216,6 +218,84 @@ export const buildAnthropicMessagesBody = ({
   }
 
   return body;
+};
+
+export const extractLastUserPrompt = (
+  messages: readonly (ProtocolMessage | null | undefined)[] = []
+): string => {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (!msg || msg.role !== 'user') continue;
+    if (typeof msg.content === 'string') {
+      const trimmed = msg.content.trim();
+      if (trimmed) return trimmed;
+    } else if (Array.isArray(msg.content)) {
+      const joined = msg.content
+        .filter((p): p is TextContentPart => p?.type === 'text' && typeof p.text === 'string')
+        .map((p) => p.text.trim())
+        .filter(Boolean)
+        .join('\n');
+      if (joined) return joined;
+    }
+  }
+  return '';
+};
+
+export const buildImageGenerationBody = ({
+  model = '',
+  prompt = '',
+}: {
+  model?: string;
+  prompt?: string;
+} = {}): Record<string, unknown> => ({
+  model,
+  prompt,
+  n: 1,
+});
+
+export interface ExtractedGeneratedImage {
+  url: string;
+  name: string;
+}
+
+const normalizeRawImageSrc = (item: Record<string, unknown>): string => {
+  if (typeof item.b64_json === 'string' && item.b64_json.trim()) {
+    const raw = item.b64_json.trim();
+    return raw.startsWith('data:') ? raw : `data:image/png;base64,${raw}`;
+  }
+  if (typeof item.url === 'string' && item.url.trim()) {
+    return item.url.trim();
+  }
+  const imgUrl = isPlainObject(item.image_url) ? item.image_url : null;
+  if (typeof imgUrl?.url === 'string' && imgUrl.url.trim()) {
+    return imgUrl.url.trim();
+  }
+  return '';
+};
+
+export const extractGeneratedImages = (
+  payload: unknown
+): { images: ExtractedGeneratedImage[]; revisedPrompt: string } => {
+  if (!isPlainObject(payload)) return { images: [], revisedPrompt: '' };
+  const rawList = Array.isArray(payload.data)
+    ? payload.data
+    : Array.isArray(payload.images)
+    ? payload.images
+    : [];
+  const images: ExtractedGeneratedImage[] = [];
+  let revisedPrompt = '';
+  for (let i = 0; i < rawList.length; i++) {
+    const entry = rawList[i];
+    if (!isPlainObject(entry)) continue;
+    const url = normalizeRawImageSrc(entry);
+    if (url) {
+      images.push({ url, name: `generated-${i + 1}.png` });
+    }
+    if (!revisedPrompt && typeof entry.revised_prompt === 'string' && entry.revised_prompt.trim()) {
+      revisedPrompt = entry.revised_prompt.trim();
+    }
+  }
+  return { images, revisedPrompt };
 };
 
 export const buildProtocolProbeBody = ({

@@ -148,4 +148,27 @@ describe('buildProviderThinkParams & buildSamplingParams & usage', () => {
       },
     ]);
   });
+
+  it('extracts generated images from delta.images and multimodal delta.content arrays', () => {
+    const { dataParser } = createSseThinkAdapter(() => {}, false);
+    const openRouterRes = dataParser({
+      choices: [
+        {
+          delta: {
+            content: '已为你生成画面。',
+            images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0=' } }],
+          },
+        },
+      ],
+    });
+    expect(openRouterRes).toEqual([
+      { content: '已为你生成画面。' },
+      {
+        content: '',
+        meta: {
+          generatedImages: [{ name: 'generated-1.png', dataUrl: 'data:image/png;base64,iVBORw0=' }],
+        },
+      },
+    ]);
+  });
 });

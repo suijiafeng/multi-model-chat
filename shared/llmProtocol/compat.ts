@@ -164,13 +164,14 @@ const splitUrlQuery = (rawUrl: unknown): { path: string; query: string } => {
 
 export const normalizeOpenAiUrls = (
   baseUrl: unknown
-): { base: string; modelsUrl: string; chatUrl: string } => {
+): { base: string; modelsUrl: string; chatUrl: string; imagesUrl: string } => {
   const { path, query } = splitUrlQuery(baseUrl);
-  const base = path.replace(/\/chat\/completions$/i, '');
+  const base = path.replace(/\/(?:chat\/completions|images\/generations)$/i, '');
   return {
     base: base ? `${base}${query}` : '',
     modelsUrl: base ? `${base}/models${query}` : '',
     chatUrl: base ? `${base}/chat/completions${query}` : '',
+    imagesUrl: base ? `${base}/images/generations${query}` : '',
   };
 };
 
