@@ -2,10 +2,14 @@ import { BaseProvider } from './base';
 import { ensureKeyCacheReady, getConfig } from '../../store/llmConfig';
 import { createSseThinkAdapter } from './thinkTags';
 import {
+  buildImageGenerationBody,
   buildOpenAiChatBody,
   buildProviderHeaders,
+  extractGeneratedImages,
+  extractLastUserPrompt,
   fetchJsonWithAdaptiveRetry,
   isAnthropicUpstream,
+  isImageGenerationModel,
   normalizeOpenAiUrls,
   redactSecrets,
 } from '../../../shared/llmProtocol';
@@ -50,8 +54,55 @@ export class OpenAIProvider extends BaseProvider {
     }
 
     const targetModel = params.model || customModel;
-    const { chatUrl: url } = normalizeOpenAiUrls(apiUrl);
+    const { chatUrl: url, imagesUrl } = normalizeOpenAiUrls(apiUrl);
     const headers = buildProviderHeaders({ protocol: 'openai', apiKey, compat });
+
+    if (isImageGenerationModel(targetModel)) {
+      const prompt = extractLastUserPrompt(messages);
+      if (!prompt) {
+        throw new Error('请输入画面描述后再生成图片');
+      }
+      const imageBody = buildImageGenerationBody({ model: targetModel, prompt });
+      let imgRes: Response | null = null;
+      let imgErrDetail = '';
+      try {
+        ({ response: imgRes, errorDetail: imgErrDetail } = await fetchJsonWithAdaptiveRetry({
+          fetchImpl: fetch,
+          url: imagesUrl,
+          headers,
+          body: imageBody,
+          signal,
+          protocol: 'openai',
+          readError: (res) => res.text().catch(() => ''),
+        }));
+      } catch (error: unknown) {
+        if (error instanceof TypeError && !signal?.aborted) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            const offlineErr: ProviderHttpError = new Error(i18n.t('err.offline.title'));
+            offlineErr.code = 'OFFLINE';
+            throw offlineErr;
+          }
+          throw new Error(i18n.t('set.networkOrCorsError'));
+        }
+        throw error;
+      }
+      if (!imgRes) throw new Error(i18n.t('set.networkOrCorsError'));
+      if (!imgRes.ok) {
+        const errorText = redactSecrets(imgErrDetail || (await imgRes.text().catch(() => '')), apiKey);
+        throw new Error(formatHttpStatusError(imgRes.status, errorText));
+      }
+      const payload: unknown = await imgRes.json();
+      const { images, revisedPrompt } = extractGeneratedImages(payload);
+      if (images.length === 0) {
+        throw new Error('上游未返回图片数据');
+      }
+      callback(revisedPrompt, {
+        generatedImages: images.map((img) => ({ name: img.name, dataUrl: img.url })),
+      });
+      callback('[DONE]');
+      return;
+    }
+
     const body = buildOpenAiChatBody({
       apiUrl,
       provider: activeProfile?.provider || '',

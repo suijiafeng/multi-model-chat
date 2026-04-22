@@ -22,7 +22,7 @@ import {
   isSupportedFile,
 } from '../utils/attachments';
 import { isLikelyVisionModel, isLikelyReasoningModel } from '../utils/modelCapabilities';
-import { resolveDialect, supportsReasoningEffort } from '../../shared/llmProtocol';
+import { isImageGenerationModel, resolveDialect, supportsReasoningEffort } from '../../shared/llmProtocol';
 import { toast } from '../utils/toast';
 import Sidebar from './Sidebar';
 import ChatMessage from './ChatMessage';
@@ -81,6 +81,7 @@ const ChatInterface = () => {
     enabled: true,
   });
 
+  const isImageGenActive = isImageGenerationModel(currentModel);
   const showReasoningEffort = useMemo(() => {
     const activeGroup = customGroups?.find((g) => g.id === activeProfileId);
     const dialect = resolveDialect({
@@ -895,7 +896,7 @@ const ChatInterface = () => {
                         nonReasoningThinkHint={Boolean(currentModel) && !isLikelyReasoningModel(currentModel)}
                         showReasoningEffort={showReasoningEffort}
                         reasoningEffort={reasoningEffort}
-                        onToggleThink={handleToggleThink}
+                        onToggleThink={isImageGenActive ? undefined : handleToggleThink}
                         onChangeReasoningEffort={handleChangeReasoningEffort}
                         onOpenContextSettings={() => openSettings('generation')}
                         focusSignal={composerFocusSignal}
@@ -1074,7 +1075,7 @@ const ChatInterface = () => {
               nonReasoningThinkHint={Boolean(currentModel) && !isLikelyReasoningModel(currentModel)}
               showReasoningEffort={showReasoningEffort}
               reasoningEffort={reasoningEffort}
-              onToggleThink={handleToggleThink}
+              onToggleThink={isImageGenActive ? undefined : handleToggleThink}
               onChangeReasoningEffort={handleChangeReasoningEffort}
               onOpenContextSettings={() => openSettings('generation')}
               focusSignal={composerFocusSignal}

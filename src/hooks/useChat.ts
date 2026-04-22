@@ -355,6 +355,7 @@ export const useChat = (
       const effectiveModel = target.model;
       let aiMessageContent = existingText;
       let aiReasoningContent = existingReasoning;
+      let aiGeneratedImages: ImageAttachment[] = [];
       let aiErrorMessage = '';
       let hadError = false;
       let streamCapped = false;
@@ -493,7 +494,7 @@ export const useChat = (
                 });
               }
 
-              if (!hadError && !aiMessageContent.trim() && !aiReasoningContent.trim()) {
+              if (!hadError && !aiMessageContent.trim() && !aiReasoningContent.trim() && aiGeneratedImages.length === 0) {
                 hadError = true;
                 aiErrorMessage = i18n.t('errorEmptyResponse');
                 dispatchMessages({ type: 'APPEND_ERROR', id: aiMessageId, payload: aiErrorMessage });
@@ -512,6 +513,7 @@ export const useChat = (
                 errorMessage: aiErrorMessage || '',
                 isError: hadError,
                 interrupted: hasPartialAfterError,
+                ...(aiGeneratedImages.length ? { images: aiGeneratedImages } : {}),
                 usage: finalUsage || null,
               };
               const targetIdx =
@@ -529,6 +531,7 @@ export const useChat = (
                   id: aiMessageId,
                   text: aiMessageContent,
                   ...(aiReasoningContent ? { reasoning: aiReasoningContent } : {}),
+                  ...(aiGeneratedImages.length ? { images: aiGeneratedImages } : {}),
                   ...(thinkingMs ? { thinkingMs } : {}),
                   ...(effectiveModel ? { model: effectiveModel } : {}),
                   ...(aiErrorMessage ? { errorMessage: aiErrorMessage } : {}),
@@ -583,6 +586,14 @@ export const useChat = (
             if (meta?.usage) {
               capturedUsage = meta.usage;
               return;
+            }
+
+            if (meta?.generatedImages?.length) {
+              resetStallTimer();
+              finalizeThinkingDuration();
+              aiGeneratedImages = [...aiGeneratedImages, ...meta.generatedImages];
+              dispatchMessages({ type: 'APPEND_IMAGES', id: aiMessageId, payload: meta.generatedImages });
+              if (!chunk) return;
             }
 
             resetStallTimer();

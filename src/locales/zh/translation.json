@@ -333,6 +333,7 @@
   "currentModelAria": "当前模型 {{model}}，点击切换",
   "capVision": "支持图片输入",
   "capReasoning": "支持深度推理",
+  "capImageGen": "支持生成图片",
   "toggleSidebar": "切换侧边栏",
   "closeSidebar": "关闭侧边栏",
   "switchToLight": "切换到浅色主题",

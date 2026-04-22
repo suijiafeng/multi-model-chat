@@ -1,6 +1,6 @@
 import { buildHistoricalUserContent, buildUserContent } from '../utils/attachments';
 import i18n from '../locales/i18n';
-import type { ChatMessage, ConversationMessage, TokenUsage } from '../types';
+import type { ChatMessage, ConversationMessage, ImageAttachment, TokenUsage } from '../types';
 import {
   popVersionAndRestore,
   pushNewMessageVersion,
@@ -14,6 +14,7 @@ export type MessagesAction =
   | { type: 'PREPEND_MESSAGES'; payload: ChatMessage[] }
   | { type: 'UPDATE_MESSAGE'; id: string; payload: string }
   | { type: 'UPDATE_REASONING'; id: string; payload: string }
+  | { type: 'APPEND_IMAGES'; id: string; payload: ImageAttachment[] }
   | { type: 'APPEND_ERROR'; id: string; payload: string }
   | { type: 'SET_TEXT'; id: string; payload: string; model?: string }
   | { type: 'PUSH_VERSION'; id: string; model?: string }
@@ -41,6 +42,12 @@ export const messagesReducer = (state: ChatMessage[], action: MessagesAction): C
       return state.map((msg) =>
         msg.id === action.id
           ? syncActiveVersion({ ...msg, reasoning: `${msg.reasoning || ''}${action.payload}` })
+          : msg
+      );
+    case 'APPEND_IMAGES':
+      return state.map((msg) =>
+        msg.id === action.id
+          ? syncActiveVersion({ ...msg, images: [...(msg.images || []), ...action.payload] })
           : msg
       );
     case 'APPEND_ERROR':

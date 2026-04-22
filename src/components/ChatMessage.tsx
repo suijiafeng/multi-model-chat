@@ -18,6 +18,7 @@ import {
   Plus,
   Minimize2,
   ArrowLeftRight,
+  Download,
 } from 'lucide-react';
 import MarkdownRenderer from './MarkdownRenderer';
 import OverflowMenu, { type OverflowAction } from './OverflowMenu';
@@ -538,7 +539,7 @@ const ChatMessage = React.memo(
                   </button>
                 )}
               </div>
-            ) : message || reasoning || errorMessage ? (
+            ) : message || reasoning || errorMessage || (images && images.length > 0) ? (
               <>
                 {showModelLabel && model && (
                   <div className={`mb-1.5 font-mono text-xs leading-none select-none truncate ${classes.tertiaryText}`} title={usageTitle}>
@@ -577,6 +578,41 @@ const ChatMessage = React.memo(
                   <ArtifactContext.Provider value={artifactCtxValue}>
                     <MarkdownRenderer content={bodyMarkdown} isTyping={isTyping} />
                   </ArtifactContext.Provider>
+                )}
+                {!isUser && images && images.length > 0 && (
+                  <div className={`${bodyMarkdown ? 'mt-3' : ''} flex flex-wrap gap-3`}>
+                    {images.map((img, i) => (
+                      <div
+                        key={`${img.name}-${i}`}
+                        className={`group/genimg relative overflow-hidden rounded-[12px] border ${classes.border} ${classes.subtle}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPreviewImage(img)}
+                          className={`block ${classes.focusRing}`}
+                        >
+                          <img
+                            src={img.dataUrl}
+                            alt={img.name || t('imageAltIndex', { n: i + 1 })}
+                            loading="lazy"
+                            decoding="async"
+                            className="max-h-[420px] max-w-full sm:max-w-[420px] object-contain block"
+                          />
+                        </button>
+                        <a
+                          href={img.dataUrl}
+                          download={img.name || `generated-${i + 1}.png`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={t('download')}
+                          aria-label={t('download')}
+                          className={`absolute top-2 right-2 inline-flex size-9 sm:size-8 items-center justify-center rounded-[8px] border backdrop-blur-sm transition-opacity duration-150 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/genimg:opacity-100 focus-visible:opacity-100 ${classes.panel} ${classes.border} ${classes.buttonText} ${classes.buttonHover} ${classes.focusRing}`}
+                        >
+                          <Download size={14} strokeWidth={1.6} />
+                        </a>
+                      </div>
+                    ))}
+                  </div>
                 )}
                 {errorInfo && errorTone && (
                   <MessageErrorCard

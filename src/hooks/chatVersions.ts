@@ -12,6 +12,7 @@ export const extractVersionSnapshot = (
   errorMessage: msg?.errorMessage || '',
   isError: Boolean(msg?.isError),
   interrupted: Boolean(msg?.interrupted),
+  ...(msg?.images?.length ? { images: msg.images } : {}),
   usage: msg?.usage || null,
 });
 
@@ -46,6 +47,7 @@ export const pushNewMessageVersion = (msg: ChatMessage, nextModel = ''): ChatMes
     errorMessage: '',
     isError: false,
     interrupted: false,
+    images: [],
     usage: null,
   };
   let nextVersions = [...synced, emptyVersion];
@@ -76,6 +78,7 @@ export const selectMessageVersion = (msg: ChatMessage, nextIndex: number): ChatM
     errorMessage: target.errorMessage || '',
     isError: Boolean(target.isError),
     interrupted: Boolean(target.interrupted),
+    images: target.images || [],
     usage: target.usage || null,
     versions: synced,
     activeVersionIndex: targetIdx,

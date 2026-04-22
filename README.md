@@ -5,7 +5,7 @@
 - **两种部署模式**：
   - **服务端模式（默认，`VITE_USE_LOCAL_DATA=false`）**：Docker Compose 一键部署，邮箱密码登录（支持 `ALLOW_SIGNUP=false` 关闭公开注册 + `create-user` CLI 管理账号），会话与 AES-256-GCM 加密密钥存于服务端 SQLite，同一账号可在多设备同步。
   - **纯静态模式（`VITE_USE_LOCAL_DATA=true`）**：无需后端服务，打开即进入本地工作区，会话与 API Key 经 WebCrypto AES-256-GCM 加密保存在浏览器本地，直接从浏览器请求支持 CORS 的模型接口。
-- **多厂商模型接入**：支持 OpenAI 兼容接口（OpenAI、Gemini、DeepSeek、通义千问、智谱 GLM、Moonshot、xAI、OpenRouter、SiliconFlow、Groq）、Anthropic 原生协议和 Ollama，统一异构错误分类、密钥脱敏与中断续写。
+- **多厂商对话与轻量生图**：支持 OpenAI 兼容接口（OpenAI、Gemini、DeepSeek、通义千问、智谱 GLM、Moonshot、xAI、OpenRouter、SiliconFlow、Groq）、Anthropic 原生协议和 Ollama，统一异构错误分类、非对话模型过滤、密钥脱敏与中断续写；内置轻量级生图自动路由（`/images/generations` 与多模态原生出图）。
 - **桌面与移动端体验**：流式回复、思考过程折叠、全文搜索、模型快速筛选、宽代码块 / 自动换行可复制文本框 / 可复制 Markdown 表格 / Mermaid / KaTeX / Artifact 预览，以及 Markdown 导出与 JSON 会话备份。
 
 ![Loftroom 桌面暖纸聊天界面](docs/screenshots/highlight-code.webp)

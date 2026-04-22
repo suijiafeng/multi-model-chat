@@ -333,6 +333,7 @@
   "currentModelAria": "Current model {{model}}, click to switch",
   "capVision": "Supports vision",
   "capReasoning": "Supports reasoning",
+  "capImageGen": "Supports image generation",
   "toggleSidebar": "Toggle sidebar",
   "closeSidebar": "Close sidebar",
   "switchToLight": "Switch to light theme",

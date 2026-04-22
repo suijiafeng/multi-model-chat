@@ -1,10 +1,10 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo, useId, type ReactNode } from 'react';
-import { ChevronDown, Check, Settings, Eye, Lightbulb, Search, X } from 'lucide-react';
+import { ChevronDown, Check, Settings, Eye, Lightbulb, Image as ImageIcon, Search, X } from 'lucide-react';
 import { useTheme, type ThemeClasses } from '../contexts/ThemeContext';
 import SettingsModal from './SettingsModal';
 import { useLanguage } from '../hooks';
 import { useAvailableModels, type ModelGroup } from '../hooks/useAvailableModels';
-import { isLikelyVisionModel, isLikelyReasoningModel } from '../utils/modelCapabilities';
+import { isLikelyVisionModel, isLikelyReasoningModel, isLikelyImageGenModel } from '../utils/modelCapabilities';
 import { shouldDismissOnEscape } from '../utils/ime';
 import {
   useLlmConfig,
@@ -46,6 +46,7 @@ interface ModelItemProps {
 const ModelItem = ({ id, model, isActive, isHighlighted, onClick, onMouseEnter, classes, t }: ModelItemProps) => {
   const vision = isLikelyVisionModel(model);
   const reasoning = isLikelyReasoningModel(model);
+  const imageGen = isLikelyImageGenModel(model);
 
   return (
     <button
@@ -65,6 +66,11 @@ const ModelItem = ({ id, model, isActive, isHighlighted, onClick, onMouseEnter, 
     >
       <span className="truncate font-mono text-code tabular-nums min-w-0 flex-1">{model}</span>
       <span className="flex items-center gap-1 shrink-0">
+        {imageGen && (
+          <span title={t('capImageGen')} className={classes.tertiaryText}>
+            <ImageIcon size={12} strokeWidth={1.6} aria-hidden="true" />
+          </span>
+        )}
         {vision && (
           <span title={t('capVision')} className={classes.tertiaryText}>
             <Eye size={12} strokeWidth={1.6} aria-hidden="true" />
