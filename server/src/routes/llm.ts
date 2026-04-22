@@ -12,6 +12,7 @@ import { createRateLimiter, envPositiveInt } from '../middleware/rateLimit.js';
 import { parseUpstreamUrl, UpstreamUrlError } from '../upstreamUrl.js';
 import {
   isAnthropicUpstream,
+  isImageGenerationModel,
   isOllamaNativeUpstream,
   isSameOrigin,
   maskApiKey,
@@ -38,6 +39,7 @@ import {
   getErrorName,
   probeUpstreamModel,
   proxyAnthropicNative,
+  proxyImageGeneration,
   proxyOllamaNative,
   proxyOpenAiCompat,
 } from './llmUpstream.js';
@@ -299,10 +301,13 @@ router.post('/chat/completions', chatRateLimiter, asyncHandler(async (req: Reque
     if (!res.writableEnded) upstreamController.abort();
   });
 
+  const targetModel = typeof model === 'string' && model.trim() ? model.trim() : config.model;
   const proxy = isAnthropicUpstream(config.api_url, config.provider)
     ? proxyAnthropicNative
     : isOllamaNativeUpstream(config.api_url, config.provider)
     ? proxyOllamaNative
+    : isImageGenerationModel(targetModel)
+    ? proxyImageGeneration
     : proxyOpenAiCompat;
 
   try {

@@ -2,10 +2,13 @@ import type { Response } from 'express';
 import { safeFetch, UpstreamUrlError } from '../upstreamUrl.js';
 import {
   buildAnthropicMessagesBody,
+  buildImageGenerationBody,
   buildOpenAiChatBody,
   buildProtocolProbeBody,
   buildProviderHeaders,
   extractChatModelIdsFromPayload,
+  extractGeneratedImages,
+  extractLastUserPrompt,
   fetchJsonWithAdaptiveRetry,
   isAnthropicUpstream,
   isOllamaNativeUpstream,
@@ -252,6 +255,74 @@ export async function proxyOpenAiCompat({
   }
 
   await forwardStream(upstream, res, apiKey, 'openai');
+}
+
+export async function proxyImageGeneration({
+  config,
+  apiKey,
+  messages,
+  model,
+  signal,
+  res,
+}: ProxyContext): Promise<void> {
+  const { imagesUrl: url } = normalizeOpenAiUrls(config.api_url);
+  const targetModel = model || config.model;
+  const prompt = extractLastUserPrompt(messages);
+  if (!prompt) {
+    res.status(400).json({ message: '请输入画面描述后再生成图片' });
+    return;
+  }
+  const compat = normalizeCompat(config.compat);
+  const headers = buildProviderHeaders({ protocol: 'openai', apiKey, compat });
+  const body = buildImageGenerationBody({ model: targetModel, prompt });
+
+  const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
+    fetchImpl: safeFetch,
+    url,
+    headers,
+    body,
+    signal,
+    protocol: 'openai',
+    readError: (r) => readUpstreamError(r, apiKey),
+  });
+
+  if (!upstream || !upstream.ok) {
+    const status = upstream?.status ?? 502;
+    const detail = redactSecrets(
+      errorDetail || (upstream ? await readUpstreamError(upstream, apiKey) : 'Upstream request failed'),
+      apiKey
+    );
+    sendUpstreamError(res, status, detail);
+    return;
+  }
+
+  const payload: unknown = await upstream.json();
+  const { images, revisedPrompt } = extractGeneratedImages(payload);
+  if (images.length === 0) {
+    sendUpstreamError(res, 502, '上游未返回图片数据');
+    return;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  const frame = {
+    choices: [
+      {
+        index: 0,
+        delta: {
+          ...(revisedPrompt ? { content: revisedPrompt } : {}),
+          images: images.map((img) => ({ type: 'image_url', image_url: { url: img.url } })),
+        },
+        finish_reason: 'stop',
+      },
+    ],
+  };
+  res.write(`data: ${JSON.stringify(frame)}\n\n`);
+  res.end('data: [DONE]\n\n');
 }
 
 export async function proxyAnthropicNative({
