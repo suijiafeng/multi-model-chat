@@ -357,6 +357,7 @@ export const useChat = (
       let aiReasoningContent = existingReasoning;
       let aiErrorMessage = '';
       let hadError = false;
+      let streamCapped = false;
       let capturedUsage: TokenUsage | null = null;
       let thinkingStartedAt: number | null = null;
       let thinkingMs = existingThinkingMs || 0;
@@ -453,7 +454,7 @@ export const useChat = (
             id: uuidv4(),
           },
           async (chunk, meta) => {
-            if (!isCurrent()) return;
+            if (!isCurrent() || streamCapped) return;
             if (chunk === '[DONE]') {
               window.clearTimeout(stallTimer);
               flushPending();
@@ -586,17 +587,57 @@ export const useChat = (
 
             resetStallTimer();
 
+            const MAX_STREAM_REASONING_CHARS = 150_000;
+            const MAX_STREAM_TEXT_CHARS = 300_000;
+
             if (meta?.isReasoning) {
               if (thinkingStartedAt === null && thinkingMs === 0) {
                 thinkingStartedAt = Date.now();
               }
-              aiReasoningContent += chunk;
-              pendingReasoningChunk += chunk;
-              scheduleFlush();
+              if (aiReasoningContent.length < MAX_STREAM_REASONING_CHARS) {
+                const remain = MAX_STREAM_REASONING_CHARS - aiReasoningContent.length;
+                const slice = chunk.length > remain ? chunk.slice(0, remain) : chunk;
+                aiReasoningContent += slice;
+                pendingReasoningChunk += slice;
+                scheduleFlush();
+              }
               return;
             }
 
             finalizeThinkingDuration();
+            if (aiMessageContent.length + chunk.length > MAX_STREAM_TEXT_CHARS) {
+              streamCapped = true;
+              const remain = Math.max(0, MAX_STREAM_TEXT_CHARS - aiMessageContent.length);
+              if (remain > 0) {
+                const slice = chunk.slice(0, remain);
+                aiMessageContent += slice;
+                pendingChunk += slice;
+              }
+              window.clearTimeout(stallTimer);
+              flushPending();
+              hadError = true;
+              const capNotice = '输出内容超过安全长度上限，已自动停止以防止页面卡顿';
+              aiErrorMessage = aiErrorMessage ? `${aiErrorMessage}\n${capNotice}` : capNotice;
+              dispatchMessages({ type: 'APPEND_ERROR', id: aiMessageId, payload: capNotice });
+              setCanContinue(true);
+              void saveReply(
+                {
+                  id: aiMessageId,
+                  text: aiMessageContent,
+                  ...(aiReasoningContent ? { reasoning: aiReasoningContent } : {}),
+                  ...(thinkingMs ? { thinkingMs } : {}),
+                  ...(effectiveModel ? { model: effectiveModel } : {}),
+                  errorMessage: aiErrorMessage,
+                  ...(existingTimestamp ? { timestamp: existingTimestamp } : {}),
+                  isUser: false,
+                  isError: true,
+                  interrupted: true,
+                },
+                activeSessionId
+              ).then(() => touchSession(activeSessionId)).catch(() => {});
+              abortController.abort(new DOMException(capNotice, 'AbortError'));
+              return;
+            }
             aiMessageContent += chunk;
             pendingChunk += chunk;
             scheduleFlush();
