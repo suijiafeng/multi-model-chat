@@ -41,6 +41,17 @@ test('生产实例使用独立的配置启动', () => {
   assert.equal(result.status, 0, result.error?.message || result.stderr);
 });
 
+test('数据库所在目录不存在时自动创建并正常启动', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'multi-model-chat-dbdir-'));
+  try {
+    const nestedDbPath = path.join(directory, 'nested', 'data', 'app.sqlite');
+    const result = checkProductionStart({ DB_PATH: nestedDbPath });
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('生产实例拒绝空白和公开的会话签名密钥', () => {
   for (const SESSION_SECRET of [
     '',

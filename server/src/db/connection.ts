@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord, isServerProviderType } from '../types.js';
@@ -9,6 +10,10 @@ const serverRoot = __dirname.includes(`${path.sep}dist${path.sep}`)
   ? path.resolve(__dirname, '..', '..', '..', '..')
   : path.resolve(__dirname, '..', '..');
 const dbPath = process.env.DB_PATH || path.join(serverRoot, 'data', 'app.sqlite');
+
+if (dbPath && dbPath !== ':memory:') {
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+}
 
 export const db: Database.Database = new Database(dbPath);
 db.pragma('journal_mode = WAL');
