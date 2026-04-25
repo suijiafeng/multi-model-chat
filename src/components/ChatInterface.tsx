@@ -41,6 +41,7 @@ import {
   useLlmConfig,
   resolveCurrentModel,
   resolveProviderName,
+  isServerAccountSession,
   saveConfig,
   setCurrentSelection,
 } from '../store/llmConfig';
@@ -373,7 +374,7 @@ const ChatInterface = () => {
         return;
       }
 
-      if (!globalThis.crypto?.subtle) {
+      if (!isServerAccountSession() && !globalThis.crypto?.subtle) {
         toast.error(t('secureChatRequired'));
         return;
       }
