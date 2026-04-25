@@ -161,20 +161,25 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
       getBackendLlmProfiles()
         .then((res) => {
           if (cancelled) return;
-          const loaded: LlmProfile[] = (res.data?.profiles || []).map((p) => ({
-            id: p.id,
-            name: p.name || 'Custom',
-            provider: toProfileProvider(p.provider),
-            apiUrl: p.apiUrl || '',
-            apiKey: '',
-            apiKeyMask: p.apiKeyMask || '',
-            hasApiKey: Boolean(p.hasApiKey),
-            clearApiKey: false,
-            models: Array.isArray(p.models) ? p.models : [],
-            enabledModels: Array.isArray(p.enabledModels) ? p.enabledModels : [],
-            model: p.model || '',
-            compat: normalizeCompat(p.compat),
-          }));
+          const loaded: LlmProfile[] = (res.data?.profiles || []).map((p) => {
+            const isShared = Boolean(p.isShared);
+            return {
+              id: p.id,
+              name: p.name || 'Custom',
+              provider: toProfileProvider(p.provider),
+              apiUrl: p.apiUrl || '',
+              apiKey: '',
+              apiKeyMask: p.apiKeyMask || '',
+              hasApiKey: Boolean(p.hasApiKey),
+              clearApiKey: false,
+              models: Array.isArray(p.models) ? p.models : [],
+              enabledModels: Array.isArray(p.enabledModels) ? p.enabledModels : [],
+              model: p.model || '',
+              compat: normalizeCompat(p.compat),
+              isShared,
+              readOnly: Boolean(p.readOnly || isShared),
+            };
+          });
           const activeId = res.data?.activeProfileId || loaded[0]?.id || '';
           setBackendProfiles(loaded);
           setBackendActiveId(activeId);
@@ -250,6 +255,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
 
   const patchActiveProfile = (patch: Partial<LlmProfile>) => {
     if (isHostedMode) {
+      if (selectedBackend?.readOnly || selectedBackend?.isShared) return;
       const targetId = selectedBackend?.id || backendActiveId;
       setBackendProfiles((prev) => prev.map((p) => (p.id === targetId ? { ...p, ...patch } : p)));
     } else {
@@ -375,7 +381,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
   };
 
   const removeActiveProfile = () => {
-    if (!activeProfile) return;
+    if (!activeProfile || activeProfile.readOnly || activeProfile.isShared) return;
     const targetId = activeProfile.id;
     if (isHostedMode) {
       setBackendProfiles((prev) => {
@@ -422,13 +428,14 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
     });
     if (!result || controller.signal.aborted) return;
 
-    if (result.fetchedIds.length > 0) {
+    const isReadOnlyProfile = Boolean(activeProfile.readOnly || activeProfile.isShared);
+    if (!isReadOnlyProfile && result.fetchedIds.length > 0) {
       applyFetchedModelsToProfile(activeProfile.id, result.fetchedIds, !isHostedMode);
     }
     if (result.fetchSig) {
       lastFetchSigRef.current.set(`${activeAdapter.mode}:${activeProfile.id}`, result.fetchSig);
     }
-    if (result.autoEnableModel) {
+    if (!isReadOnlyProfile && result.autoEnableModel) {
       autoEnableModelOnProfile(activeProfile.id, result.autoEnableModel);
     }
     setTestState(result.state);
@@ -436,7 +443,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
   };
 
   const loadModelsOnDemand = async () => {
-    if (!activeProfile || (isHostedMode && USE_LOCAL_DATA)) return;
+    if (!activeProfile || activeProfile.readOnly || activeProfile.isShared || (isHostedMode && USE_LOCAL_DATA)) return;
     if (!activeProfile.apiUrl?.trim()) return;
     const apiKey = await resolveAdapterKey(activeProfile);
     const cacheKey = `${activeAdapter.mode}:${activeProfile.id}`;
@@ -474,6 +481,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
     if (isHostedMode) {
       const vUrl = normalizeVendorUrl(vendor.hostedApiUrl, isOllamaVendor);
       const existing = backendProfiles.find((p) => {
+        if (p.readOnly || p.isShared) return false;
         const pUrl = normalizeVendorUrl(p.apiUrl, isOllamaVendor);
         return (
           pUrl === vUrl &&
@@ -740,6 +748,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
       hasKey: Boolean(profile.apiKey || profile.hasApiKey),
       requiresKey: !isLocalOllama,
       enabledCount: profile.enabledModels?.length || (isHostedMode && profile.model ? 1 : 0),
+      isShared: Boolean(profile.isShared),
     };
   });
 
@@ -838,7 +847,11 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
                 isOpen={isOpen}
                 profile={activeProfile}
                 preset={selectedPreset}
-                canDelete={isHostedMode ? backendProfiles.length > 1 : true}
+                canDelete={
+                  isHostedMode
+                    ? !activeProfile?.readOnly && !activeProfile?.isShared && backendProfiles.length > 1
+                    : true
+                }
                 disabled={isHostedMode && backendLoading}
                 loadError={isHostedMode ? backendLoadError : ''}
                 onRetryLoad={isHostedMode ? () => setBackendReloadTick((n) => n + 1) : undefined}

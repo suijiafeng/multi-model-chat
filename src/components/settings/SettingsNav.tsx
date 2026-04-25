@@ -8,6 +8,7 @@ export interface ProviderChip {
   hasKey: boolean;
   requiresKey?: boolean;
   enabledCount: number;
+  isShared?: boolean;
 }
 
 export type SettingsPane = 'provider' | 'generation' | 'add';
@@ -39,6 +40,13 @@ const SettingsNav = ({
   const selected = providerChips.find((item) => item.id === selectedId);
 
   const renderStatus = (item: ProviderChip) => {
+    if (item.isShared) {
+      return (
+        <span className={`ml-auto shrink-0 text-xs font-normal ${classes.tertiaryText}`}>
+          {t('set.sharedBadge')}
+        </span>
+      );
+    }
     const missingKey = item.requiresKey !== false && !item.hasKey;
     if (missingKey && item.enabledCount > 0) {
       return (
@@ -150,7 +158,11 @@ const SettingsNav = ({
               {providerChips.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
-                  {item.enabledCount > 0 ? ` (${item.enabledCount})` : ''}
+                  {item.isShared
+                    ? ` (${t('set.sharedBadge')})`
+                    : item.enabledCount > 0
+                      ? ` (${item.enabledCount})`
+                      : ''}
                 </option>
               ))}
             </select>

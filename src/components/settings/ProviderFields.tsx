@@ -64,6 +64,7 @@ export interface ProviderFieldsProps {
   modelsLoading?: boolean;
   onOpenModels?: () => void;
   disabled?: boolean;
+  readOnly?: boolean;
 }
 
 export const ProviderFields = ({
@@ -76,6 +77,7 @@ export const ProviderFields = ({
   modelsLoading = false,
   onOpenModels,
   disabled = false,
+  readOnly = false,
 }: ProviderFieldsProps) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
@@ -124,12 +126,18 @@ export const ProviderFields = ({
               onPatch({ apiKey: e.target.value, clearApiKey: false });
               onResetTest();
             }}
-            placeholder={hasSavedKey ? t('set.keySavedPlaceholder') : 'sk-xxxxxxxx'}
+            placeholder={
+              readOnly
+                ? t('set.sharedKeyPlaceholder')
+                : hasSavedKey
+                  ? t('set.keySavedPlaceholder')
+                  : 'sk-xxxxxxxx'
+            }
             disabled={disabled}
             containerClassName="min-w-0 flex-1"
             className="font-mono"
           />
-          {hasSavedKey && !profile.apiKey && (
+          {hasSavedKey && !profile.apiKey && !readOnly && (
             <Button
               size="sm"
               disabled={disabled}

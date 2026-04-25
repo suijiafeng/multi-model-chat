@@ -1,4 +1,4 @@
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { Info, RefreshCw, Trash2 } from 'lucide-react';
 import { USE_LOCAL_DATA } from '../../constants';
 import type { ProviderPreset } from '../../constants/providerPresets';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -104,10 +104,22 @@ const ProviderEditorPane = ({
           : 'https://api.openai.com/v1';
 
   const currentProtocol = isAnthropic ? 'anthropic' : isLocalOllama ? 'ollama' : 'custom';
+  const isReadOnly = Boolean(profile.readOnly || profile.isShared);
+  const fieldsDisabled = disabled || isReadOnly;
 
   return (
     <div className="space-y-4">
       {mode === 'backend' && renderLoadError()}
+
+      {isReadOnly && (
+        <div
+          role="status"
+          className={`flex items-start gap-2 rounded-[10px] border px-3 py-2 text-xs leading-5 ${classes.border} ${classes.panel} ${classes.mutedText}`}
+        >
+          <Info size={14} strokeWidth={1.6} className="mt-0.5 shrink-0" />
+          <span>{t('set.sharedReadOnlyNotice')}</span>
+        </div>
+      )}
 
       <div className="space-y-3.5">
         <>
@@ -118,10 +130,10 @@ const ProviderEditorPane = ({
                   value={profile.name}
                   onChange={(e) => onPatch({ name: e.target.value })}
                   placeholder={t('set.providerNamePlaceholder')}
-                  disabled={disabled}
+                  disabled={fieldsDisabled}
                 />
               </div>
-              {canDelete && (
+              {canDelete && !isReadOnly && (
                 <Popconfirm
                   title={t('set.deleteProviderConfirm', { name: profile.name })}
                   onConfirm={onDelete}
@@ -158,7 +170,7 @@ const ProviderEditorPane = ({
                   }
                   onResetTest();
                 }}
-                disabled={disabled}
+                disabled={fieldsDisabled}
                 options={[
                   { value: 'custom', label: t('set.openaiCompatible') },
                   { value: 'anthropic', label: t('set.anthropicNative') },
@@ -174,6 +186,7 @@ const ProviderEditorPane = ({
           onResetTest={onResetTest}
           apiUrlPlaceholder={apiUrlPlaceholder}
           keySavedLabel={mode === 'backend' ? t('set.keySavedOnServer') : undefined}
+          readOnly={isReadOnly}
           keyWarning={
             mode === 'direct' &&
             !import.meta.env.DEV &&
@@ -185,7 +198,7 @@ const ProviderEditorPane = ({
           }
           modelsLoading={modelsLoading}
           onOpenModels={onOpenModels}
-          disabled={disabled}
+          disabled={fieldsDisabled}
         />
 
         <TestConnection
@@ -197,14 +210,14 @@ const ProviderEditorPane = ({
           errorCls={errorTextCls}
         />
 
-        {!isLocalOllama && (
+        {!isLocalOllama && !isReadOnly && (
           <CompatSection
             profile={profile}
             profileKey={`${mode === 'direct' ? 'custom' : 'backend'}:${profile.id}`}
             isOpen={isOpen}
             resetSignal={mode === 'backend' ? disabled : false}
             onPatch={onPatch}
-            disabled={disabled}
+            disabled={fieldsDisabled}
           />
         )}
       </div>
