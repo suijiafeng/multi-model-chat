@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../loadEnv.js';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { db, findUserByEmail, insertUser } from '../db.js';

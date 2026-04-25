@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './loadEnv.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import session from 'express-session';

@@ -10,7 +10,7 @@ docker compose up -d --build --wait
 curl -fsS http://localhost:8080/api/v1/health
 ```
 
-初始化不会覆盖已有 `.env`。如果手动从 [.env.docker.example](../.env.docker.example) 配置，请为两项密钥分别执行一次 `openssl rand -hex 32`。启动失败用 `docker compose ps` 和 `docker compose logs --tail=80 server web` 排查，不要把 `.env` 发给别人。
+初始化不会覆盖已有 `.env`。如果手动从 [.env.example](../.env.example) 配置，请为两项密钥分别执行一次 `openssl rand -hex 32`。启动失败用 `docker compose ps` 和 `docker compose logs --tail=80 server web` 排查，不要把 `.env` 发给别人。
 
 默认浏览器地址是 <http://localhost:8080>，仅监听宿主机回环地址。升级已有部署时，如果旧实例直接暴露了 8080，新的默认会收紧为只监听本机。需要开放远程访问，建议在宿主机用 HTTPS 代理转发到 `127.0.0.1:8080`；不必再公开 Compose 端口。
 
@@ -91,11 +91,10 @@ docker compose -p multi-model-chat-restore up -d --build --wait
 ```bash
 npm ci
 npm ci --prefix server
-cp .env.example .env.local
-cp server/.env.example server/.env
+bash scripts/init-docker-env.sh
 ```
 
-把 `server/.env` 的两项密钥（`SESSION_SECRET` 与 `ENCRYPTION_KEY`）改成各自独立的 64 位十六进制随机值（`openssl rand -hex 32`）；未配置有效 `ENCRYPTION_KEY` 时保存模型 API Key 会报错。默认前端在 <http://localhost:5173>，后端在 <http://localhost:3000>（请勿将 `vite.config.ts` 改为 `3000` 端口以免与后端及默认 `CORS_ORIGIN` 冲突）。
+所有环境变量统一放在仓库根目录 `.env`（如需按环境覆盖，可在根目录加 `.env.local` / `.env.development` / `.env.production`，优先级高于 `.env`；Vite 只会把 `VITE_` 前缀注入前端，后端密钥不会暴露给浏览器）。上述初始化脚本会自动基于 `.env.example` 生成包含独立随机 `SESSION_SECRET` 与 `ENCRYPTION_KEY` 的根目录 `.env`；未配置有效 `ENCRYPTION_KEY` 时保存模型 API Key 会报错。默认前端在 <http://localhost:5173>（已配置 `/api` 代理转发至后端），后端在 <http://localhost:3000>（请勿将 `vite.config.ts` 改为 `3000` 端口以免与后端冲突）。
 
 ```bash
 # 全栈服务端模式（默认，同时启动前端 5173 + 后端 3000）
