@@ -79,6 +79,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
   const [backendLoading, setBackendLoading] = useState(false);
   const [backendLoadError, setBackendLoadError] = useState('');
   const [backendReloadTick, setBackendReloadTick] = useState(0);
+  const [saving, setSaving] = useState(false);
 
   const selected = profiles.find((p) => p.id === selectedId) || null;
   const selectedBackend =
@@ -403,8 +404,12 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
 
   const handleTest = async () => {
     if (!activeProfile) return;
-    if (isHostedMode && !activeProfile.apiUrl?.trim()) {
+    if (!activeProfile.apiUrl?.trim()) {
       setNotice({ kind: 'warning', text: t('set.fillApiUrlFirst') });
+      return;
+    }
+    if (!(activeProfile.enabledModels?.length || activeProfile.model?.trim())) {
+      setNotice({ kind: 'warning', text: t('set.selectModelBeforeTest') });
       return;
     }
     setNotice(null);
@@ -582,147 +587,153 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
   };
 
   const handleSave = async () => {
+    if (saving || (isHostedMode && (backendLoading || Boolean(backendLoadError)))) return;
     setNotice(null);
-    const sharedParams = {
-      contextTokens: contextTokens || 8000,
-      autoCompress: Boolean(autoCompress),
-      compressThreshold: compressThreshold ?? 0.8,
-      think,
-      temperature,
-      topP,
-      maxTokens,
-      reasoningEffort,
-    };
+    setSaving(true);
+    try {
+      const sharedParams = {
+        contextTokens: contextTokens || 8000,
+        autoCompress: Boolean(autoCompress),
+        compressThreshold: compressThreshold ?? 0.8,
+        think,
+        temperature,
+        topP,
+        maxTokens,
+        reasoningEffort,
+      };
 
-    if (provider === 'custom') {
-      const validProfiles = profiles
-        .map((p) => ({ ...p, models: (p.models || []).map((m) => m.trim()).filter(Boolean) }))
-        .filter((p) => p.apiUrl?.trim());
-      if (validProfiles.length === 0) {
-        await saveProfiles([], '');
-        saveConfig({
-          provider: USE_LOCAL_DATA ? 'custom' : 'backend',
-          currentModel: '',
-          ...sharedParams,
-        });
-        toast.success(t('settingsSaved'));
-        setBaseline(formSnapshot);
-        onClose();
-        return;
-      }
-      await ensureKeyCacheReady();
-      const savedConfigProfiles = getConfig().profiles || [];
-      for (const p of validProfiles) {
-        if (!p.clearApiKey && !(p.apiKey || '').trim() && p.hasApiKey) {
-          const prev = savedConfigProfiles.find((sp) => sp.id === p.id);
-          if (prev?.hasApiKey && !isSameOrigin(p.apiUrl, prev.apiUrl)) {
-            setNotice({ kind: 'warning', text: t('set.apiUrlOriginChangedKeyRequired', { name: p.name }) });
-            return;
+      if (provider === 'custom') {
+        const validProfiles = profiles
+          .map((p) => ({ ...p, models: (p.models || []).map((m) => m.trim()).filter(Boolean) }))
+          .filter((p) => p.apiUrl?.trim());
+        if (validProfiles.length === 0) {
+          await saveProfiles([], '');
+          saveConfig({
+            provider: USE_LOCAL_DATA ? 'custom' : 'backend',
+            currentModel: '',
+            ...sharedParams,
+          });
+          toast.success(t('settingsSaved'));
+          setBaseline(formSnapshot);
+          onClose();
+          return;
+        }
+        await ensureKeyCacheReady();
+        const savedConfigProfiles = getConfig().profiles || [];
+        for (const p of validProfiles) {
+          if (!p.clearApiKey && !(p.apiKey || '').trim() && p.hasApiKey) {
+            const prev = savedConfigProfiles.find((sp) => sp.id === p.id);
+            if (prev?.hasApiKey && !isSameOrigin(p.apiUrl, prev.apiUrl)) {
+              setNotice({ kind: 'warning', text: t('set.apiUrlOriginChangedKeyRequired', { name: p.name }) });
+              return;
+            }
           }
         }
-      }
-      const normalized = validProfiles.map((p) => {
-        const enabled = (p.enabledModels || []).filter((m) => p.models.includes(m));
-        const resolvedKey = effectiveKey(p);
-        const preserveApiKey = Boolean(
-          !p.clearApiKey && !(p.apiKey || '').trim() && p.hasApiKey && !resolvedKey
-        );
-        return {
-          ...p,
-          apiKey: resolvedKey,
-          preserveApiKey,
-          enabledModels: enabled,
-          model: enabled.includes(p.model) ? p.model : enabled[0] || '',
-        };
-      });
-      const active =
-        normalized.find((p) => p.id === selectedId && p.enabledModels.length) ||
-        normalized.find((p) => p.enabledModels.length) ||
-        null;
-      const selectedHasKeyWithoutModel = Boolean(
-        selected &&
-          selected.apiUrl?.trim() &&
-          selected.apiKey?.trim() &&
-          !selected.enabledModels?.length
-      );
-      if (
-        selectedHasKeyWithoutModel ||
-        (active === null && normalized.some((p) => p.apiKey || p.preserveApiKey))
-      ) {
-        setNotice({ kind: 'warning', text: t('set.selectModelBeforeSave') });
-        return;
-      }
-      try {
-        await saveProfiles(normalized, active?.id || '');
-      } catch (error: unknown) {
-        setNotice({
-          kind: 'error',
-          text: t(error instanceof WebCryptoUnavailableError ? 'secureChatRequired' : 'set.saveLocallyFailed'),
-        });
-        return;
-      }
-      saveConfig(
-        active
-          ? { provider: 'custom', model: active.model, currentModel: active.model, ...sharedParams }
-          : { provider: USE_LOCAL_DATA ? 'custom' : 'backend', currentModel: '', ...sharedParams }
-      );
-    } else if (provider === 'backend') {
-      const validHosted = backendProfiles
-        .map((p) => {
-          const models = [...new Set((p.models || []).map((m) => m.trim()).filter(Boolean))];
-          const enabled = (p.enabledModels || []).filter((m) => models.includes(m));
-          const fallbackModel = (p.model || '').trim() || enabled[0] || '';
-          const mergedModels =
-            fallbackModel && !models.includes(fallbackModel) ? [...models, fallbackModel] : models;
-          const mergedEnabled = enabled.length ? enabled : fallbackModel ? [fallbackModel] : [];
+        const normalized = validProfiles.map((p) => {
+          const enabled = (p.enabledModels || []).filter((m) => p.models.includes(m));
+          const resolvedKey = effectiveKey(p);
+          const preserveApiKey = Boolean(
+            !p.clearApiKey && !(p.apiKey || '').trim() && p.hasApiKey && !resolvedKey
+          );
           return {
             ...p,
-            apiUrl: (p.apiUrl || '').trim(),
-            apiKey: p.clearApiKey ? '' : (p.apiKey || '').trim(),
-            models: mergedModels,
-            enabledModels: mergedEnabled,
-            model: mergedEnabled.includes(p.model) ? p.model : mergedEnabled[0] || '',
+            apiKey: resolvedKey,
+            preserveApiKey,
+            enabledModels: enabled,
+            model: enabled.includes(p.model) ? p.model : enabled[0] || '',
           };
-        })
-        .filter((p) => p.apiUrl);
+        });
+        const active =
+          normalized.find((p) => p.id === selectedId && p.enabledModels.length) ||
+          normalized.find((p) => p.enabledModels.length) ||
+          null;
+        const selectedHasKeyWithoutModel = Boolean(
+          selected &&
+            selected.apiUrl?.trim() &&
+            selected.apiKey?.trim() &&
+            !selected.enabledModels?.length
+        );
+        if (
+          selectedHasKeyWithoutModel ||
+          (active === null && normalized.some((p) => p.apiKey || p.preserveApiKey))
+        ) {
+          setNotice({ kind: 'warning', text: t('set.selectModelBeforeSave') });
+          return;
+        }
+        try {
+          await saveProfiles(normalized, active?.id || '');
+        } catch (error: unknown) {
+          setNotice({
+            kind: 'error',
+            text: t(error instanceof WebCryptoUnavailableError ? 'secureChatRequired' : 'set.saveLocallyFailed'),
+          });
+          return;
+        }
+        saveConfig(
+          active
+            ? { provider: 'custom', model: active.model, currentModel: active.model, ...sharedParams }
+            : { provider: USE_LOCAL_DATA ? 'custom' : 'backend', currentModel: '', ...sharedParams }
+        );
+      } else if (provider === 'backend') {
+        const validHosted = backendProfiles
+          .map((p) => {
+            const models = [...new Set((p.models || []).map((m) => m.trim()).filter(Boolean))];
+            const enabled = (p.enabledModels || []).filter((m) => models.includes(m));
+            const fallbackModel = (p.model || '').trim() || enabled[0] || '';
+            const mergedModels =
+              fallbackModel && !models.includes(fallbackModel) ? [...models, fallbackModel] : models;
+            const mergedEnabled = enabled.length ? enabled : fallbackModel ? [fallbackModel] : [];
+            return {
+              ...p,
+              apiUrl: (p.apiUrl || '').trim(),
+              apiKey: p.clearApiKey ? '' : (p.apiKey || '').trim(),
+              models: mergedModels,
+              enabledModels: mergedEnabled,
+              model: mergedEnabled.includes(p.model) ? p.model : mergedEnabled[0] || '',
+            };
+          })
+          .filter((p) => p.apiUrl);
 
-      if (validHosted.length === 0) {
-        setNotice({ kind: 'warning', text: t('set.fillApiUrl') });
-        return;
-      }
-      const activeHosted =
-        validHosted.find((p) => p.id === backendActiveId && p.enabledModels.length) ||
-        validHosted.find((p) => p.enabledModels.length) ||
-        null;
-      if (!activeHosted) {
-        setNotice({ kind: 'warning', text: t('set.fillModelName') });
-        return;
-      }
-      let savedRes;
-      try {
-        savedRes = await saveBackendLlmProfiles({
-          profiles: validHosted,
-          activeProfileId: activeHosted.id,
+        if (validHosted.length === 0) {
+          setNotice({ kind: 'warning', text: t('set.fillApiUrl') });
+          return;
+        }
+        const activeHosted =
+          validHosted.find((p) => p.id === backendActiveId && p.enabledModels.length) ||
+          validHosted.find((p) => p.enabledModels.length) ||
+          null;
+        if (!activeHosted) {
+          setNotice({ kind: 'warning', text: t('set.fillModelName') });
+          return;
+        }
+        let savedRes;
+        try {
+          savedRes = await saveBackendLlmProfiles({
+            profiles: validHosted,
+            activeProfileId: activeHosted.id,
+          });
+        } catch (error: unknown) {
+          setNotice({
+            kind: 'error',
+            text: t('set.saveToServerFailed', { msg: getResponseErrorDetail(error, '') }),
+          });
+          return;
+        }
+        saveConfig({
+          provider: 'backend',
+          backendActiveProfileId: savedRes?.data?.activeProfileId || activeHosted.id,
+          currentModel: activeHosted.model,
+          model: activeHosted.model,
+          ...sharedParams,
         });
-      } catch (error: unknown) {
-        setNotice({
-          kind: 'error',
-          text: t('set.saveToServerFailed', { msg: getResponseErrorDetail(error, '') }),
-        });
-        return;
+        void refreshBackendProfiles();
       }
-      saveConfig({
-        provider: 'backend',
-        backendActiveProfileId: savedRes?.data?.activeProfileId || activeHosted.id,
-        currentModel: activeHosted.model,
-        model: activeHosted.model,
-        ...sharedParams,
-      });
-      void refreshBackendProfiles();
+      toast.success(t('settingsSaved'));
+      setBaseline(formSnapshot);
+      onClose();
+    } finally {
+      setSaving(false);
     }
-    toast.success(t('settingsSaved'));
-    setBaseline(formSnapshot);
-    onClose();
   };
 
   const handleRequestClose = () => {
@@ -786,8 +797,15 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
               {dirty ? t('set.unsaved') : t('set.saved')}
             </span>
             <span className="flex items-center gap-2">
-              <Button onClick={handleRequestClose}>{t('cancel')}</Button>
-              <Button variant="primary" onClick={() => void handleSave()} disabled={!dirty}>
+              <Button onClick={handleRequestClose} disabled={saving}>
+                {t('cancel')}
+              </Button>
+              <Button
+                variant="primary"
+                loading={saving}
+                onClick={() => void handleSave()}
+                disabled={!dirty || saving || (isHostedMode && (backendLoading || Boolean(backendLoadError)))}
+              >
                 {t('save')}
               </Button>
             </span>
@@ -836,7 +854,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
                 setTopP={setTopP}
                 maxTokens={maxTokens}
                 setMaxTokens={setMaxTokens}
-                disabled={!isHostedMode && nothingConfigured}
+                disabled={nothingConfigured || (isHostedMode && backendLoading) || saving}
               />
             ) : pane === 'add' ? (
               <AddProviderPane
@@ -854,7 +872,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
                     ? !activeProfile?.readOnly && !activeProfile?.isShared && backendProfiles.length > 1
                     : true
                 }
-                disabled={isHostedMode && backendLoading}
+                disabled={(isHostedMode && backendLoading) || saving}
                 loadError={isHostedMode ? backendLoadError : ''}
                 onRetryLoad={isHostedMode ? () => setBackendReloadTick((n) => n + 1) : undefined}
                 testState={testState}

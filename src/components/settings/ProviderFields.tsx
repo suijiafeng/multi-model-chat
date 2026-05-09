@@ -11,6 +11,7 @@ export interface TestConnectionProps {
   state: 'idle' | 'testing' | 'ok' | 'fail';
   message?: string;
   disabled?: boolean;
+  disabledHint?: string;
   successCls: string;
   errorCls: string;
 }
@@ -20,6 +21,7 @@ export const TestConnection = ({
   state,
   message: msg,
   disabled,
+  disabledHint,
   successCls,
   errorCls,
 }: TestConnectionProps) => {
@@ -31,6 +33,7 @@ export const TestConnection = ({
         size="sm"
         onClick={onTest}
         disabled={disabled || state === 'testing'}
+        title={disabled && disabledHint ? disabledHint : undefined}
         icon={
           state === 'testing' ? (
             <Loader2 size={14} strokeWidth={1.6} className="animate-spin inline" />
@@ -45,10 +48,15 @@ export const TestConnection = ({
       >
         {state === 'testing' ? t('set.testing') : t('set.testConnection')}
       </Button>
-      {msg && (
+      {msg ? (
         <p role="status" className={`min-w-0 break-words text-xs ${state === 'ok' ? successCls : errorCls}`}>
           {msg}
         </p>
+      ) : (
+        disabled &&
+        disabledHint && (
+          <p className={`min-w-0 break-words text-xs ${classes.tertiaryText}`}>{disabledHint}</p>
+        )
       )}
     </div>
   );
@@ -168,6 +176,7 @@ export const ProviderFields = ({
               models: [...new Set([...(profile.models || []), ...vals])],
               model: vals.includes(profile.model) ? profile.model : vals[0] || '',
             });
+            onResetTest(vals.length === 0);
           }}
           options={(profile.models || [])
             .filter((m) => !isNonChatModel(m) || (profile.enabledModels || []).includes(m))

@@ -205,7 +205,12 @@ const ProviderEditorPane = ({
           onTest={onTest}
           state={testState}
           message={testMessage}
-          disabled={!profile.apiUrl?.trim() || disabled}
+          disabled={!profile.apiUrl?.trim() || !(profile.enabledModels?.length || profile.model?.trim()) || disabled}
+          disabledHint={
+            !disabled && profile.apiUrl?.trim() && !(profile.enabledModels?.length || profile.model?.trim())
+              ? t('set.selectModelBeforeTest')
+              : undefined
+          }
           successCls={successTextCls}
           errorCls={errorTextCls}
         />
