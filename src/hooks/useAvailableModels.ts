@@ -5,7 +5,39 @@ import {
   useBackendProfiles,
 } from '../store/backendProfiles';
 import { filterChatModels } from '../utils/modelList';
+import { VENDOR_PRESETS } from '../constants/providerPresets';
 import type { LlmConfig, LlmProfile, ProviderMode } from '../types';
+
+const KEY_REQUIRED_HOSTS = new Set(
+  VENDOR_PRESETS.filter((v) => v.providerType !== 'ollama')
+    .map((v) => {
+      try {
+        return new URL(v.apiUrl).hostname.toLowerCase();
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean)
+);
+
+export const isMissingRequiredApiKey = (profile: {
+  apiUrl?: string;
+  hasApiKey?: boolean;
+  apiKey?: string;
+  compat?: LlmProfile['compat'];
+  isShared?: boolean;
+}): boolean => {
+  if (profile.isShared) return false;
+  if (profile.hasApiKey || Boolean(profile.apiKey?.trim())) return false;
+  if (profile.compat?.authType === 'none') return false;
+  if (!profile.apiUrl?.trim()) return false;
+  try {
+    const host = new URL(profile.apiUrl.trim()).hostname.toLowerCase();
+    return KEY_REQUIRED_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+};
 
 export interface ModelGroup {
   id: string;
@@ -17,6 +49,7 @@ export interface ModelGroup {
   compat?: LlmProfile['compat'];
   model?: string;
   enabledModels?: string[];
+  missingKey?: boolean;
 }
 
 export interface UseAvailableModelsParams {
@@ -61,6 +94,7 @@ export const useAvailableModels = ({
           compat: p.compat,
           model: p.model,
           enabledModels: p.enabledModels,
+          missingKey: isMissingRequiredApiKey(p),
           displayModels: p.enabledModels || [],
         }))
         .filter((p) => p.displayModels.length > 0);
@@ -76,6 +110,7 @@ export const useAvailableModels = ({
           compat: p.compat,
           model: p.model,
           enabledModels: p.enabledModels,
+          missingKey: isMissingRequiredApiKey(p),
           displayModels: p.enabledModels?.length ? p.enabledModels : p.model ? [p.model] : [],
         }))
         .filter((p) => p.displayModels.length > 0);

@@ -91,12 +91,20 @@ const GroupLabel = ({
   name,
   count,
   first,
+  missingKey = false,
+  onConfigureKey,
   classes,
+  isDark,
+  t,
 }: {
   name: string;
   count: number;
   first: boolean;
+  missingKey?: boolean;
+  onConfigureKey?: () => void;
   classes: ThemeClasses;
+  isDark: boolean;
+  t: (key: string) => string;
 }) => (
   <div
     className={`px-2 pb-1.5 flex items-center justify-between gap-2 ${
@@ -106,10 +114,28 @@ const GroupLabel = ({
     <span title={name} className={`text-xs font-medium tracking-normal select-none truncate ${classes.tertiaryText}`}>
       {name}
     </span>
-    {count > 0 && (
-      <span className={`text-xs font-mono tabular-nums select-none ${classes.tertiaryText}`}>
-        {count}
-      </span>
+    {missingKey ? (
+      onConfigureKey ? (
+        <button
+          type="button"
+          onClick={onConfigureKey}
+          className={`shrink-0 rounded px-1 text-xs font-medium underline underline-offset-2 ${
+            isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'
+          } ${classes.focusRing}`}
+        >
+          {t('set.missingKeyBadge')}
+        </button>
+      ) : (
+        <span className={`shrink-0 text-xs font-medium ${isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'}`}>
+          {t('set.missingKeyBadge')}
+        </span>
+      )
+    ) : (
+      count > 0 && (
+        <span className={`text-xs font-mono tabular-nums select-none ${classes.tertiaryText}`}>
+          {count}
+        </span>
+      )
     )}
   </div>
 );
@@ -205,9 +231,11 @@ export const ModelPickerPanel = ({
 
   const navigableItems = useMemo(() => {
     if (filteredGroups !== null) {
-      return filteredGroups.flatMap((profile) =>
-        profile.displayModels.map((model) => ({ profileId: profile.id as string | null, model }))
-      );
+      return filteredGroups
+        .filter((profile) => !profile.missingKey)
+        .flatMap((profile) =>
+          profile.displayModels.map((model) => ({ profileId: profile.id as string | null, model }))
+        );
     }
     return (filteredFlat || []).map((model) => ({ profileId: null as string | null, model }));
   }, [filteredGroups, filteredFlat]);
@@ -290,24 +318,34 @@ export const ModelPickerPanel = ({
             name={profile.name}
             count={profile.displayModels.length}
             first={idx === 0}
+            missingKey={profile.missingKey}
+            onConfigureKey={onOpenSettings}
             classes={classes}
+            isDark={isDark}
+            t={t}
           />
-          {profile.displayModels.map((model) => {
-            const itemIdx = cursor++;
-            return (
-              <ModelItem
-                key={`${profile.id}:${model}`}
-                id={`${listId}-opt-${itemIdx}`}
-                model={model}
-                isActive={profile.id === activeProfileId && currentModel === model}
-                isHighlighted={itemIdx === clampedHighlight}
-                onMouseEnter={() => setHighlightIdx(itemIdx)}
-                onClick={() => onProfileSelect(profile.id, model)}
-                classes={classes}
-                t={t}
-              />
-            );
-          })}
+          {profile.missingKey ? (
+            <div className={`px-2.5 py-1.5 text-xs leading-5 ${classes.mutedText}`}>
+              {t('missingKeyPickerHint')}
+            </div>
+          ) : (
+            profile.displayModels.map((model) => {
+              const itemIdx = cursor++;
+              return (
+                <ModelItem
+                  key={`${profile.id}:${model}`}
+                  id={`${listId}-opt-${itemIdx}`}
+                  model={model}
+                  isActive={profile.id === activeProfileId && currentModel === model}
+                  isHighlighted={itemIdx === clampedHighlight}
+                  onMouseEnter={() => setHighlightIdx(itemIdx)}
+                  onClick={() => onProfileSelect(profile.id, model)}
+                  classes={classes}
+                  t={t}
+                />
+              );
+            })
+          )}
         </div>
       ));
     }
@@ -442,31 +480,63 @@ const ModelSelector = React.memo(({ onOpenSettings }: ModelSelectorProps) => {
   const config = useLlmConfig();
   const providerName = resolveProviderName();
   const currentModel = resolveCurrentModel();
-  const { customGroups, flatModels, activeProfileId, loaded } = useAvailableModels({
+  const { customGroups, flatModels, activeProfileId, loaded, loadError } = useAvailableModels({
     providerName,
     config,
     enabled: providerName === 'backend',
   });
 
+  const usableGroups = useMemo(
+    () => (customGroups ? customGroups.filter((g) => !g.missingKey) : null),
+    [customGroups]
+  );
   const hasAnyModel =
-    (customGroups && customGroups.length > 0) || (flatModels && flatModels.length > 0);
-  const showUnconfigured = loaded && !hasAnyModel;
-  const displayModel = showUnconfigured ? t('selectModelPlaceholder') : currentModel;
+    (usableGroups && usableGroups.length > 0) || (flatModels && flatModels.length > 0);
+  const isCurrentModelUsable = useMemo(() => {
+    if (!currentModel) return false;
+    if (usableGroups) return usableGroups.some((g) => g.displayModels.includes(currentModel));
+    if (flatModels) return flatModels.includes(currentModel);
+    return false;
+  }, [currentModel, usableGroups, flatModels]);
+  const showLoading = !loaded && !hasAnyModel;
+  const showLoadError = loaded && !hasAnyModel && loadError;
+  const showUnconfigured = loaded && !hasAnyModel && !loadError;
+  const effectiveModel = isCurrentModelUsable
+    ? currentModel
+    : usableGroups?.[0]?.displayModels[0] || flatModels?.[0] || '';
+  const displayModel = showLoading
+    ? t('loadingModels')
+    : showLoadError
+      ? t('loadModelsFailedShort')
+      : showUnconfigured
+        ? t('selectModelPlaceholder')
+        : effectiveModel || t('selectModelPlaceholder');
 
-  const provider = showUnconfigured ? null : providerHint(customGroups, activeProfileId, currentModel);
+  const provider =
+    showLoading || showLoadError || showUnconfigured
+      ? null
+      : providerHint(usableGroups, activeProfileId, effectiveModel);
   const modelLabel = provider ? `${displayModel} · ${provider.fullName}` : displayModel;
-
-  const toggleOpen = useCallback(() => setIsOpen((prev) => !prev), []);
-  const closePicker = useCallback(() => {
-    setIsOpen(false);
-    triggerRef.current?.focus({ preventScroll: true });
-  }, []);
 
   const handleOpenSettings = useCallback(() => {
     setIsOpen(false);
     if (onOpenSettings) onOpenSettings();
     else setLocalSettingsOpen(true);
   }, [onOpenSettings]);
+
+  const toggleOpen = useCallback(() => {
+    if (showLoading) return;
+    if (showUnconfigured) {
+      handleOpenSettings();
+      return;
+    }
+    setIsOpen((prev) => !prev);
+  }, [showLoading, showUnconfigured, handleOpenSettings]);
+
+  const closePicker = useCallback(() => {
+    setIsOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const handleModelSelect = useCallback(
     (model: string) => {
@@ -516,20 +586,21 @@ const ModelSelector = React.memo(({ onOpenSettings }: ModelSelectorProps) => {
         ref={triggerRef}
         type="button"
         onClick={toggleOpen}
+        disabled={showLoading}
         aria-label={t('currentModelAria', { model: modelLabel })}
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
+        aria-haspopup={showUnconfigured ? 'dialog' : 'listbox'}
+        aria-expanded={showUnconfigured ? undefined : isOpen}
         title={modelLabel}
-        className={`flex h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2 sm:px-2.5 text-sm font-medium leading-5 ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
+        className={`flex h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2 sm:px-2.5 text-sm font-medium leading-5 disabled:opacity-60 disabled:cursor-wait ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
       >
-        {showUnconfigured && (
+        {(showUnconfigured || showLoadError) && (
           <span
             aria-hidden="true"
             className="h-2 w-2 rounded-full shrink-0 bg-[#8a5b14] dark:bg-[#e2b969]"
           />
         )}
         <span className="min-w-0 text-left">
-          <span className={`block truncate ${showUnconfigured ? '' : 'font-mono text-code'}`}>
+          <span className={`block truncate ${showLoading || showUnconfigured || showLoadError ? '' : 'font-mono text-code'}`}>
             {displayModel}
           </span>
           {provider && (
@@ -538,11 +609,13 @@ const ModelSelector = React.memo(({ onOpenSettings }: ModelSelectorProps) => {
             </span>
           )}
         </span>
-        <ChevronDown
-          size={15}
-          strokeWidth={1.6}
-          className={`transform transition-transform duration-150 ease-out shrink-0 ${classes.mutedText} ${isOpen ? 'rotate-180' : ''}`}
-        />
+        {!showLoading && !showUnconfigured && (
+          <ChevronDown
+            size={15}
+            strokeWidth={1.6}
+            className={`transform transition-transform duration-150 ease-out shrink-0 ${classes.mutedText} ${isOpen ? 'rotate-180' : ''}`}
+          />
+        )}
       </button>
 
       {isOpen && (
