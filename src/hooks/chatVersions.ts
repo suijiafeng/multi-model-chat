@@ -106,6 +106,7 @@ export const popVersionAndRestore = (
     errorMessage: target.errorMessage || '',
     isError: Boolean(target.isError),
     interrupted: Boolean(target.interrupted),
+    images: target.images || [],
     usage: target.usage || null,
     versions: nextVersions,
     activeVersionIndex: targetIdx,

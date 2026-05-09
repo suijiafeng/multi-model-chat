@@ -272,5 +272,17 @@ describe('response versioning', () => {
     expect(getActiveVersionIndex(popped)).toBe(0);
     expect(popped.text).toBe('Answer from GPT');
     expect(selectMessageVersion(popped, 99).activeVersionIndex).toBe(1);
+
+    const imageMsg: ChatMessage = {
+      id: 'img-1',
+      isUser: false,
+      text: '',
+      model: 'gpt-image-1',
+      images: [{ name: 'cat.png', dataUrl: 'data:image/png;base64,abc' }],
+    };
+    const pushedImage = pushNewMessageVersion(imageMsg, 'gpt-image-1');
+    expect(pushedImage.images).toEqual([]);
+    const restoredImage = popVersionAndRestore(pushedImage, 0);
+    expect(restoredImage.images).toEqual([{ name: 'cat.png', dataUrl: 'data:image/png;base64,abc' }]);
   });
 });

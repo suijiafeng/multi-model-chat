@@ -62,6 +62,11 @@ const normalizeTokenUsage = (raw: unknown): TokenUsage | null => {
 
 const normalizeVersionSnapshot = (raw: unknown): MessageVersionSnapshot | null => {
   if (!isRecord(raw)) return null;
+  const images = Array.isArray(raw.images)
+    ? raw.images
+        .map(normalizeImageAttachment)
+        .filter((item): item is ImageAttachment => item !== null)
+    : [];
   return {
     text: typeof raw.text === 'string' ? raw.text : '',
     reasoning: typeof raw.reasoning === 'string' ? raw.reasoning : '',
@@ -73,6 +78,7 @@ const normalizeVersionSnapshot = (raw: unknown): MessageVersionSnapshot | null =
     errorMessage: typeof raw.errorMessage === 'string' ? raw.errorMessage : '',
     isError: Boolean(raw.isError),
     interrupted: Boolean(raw.interrupted),
+    ...(images.length ? { images } : {}),
     usage: normalizeTokenUsage(raw.usage),
   };
 };

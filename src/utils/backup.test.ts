@@ -105,7 +105,15 @@ describe('validateBackupPayload', () => {
                 { name: 'doc.pdf', kind: 'pdf', size: -5, textContent: 'hello', truncated: 1 },
               ],
               usage: { promptTokens: 'bad', completionTokens: 12, durationMs: Infinity },
-              versions: ['invalid', { text: 'v1', thinkingMs: 500, usage: { totalTokens: 7 } }],
+              versions: [
+                'invalid',
+                {
+                  text: 'v1',
+                  thinkingMs: 500,
+                  images: [null, { name: 'gen.png', dataUrl: 'data:image/png;base64,xyz' }],
+                  usage: { totalTokens: 7 },
+                },
+              ],
             },
           ],
         },
@@ -127,6 +135,7 @@ describe('validateBackupPayload', () => {
         errorMessage: '',
         isError: false,
         interrupted: false,
+        images: [{ name: 'gen.png', dataUrl: 'data:image/png;base64,xyz' }],
         usage: { totalTokens: 7 },
       },
     ]);
