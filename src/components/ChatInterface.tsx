@@ -95,23 +95,28 @@ const ChatInterface = () => {
     return supportsReasoningEffort(dialect.thinkingFormat);
   }, [customGroups, activeProfileId, llmConfig.apiUrl, currentModel]);
 
+  const usableGroups = useMemo(
+    () => (customGroups ? customGroups.filter((g) => !g.missingKey) : null),
+    [customGroups]
+  );
+
   const hasUsableModel = useMemo(() => {
-    if (customGroups && customGroups.length > 0) return true;
+    if (usableGroups && usableGroups.length > 0) return true;
     if (flatModels && flatModels.length > 0) return true;
     return false;
-  }, [customGroups, flatModels]);
+  }, [usableGroups, flatModels]);
 
   // 当服务端或自定义配置已加载，但本地缓存的模型名或服务商 ID 已不在可用列表时，自动对齐到激活服务商的首选模型
   useEffect(() => {
-    if (!modelsLoaded || !customGroups?.length) return;
+    if (!modelsLoaded || !usableGroups?.length) return;
     const activeId =
       providerName === 'backend' ? llmConfig.backendActiveProfileId : llmConfig.activeProfileId;
-    const activeGroup = customGroups.find((g) => g.id === activeId);
+    const activeGroup = usableGroups.find((g) => g.id === activeId);
     if (activeGroup && activeGroup.displayModels.includes(currentModel)) return;
     const preferredGroup =
       activeGroup ||
-      customGroups.find((g) => g.displayModels.includes(currentModel)) ||
-      customGroups[0];
+      usableGroups.find((g) => g.displayModels.includes(currentModel)) ||
+      usableGroups[0];
     const nextModel =
       preferredGroup.displayModels.includes(currentModel)
         ? currentModel
@@ -124,7 +129,7 @@ const ChatInterface = () => {
     } else {
       setCurrentSelection(preferredGroup.id, nextModel);
     }
-  }, [modelsLoaded, customGroups, currentModel, providerName, llmConfig.backendActiveProfileId, llmConfig.activeProfileId]);
+  }, [modelsLoaded, usableGroups, currentModel, providerName, llmConfig.backendActiveProfileId, llmConfig.activeProfileId]);
 
   const handleToggleThink = useCallback(() => {
     saveConfig({ think: !llmConfig.think });
@@ -358,7 +363,7 @@ const ChatInterface = () => {
 
   const sendMessage = useCallback(
     async (text: string) => {
-      if (isSendingRef.current || isStreaming || isCompressing) return;
+      if (isSendingRef.current || isStreaming || isCompressing || isReadingFiles) return;
       if (sessionId && !initialLoaded) return;
 
       const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
@@ -375,7 +380,8 @@ const ChatInterface = () => {
         return;
       }
 
-      if (modelsLoaded && !hasUsableModel) {
+      if (!modelsLoaded) return;
+      if (!hasUsableModel) {
         toast.warning(t('connectModelBeforeSend'));
         openSettings('provider');
         return;
@@ -453,6 +459,7 @@ const ChatInterface = () => {
       initialLoaded,
       isStreaming,
       isCompressing,
+      isReadingFiles,
       currentModel,
       systemPrompt,
       handleChatCompletion,
@@ -480,10 +487,10 @@ const ChatInterface = () => {
         cancelChatCompletion();
         return;
       }
-      if (isSendingRef.current || (sessionId && !initialLoaded)) return;
+      if (isSendingRef.current || isReadingFiles || (sessionId && !initialLoaded)) return;
       await sendMessage(input);
     },
-    [input, isStreaming, sessionId, initialLoaded, sendMessage, cancelChatCompletion]
+    [input, isStreaming, isReadingFiles, sessionId, initialLoaded, sendMessage, cancelChatCompletion]
   );
 
   const handlePromptClick = useCallback(
@@ -891,7 +898,7 @@ const ChatInterface = () => {
                         setInput={setInput}
                         handleSubmit={(e) => void handleSubmit(e)}
                         isStreaming={isStreaming}
-                        isSubmitting={isSubmitting || isCompressing}
+                        isSubmitting={isSubmitting || isCompressing || !modelsLoaded}
                         pendingImages={pendingImages}
                         pendingFiles={pendingFiles}
                         onAddFiles={(files) => void addFiles(files)}
@@ -1067,7 +1074,7 @@ const ChatInterface = () => {
               setInput={setInput}
               handleSubmit={(e) => void handleSubmit(e)}
               isStreaming={isStreaming}
-              isSubmitting={isSubmitting || isCompressing}
+              isSubmitting={isSubmitting || isCompressing || !modelsLoaded}
               pendingImages={pendingImages}
               pendingFiles={pendingFiles}
               onAddFiles={(files) => void addFiles(files)}

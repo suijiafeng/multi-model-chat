@@ -26,7 +26,13 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }: SystemPromptModal
     { key: 'concise', label: t('sysRole.concise.title'), prompt: t('sysRole.concise.prompt') },
   ];
 
+  const isDirty = draft.trim() !== (value || '').trim();
+
   const handleSave = () => {
+    if (!isDirty) {
+      onClose();
+      return;
+    }
     onSave(draft.trim());
     onClose();
   };
@@ -47,7 +53,7 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }: SystemPromptModal
           </span>
           <div className="flex items-center gap-2">
             <Button onClick={onClose}>{t('cancel')}</Button>
-            <Button variant="primary" onClick={handleSave}>
+            <Button variant="primary" onClick={handleSave} disabled={!isDirty}>
               {t('save')}
             </Button>
           </div>
@@ -56,16 +62,25 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }: SystemPromptModal
     >
       <div className="py-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {rolePresets.map((preset) => (
-            <button
-              key={preset.key}
-              type="button"
-              onClick={() => setDraft(preset.prompt)}
-              className={`min-h-10 rounded-lg px-2 sm:px-3 transition-colors duration-150 ${classes.subtle} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
-            >
-              {preset.label}
-            </button>
-          ))}
+          {rolePresets.map((preset) => {
+            const isSelected = draft.trim() === preset.prompt.trim();
+            return (
+              <button
+                key={preset.key}
+                type="button"
+                aria-pressed={isSelected}
+                disabled={isSelected}
+                onClick={() => setDraft(preset.prompt)}
+                className={`min-h-10 rounded-lg px-2 sm:px-3 transition-colors duration-150 disabled:cursor-default ${classes.focusRing} ${
+                  isSelected
+                    ? `${classes.accentSoft} font-medium`
+                    : `${classes.subtle} ${classes.mutedText} ${classes.buttonHover}`
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
           {draft && (
             <button
               type="button"

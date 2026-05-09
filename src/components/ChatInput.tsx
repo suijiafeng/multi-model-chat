@@ -151,7 +151,8 @@ const ChatInput = ({
   }, [input]);
 
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
-  const canSend = isStreaming || (!isSubmitting && (Boolean(input.trim()) || hasAttachments));
+  const canSend =
+    isStreaming || (!isSubmitting && !isReadingFiles && (Boolean(input.trim()) || hasAttachments));
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(e.clipboardData?.files || []);
@@ -284,6 +285,7 @@ const ChatInput = ({
               onKeyDown={(e) => {
                 if (!shouldSubmitOnEnter(e)) return;
                 e.preventDefault();
+                if (!canSend) return;
                 handleSubmit(e);
               }}
               className={`chat-composer-textarea block w-full resize-none overflow-hidden bg-transparent text-[16px] sm:text-body leading-6 outline-none ${classes.text} ${
@@ -617,7 +619,7 @@ const ChatInput = ({
                 type="submit"
                 aria-label={isStreaming ? t('stopGen') : t('sendMsg')}
                 title={isStreaming ? `${t('stopGen')} (Esc)` : `${t('sendMsg')} (Enter)`}
-                disabled={!isStreaming && (isSubmitting || (!input.trim() && !hasAttachments))}
+                disabled={!canSend}
                 className={`inline-flex h-8 w-8 max-sm:h-10 max-sm:w-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-out active:scale-95 disabled:cursor-not-allowed disabled:active:scale-100 ${classes.focusRing} ${
                   canSend
                     ? classes.accentBtn

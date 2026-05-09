@@ -30,13 +30,17 @@ interface ModalNotice {
 export interface ProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
+  sessionCount?: number;
   onChatsCleared?: () => void;
   onChatsUpdated?: () => void;
 }
 
+const MIN_PASSWORD_LENGTH = 6;
+
 const ProfileModal = ({
   isOpen,
   onClose,
+  sessionCount,
   onChatsCleared,
   onChatsUpdated,
 }: ProfileModalProps) => {
@@ -75,7 +79,25 @@ const ProfileModal = ({
     if (pendingAction) confirmationRef.current?.scrollIntoView({ block: 'nearest' });
   }, [pendingAction]);
 
-  const nicknameDirty = nameDraft !== (profile?.name || '');
+  const trimmedNickname = nameDraft.trim();
+  const nicknameDirty = trimmedNickname !== (profile?.name || '').trim();
+  const canSaveNickname = nicknameDirty && Boolean(trimmedNickname);
+  const noSessions = sessionCount === 0;
+  const passwordHintError =
+    newPassword && newPassword.length < MIN_PASSWORD_LENGTH
+      ? t('passwordTooShort')
+      : newPassword && currentPassword && newPassword === currentPassword
+        ? t('newPasswordSameAsCurrent')
+        : confirmPassword && newPassword !== confirmPassword
+          ? t('newPasswordMismatch')
+          : '';
+  const canSubmitPassword = Boolean(
+    currentPassword &&
+      newPassword.length >= MIN_PASSWORD_LENGTH &&
+      confirmPassword === newPassword &&
+      newPassword !== currentPassword &&
+      !changingPassword
+  );
 
   const handleRequestClose = () => {
     if (nicknameDirty) {
@@ -99,17 +121,13 @@ const ProfileModal = ({
   };
 
   const handleSave = async () => {
-    const trimmed = nameDraft.trim();
-    if (!trimmed) {
-      setNotice({ kind: 'warning', text: t('nicknameRequired') });
-      return;
-    }
+    if (!canSaveNickname) return;
     setSaving(true);
     try {
       await runAction(async () => {
-        await updateProfileName(trimmed);
+        await updateProfileName(trimmedNickname);
         if (userStore.userProfile) {
-          userStore.setUser({ ...userStore.userProfile, name: trimmed });
+          userStore.setUser({ ...userStore.userProfile, name: trimmedNickname });
         }
         toast.success(t('profileSaved'));
         onClose();
@@ -175,14 +193,7 @@ const ProfileModal = ({
   };
 
   const handleChangePassword = async () => {
-    if (!currentPassword || !newPassword) {
-      setNotice({ kind: 'warning', text: t('passwordFieldsRequired') });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setNotice({ kind: 'warning', text: t('newPasswordMismatch') });
-      return;
-    }
+    if (!canSubmitPassword) return;
     setChangingPassword(true);
     try {
       await runAction(async () => {
@@ -229,7 +240,7 @@ const ProfileModal = ({
             {nicknameDirty ? (
               <>
                 <Button onClick={handleRequestClose}>{t('cancel')}</Button>
-                <Button variant="primary" loading={saving} onClick={() => void handleSave()}>
+                <Button variant="primary" loading={saving} disabled={!canSaveNickname} onClick={() => void handleSave()}>
                   {t('save')}
                 </Button>
               </>
@@ -387,6 +398,11 @@ const ProfileModal = ({
                       placeholder={t('confirmNewPassword')}
                       aria-label={t('confirmNewPassword')}
                     />
+                    {passwordHintError && (
+                      <p role="alert" className={`px-0.5 text-xs ${classes.dangerText}`}>
+                        {passwordHintError}
+                      </p>
+                    )}
                     <div className="flex justify-end gap-2 pt-0.5">
                       <Button
                         size="sm"
@@ -403,6 +419,7 @@ const ProfileModal = ({
                         size="sm"
                         variant="primary"
                         loading={changingPassword}
+                        disabled={!canSubmitPassword}
                         onClick={() => void handleChangePassword()}
                       >
                         {t('updatePassword')}
@@ -422,18 +439,20 @@ const ProfileModal = ({
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
+                disabled={noSessions}
                 onClick={() => void handleExportAll()}
-                title={t('exportAll')}
-                className={subtleActionBtn}
+                title={noSessions ? t('noExportData') : t('exportAll')}
+                className={`${subtleActionBtn} disabled:cursor-not-allowed`}
               >
                 <Download size={14} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
                 <span className="truncate">{t('exportMdShort')}</span>
               </button>
               <button
                 type="button"
+                disabled={noSessions}
                 onClick={() => void handleExportJson()}
-                title={t('exportBackupJson')}
-                className={subtleActionBtn}
+                title={noSessions ? t('noExportData') : t('exportBackupJson')}
+                className={`${subtleActionBtn} disabled:cursor-not-allowed`}
               >
                 <FileJson size={14} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
                 <span className="truncate">{t('exportJsonShort')}</span>
@@ -492,8 +511,9 @@ const ProfileModal = ({
                 {pendingAction !== 'chats' ? (
                   <button
                     type="button"
+                    disabled={noSessions}
                     onClick={() => setPendingAction('chats')}
-                    className={`${actionRowClass} ${classes.dangerText}`}
+                    className={`${actionRowClass} disabled:opacity-40 disabled:cursor-not-allowed ${classes.dangerText}`}
                   >
                     <Trash2 size={15} strokeWidth={1.6} className="shrink-0" />
                     <span>{t('clearAll')}</span>

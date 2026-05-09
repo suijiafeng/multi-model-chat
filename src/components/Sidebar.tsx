@@ -192,6 +192,8 @@ const Sidebar = ({
     const title = renameDraft.trim();
     setRenamingId(null);
     if (!id || !title) return;
+    const currentTitle = (sessions?.find((s) => s.id === id)?.title || t('newChatTitle')).trim();
+    if (title === currentTitle) return;
     try {
       await updateSessionTitle(id, title);
       onSessionRenamed?.(id, title);
@@ -199,7 +201,7 @@ const Sidebar = ({
     } catch (error: unknown) {
       notifyActionError('Error renaming session:', error);
     }
-  }, [renamingId, renameDraft, onSessionRenamed, loadSessions, notifyActionError]);
+  }, [renamingId, renameDraft, sessions, t, onSessionRenamed, loadSessions, notifyActionError]);
 
   const handleTogglePinned = useCallback(
     async (session: ChatSession) => {
@@ -375,6 +377,7 @@ const Sidebar = ({
             <input
               ref={searchInputRef}
               value={searchKeyword}
+              disabled={sessions !== null && sessions.length === 0 && !searchKeyword}
               onChange={(e) => setSearchKeyword(e.target.value)}
               onKeyDown={(e) => {
                 if (shouldDismissOnEscape(e) && searchKeyword) {
@@ -389,7 +392,7 @@ const Sidebar = ({
               aria-keyshortcuts="Meta+K Control+K"
               className={`h-10 sm:h-9 w-full rounded-[8px] pl-8 ${
                 searchKeyword ? 'pr-10 sm:pr-9' : 'pr-2.5 sm:pr-16'
-              } text-[16px] sm:text-sm outline-none border border-transparent ${classes.focusRing} ${classes.subtle} ${classes.text} ${
+              } text-[16px] sm:text-sm outline-none border border-transparent disabled:opacity-50 disabled:cursor-not-allowed ${classes.focusRing} ${classes.subtle} ${classes.text} ${
                 isDark ? 'placeholder:text-[#969085]' : 'placeholder:text-[#666057]'
               } ${classes.themeTransition}`}
             />
@@ -549,6 +552,7 @@ const Sidebar = ({
       <ProfileModal
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}
+        sessionCount={sessions?.length}
         onChatsUpdated={() => void loadSessions()}
         onChatsCleared={() => {
           void loadSessions();

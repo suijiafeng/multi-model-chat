@@ -37,21 +37,20 @@ const ContextSummaryBar = ({
   if (!contextSummary?.trim()) return null;
 
   const busy = disabled || isCompressing;
+  const summaryUnchanged = draft !== null && draft.trim() === contextSummary.trim();
   const accent = boundaryMissing
     ? isDark
       ? 'text-[#e2b969]'
       : 'text-[#8a5b14]'
     : classes.accentText;
-  const action = `inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 rounded-[8px] px-2 font-medium disabled:opacity-45 ${classes.focusRing}`;
+  const action = `inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 rounded-[8px] px-2 font-medium disabled:opacity-45 disabled:cursor-not-allowed ${classes.focusRing}`;
   const secondary = `${action} ${classes.mutedText} ${classes.buttonHover}`;
 
   const handleSave = async () => {
-    if (draft === null) return;
+    if (draft === null || summaryUnchanged) return;
     const trimmed = draft.trim();
-    if (trimmed !== contextSummary) {
-      const result = await (trimmed ? onUpdateSummary?.(trimmed) : onClearSummary?.());
-      if (!result?.next) return;
-    }
+    const result = await (trimmed ? onUpdateSummary?.(trimmed) : onClearSummary?.());
+    if (!result?.next) return;
     setDraft(null);
   };
 
@@ -96,7 +95,7 @@ const ContextSummaryBar = ({
                 <button type="button" disabled={isCompressing} onClick={() => setDraft(null)} className={secondary}>
                   {t('cancel')}
                 </button>
-                <button type="button" disabled={busy} onClick={() => void handleSave()} className={`${action} ${classes.accentBtn}`}>
+                <button type="button" disabled={busy || summaryUnchanged} onClick={() => void handleSave()} className={`${action} ${classes.accentBtn}`}>
                   <Check size={14} strokeWidth={1.8} />
                   {draft.trim() ? t('save') : t('restoreFullContext')}
                 </button>

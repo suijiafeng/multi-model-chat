@@ -213,10 +213,9 @@ const ChatMessage = React.memo(
     const submitEdit = () => {
       if (isCompressing || isStreaming) return;
       const next = editText.trim();
+      if (!next || next === message.trim()) return;
       setIsEditing(false);
-      if (next && next !== message) {
-        onEdit?.(messageId, next);
-      }
+      onEdit?.(messageId, next);
     };
 
     const artifactCtxValue = useMemo(
@@ -290,8 +289,8 @@ const ChatMessage = React.memo(
                 <button
                   type="button"
                   onClick={submitEdit}
-                  disabled={isCompressing || isStreaming || !editText.trim()}
-                  className={`min-h-9 max-sm:min-h-10 rounded-[8px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 ${classes.accentBtn}`}
+                  disabled={isCompressing || isStreaming || !editText.trim() || editText.trim() === message.trim()}
+                  className={`min-h-9 max-sm:min-h-10 rounded-[8px] px-3 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 ${classes.accentBtn}`}
                 >
                   {t('saveResend')}
                 </button>
@@ -743,6 +742,14 @@ const ChatMessage = React.memo(
                   setDialog(null);
                   onRegenerate({ model: nextModel, profileId });
                 }}
+                onOpenSettings={
+                  onOpenSettings
+                    ? () => {
+                        setDialog(null);
+                        onOpenSettings();
+                      }
+                    : undefined
+                }
                 onClose={() => setDialog(null)}
               />
             </div>
