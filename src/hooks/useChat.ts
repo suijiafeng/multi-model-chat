@@ -15,7 +15,7 @@ import {
   duplicateSessionBranch,
   getSessionById,
 } from '../store/db';
-import { getConfig, useLlmConfig } from '../store/llmConfig';
+import { getConfig, isServerAccountSession, useLlmConfig } from '../store/llmConfig';
 import { estimateTokens } from '../utils/context';
 import {
   buildCompressionSlice,
@@ -78,16 +78,22 @@ const persistMessage = async (msg: ChatMessage, sessionId: string): Promise<bool
     await saveMessageToDB(msg, sessionId);
     return true;
   } catch (error: unknown) {
-    console.error('消息保存到本地失败：', error);
+    console.error('Error persisting message:', error);
     const errName = error instanceof Error ? error.name : '';
     toast.warning(
       errName === 'QuotaExceededError'
-        ? '浏览器存储空间不足，本条消息不会保存到历史（可删除旧会话释放空间）'
-        : '消息保存到本地失败，刷新后可能丢失本条记录'
+        ? i18n.t('saveMessageQuotaExceeded')
+        : isServerAccountSession()
+          ? i18n.t('saveMessageServerFailed')
+          : i18n.t('saveMessageLocalFailed')
     );
     return false;
   }
 };
+
+const NEW_CHAT_DRAFT_KEY = '__new__';
+const MAX_SESSION_DRAFTS = 50;
+const draftKeyFor = (id: string | undefined): string => id || NEW_CHAT_DRAFT_KEY;
 
 interface PendingStream {
   messageId: string;
@@ -101,6 +107,7 @@ interface PendingStream {
   getContent: () => string;
   getReasoning: () => string;
   getThinkingMs: () => number;
+  getImages?: () => ImageAttachment[];
   flush?: () => void;
 }
 
@@ -154,7 +161,22 @@ export const useChat = (
   const [compressionState, setCompressionState] = useState<CompressionState>(EMPTY_COMPRESSION);
   const [messages, dispatchMessages] = useReducer(messagesReducer, []);
   const llmConfig = useLlmConfig();
-  const [input, setInput] = useState('');
+  const draftsRef = useRef<Map<string, string>>(new Map());
+  const [input, setInputState] = useState('');
+  const saveDraft = useCallback((key: string, value: string) => {
+    const drafts = draftsRef.current;
+    if (!value) {
+      drafts.delete(key);
+      return;
+    }
+    drafts.delete(key);
+    drafts.set(key, value);
+    while (drafts.size > MAX_SESSION_DRAFTS) {
+      const oldestKey = drafts.keys().next().value;
+      if (oldestKey === undefined) break;
+      drafts.delete(oldestKey);
+    }
+  }, []);
   const [lang, setLang] = useState(() => i18n.language || 'zh');
   useEffect(() => {
     if (typeof i18n.on !== 'function') return undefined;
@@ -193,8 +215,29 @@ export const useChat = (
   const actionInFlightRef = useRef(false);
 
   const summaryRequestRef = useRef<AbortController | null>(null);
+  const setInput = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      setInputState((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        saveDraft(draftKeyFor(sessionIdRef.current), resolved);
+        return resolved;
+      });
+    },
+    [saveDraft]
+  );
+  const setDraftForSession = useCallback(
+    (targetSessionId: string | undefined, text: string) => {
+      const key = draftKeyFor(targetSessionId);
+      saveDraft(key, text);
+      if (key === draftKeyFor(sessionIdRef.current)) {
+        setInputState(text);
+      }
+    },
+    [saveDraft]
+  );
   useLayoutEffect(() => {
     sessionIdRef.current = sessionId;
+    setInputState(draftsRef.current.get(draftKeyFor(sessionId)) || '');
     setIsCompressing(false);
     return () => {
       if (summaryRequestRef.current) {
@@ -240,7 +283,8 @@ export const useChat = (
       const partialText = pending.getContent();
       const partialReasoning = pending.getReasoning?.() || '';
       const partialThinkingMs = pending.getThinkingMs?.() || 0;
-      if (partialText || partialReasoning) {
+      const partialImages = pending.getImages?.() || [];
+      if (partialText || partialReasoning || partialImages.length) {
         const baseVersions = Array.isArray(pending.versions) ? pending.versions : null;
         const versionIdx =
           baseVersions && typeof pending.activeVersionIndex === 'number'
@@ -256,6 +300,7 @@ export const useChat = (
           errorMessage: '',
           isError: false,
           interrupted: true,
+          ...(partialImages.length ? { images: partialImages } : {}),
           usage: null,
         };
         const syncedVersions = baseVersions
@@ -266,6 +311,7 @@ export const useChat = (
             id: pending.messageId,
             text: partialText,
             ...(partialReasoning ? { reasoning: partialReasoning } : {}),
+            ...(partialImages.length ? { images: partialImages } : {}),
             ...(partialThinkingMs ? { thinkingMs: partialThinkingMs } : {}),
             ...(pending.model ? { model: pending.model } : {}),
             ...(pending.timestamp ? { timestamp: pending.timestamp } : {}),
@@ -406,6 +452,7 @@ export const useChat = (
         getReasoning: () => aiReasoningContent,
         getThinkingMs: () =>
           thinkingMs || (thinkingStartedAt !== null ? Math.max(1000, Date.now() - thinkingStartedAt) : 0),
+        getImages: () => aiGeneratedImages,
       };
       const isCurrent = () => streamingRef.current?.controller === abortController;
 
@@ -627,7 +674,7 @@ export const useChat = (
               window.clearTimeout(stallTimer);
               flushPending();
               hadError = true;
-              const capNotice = '输出内容超过安全长度上限，已自动停止以防止页面卡顿';
+              const capNotice = i18n.t('streamLengthCapNotice');
               aiErrorMessage = aiErrorMessage ? `${aiErrorMessage}\n${capNotice}` : capNotice;
               dispatchMessages({ type: 'APPEND_ERROR', id: aiMessageId, payload: capNotice });
               setCanContinue(true);
@@ -717,6 +764,9 @@ export const useChat = (
 
         dispatchMessages({ type: 'ADD_MESSAGE', payload: userMessage });
         dispatchMessages({ type: 'ADD_MESSAGE', payload: aiMessage });
+        if (directSessionId && draftsRef.current.get(NEW_CHAT_DRAFT_KEY) === inputText) {
+          saveDraft(NEW_CHAT_DRAFT_KEY, '');
+        }
         setInput((draft) => (draft === inputText ? '' : draft));
         extras.onAccepted?.();
         await persistVisibleMessage(userMessage, activeSessionId);
@@ -735,7 +785,7 @@ export const useChat = (
         });
       });
     },
-    [runCompletion, currentModel, persistVisibleMessage, withActionLock]
+    [runCompletion, currentModel, persistVisibleMessage, withActionLock, saveDraft, setInput]
   );
 
   const regenerate = useCallback(
@@ -766,7 +816,9 @@ export const useChat = (
           aiMessageId = last.id;
           contextMessages = messages.slice(0, -1);
           existingTimestamp = last.timestamp || new Date().toISOString();
-          const hasExistingBody = Boolean((last.text || '').trim() || (last.reasoning || '').trim());
+          const hasExistingBody = Boolean(
+            (last.text || '').trim() || (last.reasoning || '').trim() || last.images?.length
+          );
           if (hasExistingBody) {
             previousVersionIndex = getActiveVersionIndex(last);
             const nextMsg = pushNewMessageVersion(last, targetModel);
@@ -1096,9 +1148,10 @@ export const useChat = (
     if (pending) {
       const hasContent = Boolean(pending.getContent());
       const hasReasoning = Boolean(pending.getReasoning?.());
+      const hasImages = Boolean(pending.getImages?.().length);
       if (hasContent) {
         setCanContinue(true);
-      } else if (!hasReasoning) {
+      } else if (!hasReasoning && !hasImages) {
         if (Array.isArray(pending.versions) && pending.versions.length > 1) {
           dispatchMessages({
             type: 'POP_VERSION',
@@ -1154,6 +1207,7 @@ export const useChat = (
     messages,
     input,
     setInput,
+    setDraftForSession,
     isStreaming,
     isCompressing,
     canCompress: compressionSlice.hasCompressible,

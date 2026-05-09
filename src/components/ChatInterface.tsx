@@ -174,6 +174,7 @@ const ChatInterface = () => {
     messages,
     input,
     setInput,
+    setDraftForSession,
     isStreaming,
     isCompressing,
     canCompress,
@@ -258,17 +259,17 @@ const ChatInterface = () => {
         const nextSession = await branchFromMessage(prevMsg.id);
         if (nextSession?.id) {
           toast.success(t('branchCreated'));
+          setDraftForSession(nextSession.id, newText);
           navigate(`/c/${nextSession.id}`);
-          setInput(newText);
           setComposerFocusSignal((n) => n + 1);
         }
         return;
       }
     }
+    setDraftForSession(undefined, newText);
     navigate('/new');
-    setInput(newText);
     setComposerFocusSignal((n) => n + 1);
-  }, [pendingEdit, messages, branchFromMessage, navigate, setInput, t]);
+  }, [pendingEdit, messages, branchFromMessage, navigate, setDraftForSession, t]);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const {
@@ -374,6 +375,12 @@ const ChatInterface = () => {
         return;
       }
 
+      if (modelsLoaded && !hasUsableModel) {
+        toast.warning(t('connectModelBeforeSend'));
+        openSettings('provider');
+        return;
+      }
+
       if (!isServerAccountSession() && !globalThis.crypto?.subtle) {
         toast.error(t('secureChatRequired'));
         return;
@@ -459,6 +466,9 @@ const ChatInterface = () => {
       canCompress,
       compressContext,
       contextStats,
+      modelsLoaded,
+      hasUsableModel,
+      openSettings,
       t,
     ]
   );
