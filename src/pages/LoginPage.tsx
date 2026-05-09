@@ -10,6 +10,7 @@ import { getAuthConfig, userSignIn, userSignUp } from '../apis/auths';
 import { userStore } from '../store';
 import { consumeExpiredFlag } from '../utils/session';
 import { reloadForCurrentUser } from '../store/llmConfig';
+import { clearBackendProfilesCache } from '../store/backendProfiles';
 import { toast } from '../utils/toast';
 import { USE_LOCAL_DATA } from '../constants';
 import { getErrorMessage, isRecord } from '../types';
@@ -148,6 +149,7 @@ const LoginSignupForm = ({ WEBUI_NAME }: { WEBUI_NAME: string }) => {
       }
       userStore.setUser(session);
       reloadForCurrentUser();
+      clearBackendProfilesCache();
       navigate(redirectTo, { replace: true });
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, t('somethingWentWrong')));

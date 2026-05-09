@@ -1,5 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import { getBackendLlmProfiles } from '../apis/llm';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  fetchBackendProfiles,
+  refreshBackendProfiles,
+  useBackendProfiles,
+} from '../store/backendProfiles';
 import { filterChatModels } from '../utils/modelList';
 import type { LlmConfig, LlmProfile, ProviderMode } from '../types';
 
@@ -26,68 +30,24 @@ export const useAvailableModels = ({
   config,
   enabled = true,
 }: UseAvailableModelsParams) => {
+  const backendState = useBackendProfiles();
   const [remoteModels, setRemoteModels] = useState<string[] | null>(null);
-  const [backendProfiles, setBackendProfiles] = useState<Array<Partial<LlmProfile> & { id: string }> | null>(null);
-  const [backendSettled, setBackendSettled] = useState(providerName !== 'backend');
-  const [loadError, setLoadError] = useState(false);
-  const [reloadTick, setReloadTick] = useState(0);
+  const [remoteModelsError, setRemoteModelsError] = useState(false);
+  const [fallbackTick, setFallbackTick] = useState(0);
 
   useEffect(() => {
     setRemoteModels(null);
-    if (providerName !== 'backend') {
-      setBackendProfiles(null);
-      setBackendSettled(true);
-    }
+    setRemoteModelsError(false);
   }, [providerName, config.backendActiveProfileId]);
 
   useEffect(() => {
-    if (!enabled) return undefined;
-    if (providerName !== 'backend') {
-      setLoadError(false);
-      setBackendSettled(true);
-      return undefined;
+    if (!enabled || providerName !== 'backend') return;
+    if (!backendState.settled && !backendState.loading) {
+      void fetchBackendProfiles();
     }
-    let cancelled = false;
-    setLoadError(false);
-    setBackendSettled(false);
-    let profileFailed = false;
-    let modelsFailed = false;
-    const syncError = () => {
-      if (!cancelled) {
-        setLoadError(profileFailed && modelsFailed);
-      }
-    };
-    getBackendLlmProfiles()
-      .then((res) => {
-        if (cancelled) return;
-        const list = Array.isArray(res?.data?.profiles) ? res.data.profiles : [];
-        setBackendProfiles(list);
-      })
-      .catch(() => {
-        profileFailed = true;
-        syncError();
-      })
-      .finally(() => {
-        if (!cancelled) setBackendSettled(true);
-      });
-    void import('../apis/models')
-      .then(({ getModels }) => getModels(config.backendActiveProfileId || ''))
-      .then((res) => {
-        const ids = filterChatModels(
-          (res?.data?.data || [])
-            .map((m) => m.id)
-            .filter((id): id is string => typeof id === 'string' && Boolean(id))
-        );
-        if (!cancelled) setRemoteModels(ids.length ? ids : null);
-      })
-      .catch(() => {
-        modelsFailed = true;
-        syncError();
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, providerName, config.backendActiveProfileId, config.currentModel, reloadTick]);
+  }, [enabled, providerName, backendState.settled, backendState.loading]);
+
+  const backendProfiles = providerName === 'backend' ? backendState.profiles : null;
 
   const customGroups = useMemo<ModelGroup[] | null>(() => {
     if (providerName === 'custom') {
@@ -105,7 +65,7 @@ export const useAvailableModels = ({
         }))
         .filter((p) => p.displayModels.length > 0);
     }
-    if (providerName === 'backend' && backendProfiles?.length) {
+    if (providerName === 'backend' && backendProfiles !== null) {
       return backendProfiles
         .map((p) => ({
           id: p.id,
@@ -123,34 +83,83 @@ export const useAvailableModels = ({
     return null;
   }, [providerName, config.profiles, backendProfiles]);
 
+  // 仅当服务端已配服务商地址但尚未勾选任何模型时，才按需回退拉取 /llm/models
+  const needsFallbackModels = Boolean(
+    enabled &&
+      providerName === 'backend' &&
+      backendState.settled &&
+      !backendState.error &&
+      backendProfiles &&
+      backendProfiles.some((p) => Boolean(p.apiUrl?.trim())) &&
+      (!customGroups || customGroups.length === 0)
+  );
+
+  useEffect(() => {
+    if (!needsFallbackModels) return undefined;
+    let cancelled = false;
+    setRemoteModelsError(false);
+    void import('../apis/models')
+      .then(({ getModels }) => getModels(config.backendActiveProfileId || ''))
+      .then((res) => {
+        if (cancelled) return;
+        const ids = filterChatModels(
+          (res?.data?.data || [])
+            .map((m) => m.id)
+            .filter((id): id is string => typeof id === 'string' && Boolean(id))
+        );
+        setRemoteModels(ids.length ? ids : null);
+      })
+      .catch(() => {
+        if (!cancelled) setRemoteModelsError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsFallbackModels, config.backendActiveProfileId, fallbackTick]);
+
+  const effectiveGroups = useMemo<ModelGroup[] | null>(() => {
+    if (providerName === 'backend' && customGroups && customGroups.length === 0 && remoteModels?.length) {
+      return null;
+    }
+    return customGroups;
+  }, [providerName, customGroups, remoteModels]);
+
   const flatModels = useMemo<string[] | null>(() => {
-    if (customGroups) return null;
+    if (effectiveGroups !== null) return null;
     if (providerName === 'custom') return null;
     if (providerName === 'backend') {
-      return remoteModels || (config.model ? [config.model] : []);
+      return remoteModels || [];
     }
     return remoteModels || config.models || [];
-  }, [customGroups, providerName, remoteModels, config.model, config.models]);
+  }, [effectiveGroups, providerName, remoteModels, config.models]);
 
   const activeProfileId =
     providerName === 'backend'
-      ? config.backendActiveProfileId || customGroups?.[0]?.id || ''
+      ? config.backendActiveProfileId || backendState.activeProfileId || effectiveGroups?.[0]?.id || ''
       : config.activeProfileId || '';
 
   const activeProfileName = useMemo(() => {
-    if (!customGroups || customGroups.length <= 1) return '';
-    return customGroups.find((g) => g.id === activeProfileId)?.name || '';
-  }, [customGroups, activeProfileId]);
+    if (!effectiveGroups || effectiveGroups.length <= 1) return '';
+    return effectiveGroups.find((g) => g.id === activeProfileId)?.name || '';
+  }, [effectiveGroups, activeProfileId]);
 
-  const reload = () => setReloadTick((n) => n + 1);
+  const reload = useCallback(() => {
+    if (providerName !== 'backend') return;
+    setFallbackTick((n) => n + 1);
+    void refreshBackendProfiles();
+  }, [providerName]);
+
+  const loadError =
+    providerName === 'backend' &&
+    (Boolean(backendState.error) || (needsFallbackModels && remoteModelsError));
 
   return {
-    customGroups,
+    customGroups: effectiveGroups,
     flatModels,
     activeProfileId,
     activeProfileName,
-    providerCount: customGroups?.length || 0,
-    loaded: providerName !== 'backend' || backendSettled,
+    providerCount: effectiveGroups?.length || 0,
+    loaded: providerName !== 'backend' || backendState.settled,
     loadError,
     reload,
   };

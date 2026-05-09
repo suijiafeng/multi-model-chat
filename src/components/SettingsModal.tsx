@@ -10,6 +10,7 @@ import {
   isServerAccountSession,
 } from '../store/llmConfig';
 import { getBackendLlmProfiles, saveBackendLlmProfiles } from '../apis/llm';
+import { refreshBackendProfiles } from '../store/backendProfiles';
 import { USE_LOCAL_DATA } from '../constants';
 import { PROVIDER_PRESETS, type ProviderPreset, type VendorPreset } from '../constants/providerPresets';
 import { WebCryptoUnavailableError } from '../utils/keyVault';
@@ -717,6 +718,7 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
         model: activeHosted.model,
         ...sharedParams,
       });
+      void refreshBackendProfiles();
     }
     toast.success(t('settingsSaved'));
     setBaseline(formSnapshot);

@@ -13,6 +13,7 @@ import { useUserProfile, userStore } from '../store';
 import { getAllSessions, deleteSession, updateSessionTitle, setSessionPinned, searchSessions } from '../store/db';
 import { userSignOut } from '../apis/auths';
 import { reloadForCurrentUser } from '../store/llmConfig';
+import { clearBackendProfilesCache } from '../store/backendProfiles';
 import { APP_NAME, USE_LOCAL_DATA } from '../constants';
 import { shouldDismissOnEscape } from '../utils/ime';
 import { hasOpenTopLayer } from '../utils/topLayer';
@@ -264,6 +265,7 @@ const Sidebar = ({
     await userSignOut();
     userStore.clearUser();
     reloadForCurrentUser();
+    clearBackendProfilesCache();
     navigate('/login', { replace: true });
   }, [navigate]);
 
