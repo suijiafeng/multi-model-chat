@@ -46,6 +46,7 @@ export interface SidebarProps {
   asDrawer: boolean;
   onClose: () => void;
   onOpen?: () => void;
+  onNewChat?: () => void;
   onOpenSettings: () => void;
   onSessionRenamed?: (id: string, title: string) => void;
   providerCount?: number;
@@ -57,6 +58,7 @@ const Sidebar = ({
   asDrawer,
   onClose,
   onOpen,
+  onNewChat,
   onOpenSettings,
   onSessionRenamed,
   providerCount = 0,
@@ -216,9 +218,10 @@ const Sidebar = ({
   );
 
   const handleNewChat = useCallback(() => {
-    navigate('/new');
+    if (onNewChat) onNewChat();
+    else navigate('/new');
     if (asDrawer) onClose();
-  }, [navigate, asDrawer, onClose]);
+  }, [onNewChat, navigate, asDrawer, onClose]);
 
   const handleSelectSession = useCallback(
     (id: string) => {

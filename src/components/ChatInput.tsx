@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowUp,
   Square,
@@ -21,6 +21,7 @@ import { IMAGE_ACCEPT, FILE_ACCEPT, formatFileSize } from '../utils/attachments'
 import { shouldSubmitOnEnter } from '../utils/ime';
 import { isFinePointer, supportsFieldSizing } from '../utils/topLayer';
 import { useComposerMenu } from './chat/useComposerMenu';
+import AttachmentPreviewDialog from './AttachmentPreviewDialog';
 import type { ContextWithSummaryStats, FileAttachment, ImageAttachment, ReasoningEffort } from '../types';
 
 const RemoveAttachmentButton = ({
@@ -108,6 +109,7 @@ const ChatInput = ({
 }: ChatInputProps) => {
   const { classes, isDark } = useTheme();
   const { t } = useLanguage();
+  const [previewAttachment, setPreviewAttachment] = useState<FileAttachment | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { menu, composerRef, panelRef, toggleMenu, closeMenu } = useComposerMenu(embedded, textareaRef);
@@ -244,16 +246,23 @@ const ChatInput = ({
                 return (
                   <div
                     key={`${base}#${occ}`}
-                    className={`relative group/thumb flex items-center gap-2 rounded-[10px] border px-2.5 py-1.5 max-w-[220px] ${classes.subtle} ${classes.hairline}`}
+                    className={`relative group/thumb flex items-center rounded-[10px] border max-w-[220px] ${classes.subtle} ${classes.hairline}`}
                   >
-                    <FileText size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
-                    <div className="chat-file-info min-w-0">
-                      <div className="truncate text-xs font-medium">{file.name}</div>
-                      <div className={`shrink-0 text-xs tabular-nums ${classes.mutedText}`}>
-                        {formatFileSize(file.size)}
-                        {file.truncated ? ` · ${t('truncatedTag')}` : ''}
+                    <button
+                      type="button"
+                      onClick={() => setPreviewAttachment(file)}
+                      title={t('attachmentClickPreview')}
+                      className={`flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left transition-colors ${classes.buttonHover} ${classes.focusRing}`}
+                    >
+                      <FileText size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
+                      <div className="chat-file-info min-w-0">
+                        <div className="truncate text-xs font-medium">{file.name}</div>
+                        <div className={`shrink-0 text-xs tabular-nums ${classes.mutedText}`}>
+                          {formatFileSize(file.size)}
+                          {file.truncated ? ` · ${t('truncatedTag')}` : ''}
+                        </div>
                       </div>
-                    </div>
+                    </button>
                     <RemoveAttachmentButton
                       label={t('removeFile')}
                       name={file.name}
@@ -641,7 +650,17 @@ const ChatInput = ({
     </form>
   );
 
-  if (embedded) return composerBox;
+  if (embedded) {
+    return (
+      <>
+        {composerBox}
+        <AttachmentPreviewDialog
+          attachment={previewAttachment}
+          onClose={() => setPreviewAttachment(null)}
+        />
+      </>
+    );
+  }
 
   return (
     <div
@@ -651,6 +670,10 @@ const ChatInput = ({
       }}
     >
       {composerBox}
+      <AttachmentPreviewDialog
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
+      />
     </div>
   );
 };

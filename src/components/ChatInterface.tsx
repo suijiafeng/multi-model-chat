@@ -100,11 +100,14 @@ const ChatInterface = () => {
     [customGroups]
   );
 
-  const hasUsableModel = useMemo(() => {
-    if (usableGroups && usableGroups.length > 0) return true;
-    if (flatModels && flatModels.length > 0) return true;
-    return false;
+  const usableModelCount = useMemo(() => {
+    if (usableGroups) {
+      return usableGroups.reduce((sum, g) => sum + g.displayModels.length, 0);
+    }
+    return flatModels?.length || 0;
   }, [usableGroups, flatModels]);
+  const hasUsableModel = usableModelCount > 0;
+  const hasAlternativeModel = usableModelCount > 1;
 
   // 当服务端或自定义配置已加载，但本地缓存的模型名或服务商 ID 已不在可用列表时，自动对齐到激活服务商的首选模型
   useEffect(() => {
@@ -159,6 +162,14 @@ const ChatInterface = () => {
     setSettingsInitialPane(pane);
     setIsSettingsOpen(true);
   }, []);
+
+  const handleNewChat = useCallback(() => {
+    if (!sessionId) {
+      setComposerFocusSignal((n) => n + 1);
+      return;
+    }
+    navigate('/new');
+  }, [sessionId, navigate]);
 
   useEffect(() => {
     setSysPreviewOpen(false);
@@ -297,6 +308,10 @@ const ChatInterface = () => {
 
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [pendingFiles, setPendingFiles] = useState<FileAttachment[]>([]);
+  const pendingImagesRef = useRef<ImageAttachment[]>(pendingImages);
+  const pendingFilesRef = useRef<FileAttachment[]>(pendingFiles);
+  pendingImagesRef.current = pendingImages;
+  pendingFilesRef.current = pendingFiles;
   const [isReadingFiles, setIsReadingFiles] = useState(false);
   const prevSessionIdRef = useRef<string | undefined>(sessionId);
 
@@ -328,16 +343,29 @@ const ChatInterface = () => {
           }
           if (file.type.startsWith('image/')) {
             const img = await readImageFile(file);
-            setPendingImages((prev) => {
-              if (prev.length >= MAX_IMAGES) {
-                toast.warning(t('maxImages', { n: MAX_IMAGES }));
-                return prev;
-              }
-              return [...prev, img];
-            });
+            const currentImgs = pendingImagesRef.current;
+            if (currentImgs.some((existing) => existing.dataUrl === img.dataUrl)) {
+              toast.info(t('fileDuplicateSkipped', { name: file.name }));
+              continue;
+            }
+            if (currentImgs.length >= MAX_IMAGES) {
+              toast.warning(t('maxImages', { n: MAX_IMAGES }));
+              continue;
+            }
+            const nextImgs = [...currentImgs, img];
+            pendingImagesRef.current = nextImgs;
+            setPendingImages(nextImgs);
           } else {
+            const currentFiles = pendingFilesRef.current;
+            const kind = file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? 'pdf' : 'text';
+            if (currentFiles.some((existing) => existing.name === file.name && existing.size === file.size && existing.kind === kind)) {
+              toast.info(t('fileDuplicateSkipped', { name: file.name }));
+              continue;
+            }
             const att = await readAttachmentFile(file);
-            setPendingFiles((prev) => [...prev, att]);
+            const nextFiles = [...pendingFilesRef.current, att];
+            pendingFilesRef.current = nextFiles;
+            setPendingFiles(nextFiles);
           }
         }
       } catch (error: unknown) {
@@ -763,6 +791,7 @@ const ChatInterface = () => {
         asDrawer={sidebarAsDrawer}
         onClose={closeSidebar}
         onOpen={openSidebar}
+        onNewChat={handleNewChat}
         onOpenSettings={() => openSettings('provider')}
         onSessionRenamed={(id, title) => {
           if (id === sessionId) setSessionTitle(title);
@@ -780,7 +809,7 @@ const ChatInterface = () => {
         <ChatHeader
           toggleSidebar={toggleSidebar}
           isSidebarOpen={Boolean(isSidebarOpen)}
-          onNewChat={() => navigate('/new')}
+          onNewChat={handleNewChat}
           sessionTitle={sessionId ? sessionTitle : ''}
           onOpenSettings={() => openSettings('provider')}
           artifactCount={conversationArtifacts.length}
@@ -1018,7 +1047,8 @@ const ChatInterface = () => {
                       onEdit={handleRequestEdit}
                       onDelete={(id) => void deleteMessage(id)}
                       onOpenSettings={() => openSettings('provider')}
-                      onNewChat={() => navigate('/new')}
+                      onNewChat={handleNewChat}
+                      hasAlternativeModel={hasAlternativeModel}
                       activeArtifactId={activeArtifactId}
                       onOpenArtifact={openArtifact}
                     />

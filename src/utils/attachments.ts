@@ -1,3 +1,4 @@
+import i18n from '../locales/i18n';
 import type { FileAttachment, ImageAttachment, OpenAiContentPart } from '../types';
 
 const IMAGE_MAX_EDGE = 2000;
@@ -112,6 +113,9 @@ const extractPdfText = async (file: File): Promise<string> => {
 export const readAttachmentFile = async (file: File): Promise<FileAttachment> => {
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   const raw = isPdf ? await extractPdfText(file) : await readFileAsText(file);
+  if (!raw.trim()) {
+    throw new Error(i18n.t(isPdf ? 'pdfEmptyTextError' : 'fileEmptyError'));
+  }
   const truncated = raw.length > FILE_TEXT_LIMIT;
   return {
     name: file.name,

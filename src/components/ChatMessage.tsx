@@ -21,6 +21,7 @@ import {
   Download,
 } from 'lucide-react';
 import MarkdownRenderer from './MarkdownRenderer';
+import AttachmentPreviewDialog from './AttachmentPreviewDialog';
 import OverflowMenu, { type OverflowAction } from './OverflowMenu';
 import { ModelPickerPanel } from './ModelSelector';
 import { ConfirmDialog, Dialog } from './ui';
@@ -79,6 +80,7 @@ export interface ChatMessageProps {
   onDelete?: (messageId: string) => void;
   onOpenSettings?: () => void;
   onNewChat?: () => void;
+  hasAlternativeModel?: boolean;
   activeArtifactId?: string | null;
   onOpenArtifact?: ((artifact: ArtifactItem) => void) | null;
 }
@@ -115,6 +117,7 @@ const ChatMessage = React.memo(
     onDelete,
     onOpenSettings,
     onNewChat,
+    hasAlternativeModel = true,
     activeArtifactId = null,
     onOpenArtifact = null,
   }: ChatMessageProps) => {
@@ -128,6 +131,7 @@ const ChatMessage = React.memo(
     const [reasoningExpanded, setReasoningExpanded] = useState(false);
     const [errorDetailOpen, setErrorDetailOpen] = useState(false);
     const [previewImage, setPreviewImage] = useState<ImageAttachment | null>(null);
+    const [previewAttachment, setPreviewAttachment] = useState<FileAttachment | null>(null);
     const [userExpanded, setUserExpanded] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [dialog, setDialog] = useState<'model' | 'delete' | null>(null);
@@ -356,6 +360,8 @@ const ChatMessage = React.memo(
     const canRetry = !isUser && isLast && !busy && Boolean(onRegenerate);
     const canResume = !isUser && isLast && !busy && canContinue && Boolean(onContinue);
 
+    const canSwitchModel = canRetry && hasAlternativeModel;
+
     const moreActions: OverflowAction[] = [];
     let primaryErrorAction: ErrorRecoveryAction | null = null;
     const secondaryErrorActions: ErrorRecoveryAction[] = [];
@@ -368,14 +374,14 @@ const ChatMessage = React.memo(
           if (canRetry && errorInfo.canRetry && onRegenerate) {
             secondaryErrorActions.push({ key: 'retry', label: t('regenerate'), run: () => onRegenerate() });
           }
-          if (canRetry && errorInfo.showSwitchModel) {
+          if (canSwitchModel && errorInfo.showSwitchModel) {
             secondaryErrorActions.push({ key: 'model', label: t('switchModelRetry'), run: openModelSwitch });
           }
         } else if (errorInfo.primaryAction === 'settings') {
           if (onOpenSettings) {
             primaryErrorAction = { key: 'settings', label: t('openModelSettings'), icon: KeyRound, run: onOpenSettings };
           }
-          if (canRetry && errorInfo.showSwitchModel) {
+          if (canSwitchModel && errorInfo.showSwitchModel) {
             secondaryErrorActions.push({ key: 'model', label: t('switchModelRetry'), run: openModelSwitch });
           }
           if (canRetry && errorInfo.canRetry && onRegenerate) {
@@ -397,7 +403,7 @@ const ChatMessage = React.memo(
             primaryErrorAction = { key: 'new', label: t('newChat'), icon: Plus, run: onNewChat };
           }
         } else if (errorInfo.category === 'contentFilter') {
-          if (canRetry && errorInfo.showSwitchModel) {
+          if (canSwitchModel && errorInfo.showSwitchModel) {
             primaryErrorAction = { key: 'model', label: t('switchModelRetry'), icon: ArrowLeftRight, run: openModelSwitch };
             if (onRegenerate) {
               secondaryErrorActions.push({ key: 'retry', label: t('retry'), run: () => onRegenerate() });
@@ -407,7 +413,7 @@ const ChatMessage = React.memo(
           }
         } else if (canRetry && errorInfo.canRetry && onRegenerate) {
           primaryErrorAction = { key: 'retry', label: t('retry'), icon: RefreshCw, run: () => onRegenerate() };
-          if (errorInfo.showSwitchModel) {
+          if (canSwitchModel && errorInfo.showSwitchModel) {
             secondaryErrorActions.push({ key: 'model', label: t('switchModelRetry'), run: openModelSwitch });
           }
         }
@@ -417,7 +423,7 @@ const ChatMessage = React.memo(
         moreActions.push({ key: 'copy', label: t('copy'), icon: Copy, run: () => void handleCopy() });
       }
     } else {
-      if (canRetry) {
+      if (canSwitchModel) {
         moreActions.push({
           key: 'model',
           label: t('retryWithModel'),
@@ -505,16 +511,22 @@ const ChatMessage = React.memo(
           {isUser && attachments && attachments.length > 0 && (
             <div className="flex flex-wrap justify-end gap-2 mb-2">
               {attachments.map((file, i) => (
-                <div
+                <button
                   key={i}
-                  className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 max-w-[240px] ${classes.subtle} ${classes.hairline}`}
+                  type="button"
+                  onClick={() => setPreviewAttachment(file)}
+                  title={t('attachmentClickPreview')}
+                  className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 max-w-[240px] text-left transition-colors ${classes.subtle} ${classes.hairline} ${classes.buttonHover} ${classes.focusRing}`}
                 >
                   <FileText size={15} strokeWidth={1.6} className={`shrink-0 ${classes.mutedText}`} />
                   <div className="min-w-0">
                     <div className="truncate text-xs font-medium">{file.name}</div>
-                    <div className={`text-xs tabular-nums ${classes.mutedText}`}>{formatFileSize(file.size)}</div>
+                    <div className={`text-xs tabular-nums ${classes.mutedText}`}>
+                      {formatFileSize(file.size)}
+                      {file.truncated ? ` · ${t('truncatedTag')}` : ''}
+                    </div>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -772,19 +784,39 @@ const ChatMessage = React.memo(
         <Dialog
           open={Boolean(previewImage)}
           onClose={() => setPreviewImage(null)}
-          title={previewImage?.name || undefined}
+          title={previewImage?.name || t('imageAltIndex', { n: 1 })}
           ariaLabel={previewImage?.name || t('imageAltIndex', { n: 1 })}
           widthClass="max-w-[min(92vw,960px)]"
-          headless={!previewImage?.name}
+          footer={
+            previewImage ? (
+              <div className="flex items-center justify-end gap-2">
+                <a
+                  href={previewImage.dataUrl}
+                  download={previewImage.name || 'image.png'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex min-h-9 max-sm:min-h-10 items-center gap-1.5 rounded-[8px] px-3 text-xs font-medium transition-colors ${classes.subtle} ${classes.text} ${classes.buttonHover} ${classes.focusRing}`}
+                >
+                  <Download size={14} strokeWidth={1.6} />
+                  <span>{t('download')}</span>
+                </a>
+              </div>
+            ) : undefined
+          }
         >
           {previewImage && (
             <img
               src={previewImage.dataUrl}
               alt={previewImage.name || ''}
-              className="max-h-[80vh] max-w-full rounded-xl object-contain mx-auto my-2 block"
+              className="max-h-[75vh] max-w-full rounded-xl object-contain mx-auto my-2 block"
             />
           )}
         </Dialog>
+
+        <AttachmentPreviewDialog
+          attachment={previewAttachment}
+          onClose={() => setPreviewAttachment(null)}
+        />
       </div>
     );
   }
