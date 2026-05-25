@@ -182,6 +182,14 @@ const LoginSignupForm = ({ WEBUI_NAME }: { WEBUI_NAME: string }) => {
   }, [isLoggedIn, navigate, redirectTo]);
 
   useEffect(() => {
+    const pageTitle = mode === 'signin' ? t('Sign in') : t('Sign up');
+    document.title = `${pageTitle} · ${WEBUI_NAME}`;
+    return () => {
+      document.title = WEBUI_NAME;
+    };
+  }, [mode, t, WEBUI_NAME]);
+
+  useEffect(() => {
     if (consumeExpiredFlag()) {
       toast.warning(t('sessionExpired'));
     }

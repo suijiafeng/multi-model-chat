@@ -6,7 +6,16 @@ vi.mock('../store/db', () => ({
   importBackupSessions: vi.fn(),
 }));
 
-import { validateBackupPayload } from './backup';
+const mockIsServerAccountSession = vi.fn(() => false);
+vi.mock('../store/llmConfig', () => ({
+  isServerAccountSession: () => mockIsServerAccountSession(),
+}));
+
+import {
+  importSessionsFromJson,
+  MAX_REMOTE_BACKUP_BYTES,
+  validateBackupPayload,
+} from './backup';
 
 describe('validateBackupPayload', () => {
   it('validates and normalizes valid backup sessions and messages', () => {
@@ -139,5 +148,23 @@ describe('validateBackupPayload', () => {
         usage: { totalTokens: 7 },
       },
     ]);
+  });
+});
+
+describe('importSessionsFromJson', () => {
+  it('rejects empty files before parsing', async () => {
+    mockIsServerAccountSession.mockReturnValue(false);
+    const emptyFile = new File([], 'empty.json', { type: 'application/json' });
+    await expect(importSessionsFromJson(emptyFile)).rejects.toThrow('备份文件为空');
+  });
+
+  it('rejects oversized backup files in hosted mode before reading into memory', async () => {
+    mockIsServerAccountSession.mockReturnValue(true);
+    const fakeLargeFile = {
+      size: MAX_REMOTE_BACKUP_BYTES + 1,
+      text: vi.fn(),
+    } as unknown as File;
+    await expect(importSessionsFromJson(fakeLargeFile)).rejects.toThrow('25 MB');
+    expect(fakeLargeFile.text).not.toHaveBeenCalled();
   });
 });

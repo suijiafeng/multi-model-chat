@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Check, PanelRightOpen } from 'lucide-react';
+import { Copy, Check, Download, PanelRightOpen } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useArtifactContext } from '../../contexts/ArtifactContext';
 import { useLanguage } from '../../hooks';
 import { useCopyFeedback } from '../../hooks/useCopyFeedback';
-import { buildArtifactId, inferArtifactTitle } from '../../utils/artifacts';
+import { buildArtifactId, inferArtifactTitle, resolveArtifactFilename } from '../../utils/artifacts';
+import { downloadBlob } from '../../utils/download';
 import { getErrorMessage } from '../../types';
 
 type MermaidModule = typeof import('mermaid')['default'];
@@ -51,6 +52,12 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
   };
 
   const handleCopy = () => void copy(code);
+
+  const handleDownloadSvg = () => {
+    if (!svg) return;
+    const base = resolveArtifactFilename('svg', meta).replace(/\.[^.]+$/, '') || 'diagram';
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${base}.svg`);
+  };
 
   useEffect(() => {
     if (isTyping || !code.trim()) return;
@@ -123,13 +130,24 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
             <span className="hidden sm:inline">{copied ? t('codeCopied') : t('copy')}</span>
           </button>
           {!isTyping && !error && svg && (
-            <button
-              type="button"
-              onClick={() => setShowSource((v) => !v)}
-              className={toolBtn}
-            >
-              {showSource ? t('mermaidChart') : t('mermaidSource')}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleDownloadSvg}
+                title={t('downloadSvg')}
+                aria-label={t('downloadSvg')}
+                className={toolBtn}
+              >
+                <Download size={13} strokeWidth={1.6} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSource((v) => !v)}
+                className={toolBtn}
+              >
+                {showSource ? t('mermaidChart') : t('mermaidSource')}
+              </button>
+            </>
           )}
         </div>
       </div>

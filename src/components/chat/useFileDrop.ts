@@ -18,6 +18,20 @@ export const useFileDrop = ({ enabled, sessionId, onDropFiles }: UseFileDropOpti
     setIsDraggingFiles(false);
   }, [sessionId]);
 
+  useEffect(() => {
+    if (!isDraggingFiles) return undefined;
+    const resetDrag = () => {
+      dragDepthRef.current = 0;
+      setIsDraggingFiles(false);
+    };
+    window.addEventListener('dragend', resetDrag);
+    window.addEventListener('blur', resetDrag);
+    return () => {
+      window.removeEventListener('dragend', resetDrag);
+      window.removeEventListener('blur', resetDrag);
+    };
+  }, [isDraggingFiles]);
+
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
     if (!hasDragFiles(e)) return;
     e.preventDefault();

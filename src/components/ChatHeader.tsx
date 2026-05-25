@@ -1,14 +1,17 @@
+import { useEffect, useState } from 'react';
 import { PanelLeft, PenSquare, PanelRight } from 'lucide-react';
 import ModelSelector from './ModelSelector';
 import NavHeader from './NavHeader';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
+import { shouldDismissOnEscape, shouldSubmitOnEnter } from '../utils/ime';
 
 export interface ChatHeaderProps {
   toggleSidebar: () => void;
   isSidebarOpen?: boolean;
   onNewChat?: () => void;
   sessionTitle?: string;
+  onRenameSession?: (nextTitle: string) => void | Promise<void>;
   onOpenSettings?: () => void;
   artifactCount?: number;
   isArtifactPanelOpen?: boolean;
@@ -29,6 +32,7 @@ const ChatHeader = ({
   isSidebarOpen = true,
   onNewChat,
   sessionTitle = '',
+  onRenameSession,
   onOpenSettings,
   artifactCount = 0,
   isArtifactPanelOpen = false,
@@ -36,8 +40,22 @@ const ChatHeader = ({
 }: ChatHeaderProps) => {
   const { classes } = useTheme();
   const { t } = useLanguage();
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState(sessionTitle);
   const panelLabel = t(isArtifactPanelOpen ? 'artifactHidePanel' : 'artifactShowPanel', { n: artifactCount });
   const showSessionTitle = Boolean(sessionTitle.trim()) && !isSidebarOpen;
+
+  useEffect(() => {
+    setRenaming(false);
+    setRenameDraft(sessionTitle);
+  }, [sessionTitle, isSidebarOpen]);
+
+  const commitRename = () => {
+    setRenaming(false);
+    const trimmed = renameDraft.trim();
+    if (!trimmed || trimmed === sessionTitle.trim()) return;
+    void onRenameSession?.(trimmed);
+  };
 
   return (
     <header
@@ -72,12 +90,45 @@ const ChatHeader = ({
             <span aria-hidden="true" className={`shrink-0 text-xs select-none ${classes.tertiaryText}`}>
               /
             </span>
-            <span
-              title={sessionTitle}
-              className={`truncate text-sm max-w-[340px] ${classes.mutedText}`}
-            >
-              {sessionTitle}
-            </span>
+            {renaming && onRenameSession ? (
+              <input
+                autoFocus
+                aria-label={t('rename')}
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onBlur={commitRename}
+                onKeyDown={(e) => {
+                  if (shouldSubmitOnEnter(e)) {
+                    e.preventDefault();
+                    commitRename();
+                  } else if (shouldDismissOnEscape(e)) {
+                    e.preventDefault();
+                    setRenaming(false);
+                    setRenameDraft(sessionTitle);
+                  }
+                }}
+                className={`h-8 w-full max-w-[300px] rounded-[8px] border px-2 text-sm outline-none ${classes.input} ${classes.focusRing}`}
+              />
+            ) : onRenameSession ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setRenameDraft(sessionTitle);
+                  setRenaming(true);
+                }}
+                title={`${sessionTitle} · ${t('rename')}`}
+                className={`truncate max-w-[340px] rounded-[6px] px-1.5 py-1 text-left text-sm transition-colors ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+              >
+                {sessionTitle}
+              </button>
+            ) : (
+              <span
+                title={sessionTitle}
+                className={`truncate text-sm max-w-[340px] ${classes.mutedText}`}
+              >
+                {sessionTitle}
+              </span>
+            )}
           </div>
         )}
       </div>

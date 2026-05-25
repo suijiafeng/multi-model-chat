@@ -3,6 +3,7 @@ import {
   loadAllMessagesForSession,
   importBackupSessions,
 } from '../store/db';
+import { isServerAccountSession } from '../store/llmConfig';
 import { downloadBlob } from './download';
 import {
   isRecord,
@@ -15,6 +16,7 @@ import {
 } from '../types';
 
 export const BACKUP_VERSION = 1;
+export const MAX_REMOTE_BACKUP_BYTES = 24 * 1024 * 1024;
 
 const normalizeImageAttachment = (raw: unknown): ImageAttachment | null => {
   if (!isRecord(raw) || typeof raw.dataUrl !== 'string' || !raw.dataUrl) return null;
@@ -204,6 +206,12 @@ export const exportAllSessionsAsJson = async (): Promise<number> => {
 export const importSessionsFromJson = async (
   file: File
 ): Promise<{ importedSessions: number; importedMessages: number }> => {
+  if (!file || file.size === 0) {
+    throw new Error('备份文件为空，请重新选择');
+  }
+  if (isServerAccountSession() && file.size > MAX_REMOTE_BACKUP_BYTES) {
+    throw new Error('备份文件超过服务端单次 25 MB 导入限制，请拆分后分批导入');
+  }
   const text = await file.text();
   let parsed: unknown;
   try {
