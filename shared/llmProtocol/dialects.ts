@@ -20,12 +20,19 @@ import {
   type SamplingOptions,
 } from './types.js';
 
+const LEGACY_CLAUDE_NON_THINKING_RE =
+  /(?:^|\/)claude-(?:2(?:\.\d)?|instant|3-(?:opus|sonnet|haiku)|3[.-]5-)/i;
+
+const OPENROUTER_REASONING_RE =
+  /(?:^|\/)(?:o[134](?:-|\b)|gpt-[5-9]|claude-(?:3[.-]7|sonnet-4|opus-4|haiku-4|4)|gemini-(?:2\.5|[3-9])|deepseek-(?:r1|reasoner)|qwq|qwen3(?:\.\d+)?(?:-|:|\b)|grok-(?:3-mini|[4-9])|glm-(?:z1|4\.[5-9]|[5-9])|kimi-k2|minimax-m[12])|thinking|reasoner/i;
+
 export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   {
     id: 'anthropic-native',
     match: ({ apiUrl, protocol, apiFormat, provider }) =>
       protocol === 'anthropic' || isAnthropicUpstream(apiUrl, apiFormat || provider),
-    thinkingFormat: 'thinking_budget',
+    thinkingFormat: ({ model }) =>
+      LEGACY_CLAUDE_NON_THINKING_RE.test(String(model || '')) ? 'none' : 'thinking_budget',
     streamUsage: false,
     tokenLimitParam: 'max_tokens',
   },
@@ -53,7 +60,7 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   },
   {
     id: 'dashscope',
-    match: ({ apiUrl }) => /dashscope\.aliyuncs\.com/i.test(apiUrl),
+    match: ({ apiUrl }) => /dashscope(?:-intl)?\.aliyuncs\.com/i.test(apiUrl),
     // 默认仅对 Qwen3/QwQ/thinking 模型传 enable_thinking，避免旧模型报 400
     thinkingFormat: ({ model }) =>
       /qwen3|qwq|thinking/i.test(String(model || '')) ? 'enable_thinking' : 'none',
@@ -61,8 +68,9 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   },
   {
     id: 'zhipu',
-    match: ({ apiUrl }) => /open\.bigmodel\.cn/i.test(apiUrl),
-    thinkingFormat: 'thinking_toggle',
+    match: ({ apiUrl }) => /open\.bigmodel\.cn|api\.z\.ai/i.test(apiUrl),
+    thinkingFormat: ({ model }) =>
+      /glm-(?:4\.[5-9]|[5-9]|z1)/i.test(String(model || '')) ? 'thinking_toggle' : 'none',
     streamUsage: false,
   },
   {
@@ -76,9 +84,20 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
   },
   {
     id: 'moonshot',
-    match: ({ apiUrl }) => /api\.moonshot\.cn/i.test(apiUrl),
+    match: ({ apiUrl }) => /api\.moonshot\.(?:cn|ai)/i.test(apiUrl),
     thinkingFormat: ({ model }) =>
       /kimi-k2\.5/i.test(String(model || '')) ? 'thinking_toggle' : 'none',
+    streamUsage: true,
+  },
+  {
+    id: 'volcengine',
+    match: ({ apiUrl }) => /\.volces\.com/i.test(apiUrl),
+    thinkingFormat: ({ model }) =>
+      /doubao.*(?:thinking|seed-1\.[6-9]|seed-[2-9])|deepseek-(?:r1|v3\.[12])/i.test(
+        String(model || '')
+      )
+        ? 'thinking_toggle'
+        : 'none',
     streamUsage: true,
   },
   {
@@ -89,9 +108,16 @@ export const PROVIDER_DIALECTS: readonly ProviderDialect[] = [
     tokenLimitParam: 'max_tokens',
   },
   {
+    id: 'openrouter',
+    match: ({ apiUrl }) => /openrouter\.ai/i.test(apiUrl),
+    thinkingFormat: ({ model }) =>
+      OPENROUTER_REASONING_RE.test(String(model || '')) ? 'reasoning_effort' : 'none',
+    streamUsage: true,
+  },
+  {
     id: 'openai-usage-known',
     match: ({ apiUrl }) =>
-      /openrouter\.ai|api\.x\.ai|api\.groq\.com/i.test(apiUrl),
+      /api\.x\.ai|api\.groq\.com|api\.mistral\.ai|api\.together\.xyz/i.test(apiUrl),
     thinkingFormat: 'none',
     streamUsage: true,
   },

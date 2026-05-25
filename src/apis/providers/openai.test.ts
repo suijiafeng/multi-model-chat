@@ -127,4 +127,57 @@ describe('explicit profileId resolution', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('OpenAIProvider delegates Ollama native profiles to /api/chat NDJSON with thinking and 400 retry', async () => {
+    const ndjson = [
+      JSON.stringify({ message: { thinking: 'step 1' }, done: false }),
+      JSON.stringify({ message: { content: 'answer' }, done: false }),
+      JSON.stringify({ message: { content: '' }, done: true, prompt_eval_count: 10, eval_count: 5 }),
+    ].join('\n');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: '"llama3.2" does not support thinking' }), { status: 400 })
+      )
+      .mockResolvedValueOnce(new Response(ndjson, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    mockGetConfig.mockReturnValue({
+      activeProfileId: 'ollama-local',
+      apiKey: '',
+      apiUrl: 'http://localhost:11434',
+      model: 'llama3.2',
+      profiles: [
+        {
+          id: 'ollama-local',
+          name: 'Ollama',
+          provider: 'ollama',
+          apiUrl: 'http://localhost:11434',
+          apiKey: '',
+          model: 'llama3.2',
+          compat: {},
+        },
+      ],
+    });
+    const callback = vi.fn();
+    try {
+      await new OpenAIProvider().complete(
+        { messages: [{ role: 'user', content: 'hi' }], think: true },
+        callback
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:11434/api/chat');
+      const firstBody = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+      const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1].body));
+      expect(firstBody.think).toBe(true);
+      expect(secondBody.think).toBeUndefined();
+      expect(callback).toHaveBeenCalledWith('step 1', { isReasoning: true });
+      expect(callback).toHaveBeenCalledWith('answer');
+      expect(callback).toHaveBeenCalledWith('', {
+        usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+      });
+      expect(callback).toHaveBeenLastCalledWith('[DONE]');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

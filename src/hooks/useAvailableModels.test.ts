@@ -6,6 +6,7 @@ describe('isMissingRequiredApiKey', () => {
     expect(isMissingRequiredApiKey({ apiUrl: 'https://api.openai.com/v1', hasApiKey: false })).toBe(true);
     expect(isMissingRequiredApiKey({ apiUrl: 'https://api.anthropic.com/v1', apiKey: '' })).toBe(true);
     expect(isMissingRequiredApiKey({ apiUrl: 'https://api.deepseek.com/v1' })).toBe(true);
+    expect(isMissingRequiredApiKey({ apiUrl: 'https://ark.cn-beijing.volces.com/api/v3' })).toBe(true);
   });
 
   it('passes when key is saved, explicitly entered, shared, or authType is none', () => {
@@ -17,8 +18,9 @@ describe('isMissingRequiredApiKey', () => {
     ).toBe(false);
   });
 
-  it('does not flag Ollama or custom/self-hosted gateways without a key', () => {
+  it('does not flag Ollama, LM Studio, or custom/self-hosted gateways without a key', () => {
     expect(isMissingRequiredApiKey({ apiUrl: 'http://localhost:11434/v1', hasApiKey: false })).toBe(false);
+    expect(isMissingRequiredApiKey({ apiUrl: 'http://localhost:1234/v1', hasApiKey: false })).toBe(false);
     expect(isMissingRequiredApiKey({ apiUrl: 'https://my-gateway.internal/v1', hasApiKey: false })).toBe(false);
   });
 });

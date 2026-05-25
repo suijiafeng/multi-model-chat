@@ -102,6 +102,38 @@ export const toOllamaMessage = (msg: ProtocolMessage): OllamaMessage => {
   };
 };
 
+export const buildOllamaChatBody = ({
+  model = '',
+  messages = [],
+  stream = true,
+  think = false,
+  options = {},
+}: {
+  model?: string;
+  messages?: readonly ProtocolMessage[];
+  stream?: boolean;
+  think?: boolean;
+  options?: SamplingOptions;
+} = {}): Record<string, unknown> => {
+  const ollamaOptions: Record<string, number> = {};
+  if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) {
+    ollamaOptions.temperature = options.temperature;
+  }
+  if (typeof options.topP === 'number' && Number.isFinite(options.topP)) {
+    ollamaOptions.top_p = options.topP;
+  }
+  if (typeof options.maxTokens === 'number' && Number.isFinite(options.maxTokens) && options.maxTokens > 0) {
+    ollamaOptions.num_predict = Math.round(options.maxTokens);
+  }
+  return {
+    model,
+    messages: messages.map(toOllamaMessage),
+    stream,
+    think: Boolean(think),
+    ...(Object.keys(ollamaOptions).length ? { options: ollamaOptions } : {}),
+  };
+};
+
 export const buildOpenAiChatBody = ({
   apiUrl = '',
   provider = '',
@@ -327,7 +359,6 @@ export const buildProtocolProbeBody = ({
       model,
       messages: [{ role: 'user', content: 'Hi' }],
       stream: false,
-      think: false,
       options: { num_predict: 8 },
     };
   }

@@ -3,6 +3,7 @@ import { safeFetch, UpstreamUrlError } from '../upstreamUrl.js';
 import {
   buildAnthropicMessagesBody,
   buildImageGenerationBody,
+  buildOllamaChatBody,
   buildOpenAiChatBody,
   buildProtocolProbeBody,
   buildProviderHeaders,
@@ -18,7 +19,6 @@ import {
   normalizeOpenAiUrls,
   normalizeCompat,
   redactSecrets,
-  toOllamaMessage,
   type CompatConfig,
   type ProtocolMessage,
   type ProviderProtocol,
@@ -175,7 +175,7 @@ export const probeUpstreamModel = async (
       signal: AbortSignal.timeout(30000),
       protocol,
       readError: (r) => readUpstreamError(r, apiKey),
-      maxRetries: isOllamaNativeApi ? 0 : 3,
+      maxRetries: isOllamaNativeApi ? 2 : 3,
     });
     if (!upstream || !upstream.ok) {
       const status = upstream?.status ?? 502;
@@ -385,33 +385,32 @@ export async function proxyOllamaNative({
   const url = normalizeOllamaChatUrl(config.api_url);
   const compat = normalizeCompat(config.compat);
   const headers = buildProviderHeaders({ protocol: 'openai', apiKey, compat });
-  const ollamaOptions: Record<string, number> = {};
-  if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) {
-    ollamaOptions.temperature = options.temperature;
-  }
-  if (typeof options.topP === 'number' && Number.isFinite(options.topP)) {
-    ollamaOptions.top_p = options.topP;
-  }
-  if (typeof options.maxTokens === 'number' && Number.isFinite(options.maxTokens) && options.maxTokens > 0) {
-    ollamaOptions.num_predict = Math.round(options.maxTokens);
-  }
-
-  const upstream = await safeFetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: model || config.model,
-      messages: messages.map(toOllamaMessage),
-      stream: true,
-      think: Boolean(think),
-      ...(Object.keys(ollamaOptions).length ? { options: ollamaOptions } : {}),
-    }),
-    signal,
+  const body = buildOllamaChatBody({
+    model: model || config.model,
+    messages,
+    stream: true,
+    think: Boolean(think),
+    options,
   });
 
-  if (!upstream.ok || !upstream.body) {
-    const detail = await readUpstreamError(upstream, apiKey);
-    sendUpstreamError(res, upstream.status, detail);
+  const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
+    fetchImpl: safeFetch,
+    url,
+    headers,
+    body,
+    signal,
+    protocol: 'ollama',
+    readError: (r) => readUpstreamError(r, apiKey),
+    maxRetries: 2,
+  });
+
+  if (!upstream || !upstream.ok || !upstream.body) {
+    const status = upstream?.status ?? 502;
+    const detail = redactSecrets(
+      errorDetail || (upstream ? await readUpstreamError(upstream, apiKey) : 'Upstream request failed'),
+      apiKey
+    );
+    sendUpstreamError(res, status, detail);
     return;
   }
 

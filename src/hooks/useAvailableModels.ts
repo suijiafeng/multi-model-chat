@@ -9,7 +9,7 @@ import { VENDOR_PRESETS } from '../constants/providerPresets';
 import type { LlmConfig, LlmProfile, ProviderMode } from '../types';
 
 const KEY_REQUIRED_HOSTS = new Set(
-  VENDOR_PRESETS.filter((v) => v.providerType !== 'ollama')
+  VENDOR_PRESETS.filter((v) => v.group !== 'local')
     .map((v) => {
       try {
         return new URL(v.apiUrl).hostname.toLowerCase();

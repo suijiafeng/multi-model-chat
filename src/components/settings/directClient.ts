@@ -7,8 +7,10 @@ import {
   fetchJsonWithAdaptiveRetry,
   isOllamaNativeUpstream,
   normalizeCompat,
+  normalizeOllamaChatUrl,
   normalizeOllamaModelsUrl,
   redactSecrets,
+  type ProviderProtocol,
 } from '../../../shared/llmProtocol';
 import { normalizeOpenAiUrls } from '../../utils/modelList';
 import { sanitizeErrorDetail } from '../../utils/errorDisplay';
@@ -69,12 +71,15 @@ export const probeModelCompletion = async (
   compat: CompatConfig = {}
 ): Promise<number> => {
   const isAnthropic = isAnthropicApi(baseUrl, apiFormat);
-  const protocol = isAnthropic ? 'anthropic' : 'openai';
+  const isOllama = !isAnthropic && isOllamaNativeUpstream(baseUrl, apiFormat);
+  const protocol: ProviderProtocol = isAnthropic ? 'anthropic' : isOllama ? 'ollama' : 'openai';
   const chatUrl = isAnthropic
     ? normalizeAnthropicUrls(baseUrl).messagesUrl
-    : normalizeOpenAiUrls(baseUrl).chatUrl;
+    : isOllama
+      ? normalizeOllamaChatUrl(baseUrl)
+      : normalizeOpenAiUrls(baseUrl).chatUrl;
   const headers = buildProviderHeaders({
-    protocol,
+    protocol: isAnthropic ? 'anthropic' : 'openai',
     apiKey,
     directBrowser: true,
     compat,
@@ -82,6 +87,7 @@ export const probeModelCompletion = async (
   const body = buildProtocolProbeBody({
     protocol,
     apiUrl: baseUrl,
+    provider: isOllama ? 'ollama' : '',
     model,
     compat: normalizeCompat(compat),
   });
@@ -101,6 +107,7 @@ export const probeModelCompletion = async (
       signal,
       protocol,
       readError: readProbeError,
+      maxRetries: isOllama ? 2 : 3,
     });
   } catch (error: unknown) {
     if (error instanceof TypeError && !abortSignal?.aborted) {

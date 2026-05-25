@@ -23,9 +23,18 @@ const OPTIONAL_STRIP_ORDER = [
 const toCamelCase = (param: string): string =>
   param.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase());
 
+const PARAM_MENTION_ALIASES: Partial<Record<string, readonly string[]>> = {
+  think: ['thinking'],
+};
+
 const hasParamMention = (detail: string, param: string): boolean => {
+  const candidates = [param];
   const camel = toCamelCase(param);
-  const pattern = camel !== param ? `(?:${param}|${camel})` : param;
+  if (camel !== param) candidates.push(camel);
+  for (const alias of PARAM_MENTION_ALIASES[param] || []) {
+    candidates.push(alias);
+  }
+  const pattern = candidates.length > 1 ? `(?:${candidates.join('|')})` : candidates[0];
   return new RegExp(`(?:^|[^a-z0-9_])${pattern}(?:$|[^a-z0-9_])`, 'i').test(detail);
 };
 

@@ -11,6 +11,7 @@ describe('modelCapabilities', () => {
     expect(isLikelyVisionModel('claude-sonnet-4')).toBe(true);
     expect(isLikelyVisionModel('gemini-2.5-pro')).toBe(true);
     expect(isLikelyVisionModel('qwen2.5-vl-72b')).toBe(true);
+    expect(isLikelyVisionModel('doubao-seed-1.6')).toBe(true);
     expect(isLikelyVisionModel('deepseek-chat')).toBe(false);
   });
 
@@ -19,8 +20,13 @@ describe('modelCapabilities', () => {
     expect(isLikelyReasoningModel('deepseek-r1')).toBe(true);
     expect(isLikelyReasoningModel('deepseek-reasoner')).toBe(true);
     expect(isLikelyReasoningModel('qwq-32b')).toBe(true);
+    expect(isLikelyReasoningModel('anthropic/claude-3.7-sonnet')).toBe(true);
     expect(isLikelyReasoningModel('claude-sonnet-4')).toBe(true);
     expect(isLikelyReasoningModel('gemini-2.5-pro')).toBe(true);
+    expect(isLikelyReasoningModel('grok-4')).toBe(true);
+    expect(isLikelyReasoningModel('glm-5')).toBe(true);
+    expect(isLikelyReasoningModel('doubao-seed-1.6')).toBe(true);
+    expect(isLikelyReasoningModel('minimax-m1')).toBe(true);
     expect(isLikelyReasoningModel('gpt-4o-mini')).toBe(false);
   });
 

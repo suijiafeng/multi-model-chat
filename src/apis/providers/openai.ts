@@ -10,10 +10,12 @@ import {
   fetchJsonWithAdaptiveRetry,
   isAnthropicUpstream,
   isImageGenerationModel,
+  isOllamaNativeUpstream,
   normalizeOpenAiUrls,
   redactSecrets,
 } from '../../../shared/llmProtocol';
 import { AnthropicProvider } from './anthropic';
+import { OllamaProvider } from './ollama';
 import { formatHttpStatusError } from '../../utils/errorDisplay';
 import i18n from '../../locales/i18n';
 import type { ProviderCompleteParams, StreamCallback } from '../../types';
@@ -51,6 +53,9 @@ export class OpenAIProvider extends BaseProvider {
     const compat = activeProfile?.compat || {};
     if (isAnthropicUpstream(apiUrl, activeProfile?.apiFormat || activeProfile?.provider)) {
       return new AnthropicProvider().complete(params, callback, signal);
+    }
+    if (isOllamaNativeUpstream(apiUrl, activeProfile?.provider || activeProfile?.apiFormat)) {
+      return new OllamaProvider().complete(params, callback, signal);
     }
 
     const targetModel = params.model || customModel;

@@ -591,6 +591,75 @@ describe('official vendor dialect fixes & max_tokens clamping', () => {
     expect(normalizeOllamaModelsUrl('http://localhost:11434/v1')).toBe('http://localhost:11434/v1/models');
   });
 
+  it('handles Ollama thinking 400 retry, Ollama probe/chat body, and expanded mainstream vendor dialects', async () => {
+    const { buildOllamaChatBody, resolveDialect } = await import('../../../shared/llmProtocol');
+
+    // Ollama 0.9+ rejects `think` on non-thinking models with message mentioning "thinking"
+    const adaptedOllama = adaptRequestBodyOn400(
+      { model: 'llama3.2', messages: [{ role: 'user', content: 'hi' }], stream: true, think: false },
+      400,
+      '"llama3.2" does not support thinking',
+      { protocol: 'ollama' }
+    );
+    expect(adaptedOllama).toEqual({
+      body: { model: 'llama3.2', messages: [{ role: 'user', content: 'hi' }], stream: true },
+      changed: true,
+      action: 'drop:think',
+    });
+
+    // Ollama probe omits `think` so non-thinking models pass on the first request
+    expect(buildProtocolProbeBody({ protocol: 'ollama', model: 'llama3.2' })).toEqual({
+      model: 'llama3.2',
+      messages: [{ role: 'user', content: 'Hi' }],
+      stream: false,
+      options: { num_predict: 8 },
+    });
+
+    expect(
+      buildOllamaChatBody({
+        model: 'qwen3:8b',
+        messages: [{ role: 'user', content: 'hi' }],
+        think: true,
+        options: { temperature: 0.4, topP: 0.9, maxTokens: 512 },
+      })
+    ).toEqual({
+      model: 'qwen3:8b',
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+      think: true,
+      options: { temperature: 0.4, top_p: 0.9, num_predict: 512 },
+    });
+
+    // Volcengine Ark (Doubao), DashScope Intl, Zhipu CN/Intl, Moonshot Intl, OpenRouter, legacy Claude
+    expect(
+      resolveDialect({ apiUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seed-1.6' })
+    ).toMatchObject({ id: 'volcengine', thinkingFormat: 'thinking_toggle', streamUsage: true });
+    expect(
+      resolveDialect({ apiUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model: 'qwen3-32b' })
+    ).toMatchObject({ id: 'dashscope', thinkingFormat: 'enable_thinking', streamUsage: true });
+    expect(
+      resolveDialect({ apiUrl: 'https://api.z.ai/api/paas/v4', model: 'glm-4.5' })
+    ).toMatchObject({ id: 'zhipu', thinkingFormat: 'thinking_toggle' });
+    expect(
+      resolveDialect({ apiUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' })
+    ).toMatchObject({ id: 'zhipu', thinkingFormat: 'none' });
+    expect(
+      resolveDialect({ apiUrl: 'https://api.moonshot.ai/v1', model: 'kimi-k2.5' })
+    ).toMatchObject({ id: 'moonshot', thinkingFormat: 'thinking_toggle', streamUsage: true });
+    expect(
+      resolveDialect({ apiUrl: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-4' })
+    ).toMatchObject({ id: 'openrouter', thinkingFormat: 'reasoning_effort', streamUsage: true });
+    expect(
+      resolveDialect({ apiUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o' })
+    ).toMatchObject({ id: 'openrouter', thinkingFormat: 'none', streamUsage: true });
+    expect(
+      resolveDialect({ apiUrl: 'https://api.anthropic.com/v1', model: 'claude-3-5-sonnet-20241022' })
+    ).toMatchObject({ id: 'anthropic-native', thinkingFormat: 'none' });
+    expect(
+      resolveDialect({ apiUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-5' })
+    ).toMatchObject({ id: 'anthropic-native', thinkingFormat: 'thinking_budget' });
+  });
+
   it('builds image generation payloads and extracts OpenAI & SiliconFlow image responses', async () => {
     const {
       buildImageGenerationBody,
