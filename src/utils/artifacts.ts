@@ -1,3 +1,4 @@
+import { inferCodeFilename } from './modelCapabilities';
 import type { ArtifactItem, ArtifactKind } from '../types';
 
 export const CODE_ARTIFACT_MIN_LINES = 28;
@@ -36,6 +37,20 @@ export function parseCodeMeta(meta = ''): ParsedCodeMeta {
     filename: (fileMatch?.[1] || fileMatch?.[2] || fileMatch?.[3] || '').trim(),
     forceArtifact,
   };
+}
+
+export function resolveArtifactFilename(lang = '', meta = ''): string {
+  const rawName = parseCodeMeta(meta).filename;
+  if (rawName) {
+    const clean = rawName
+      .replace(/^.*[\\/]/, '')
+      .replace(/[<>:"|?*]/g, '_')
+      .trim();
+    if (clean && clean !== '.' && clean !== '..') {
+      return clean;
+    }
+  }
+  return inferCodeFilename(lang);
 }
 
 export function normalizeArtifactLang(lang = ''): string {

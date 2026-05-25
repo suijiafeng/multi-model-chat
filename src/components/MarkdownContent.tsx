@@ -28,13 +28,13 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useArtifactContext } from '../contexts/ArtifactContext';
 import { useLanguage } from '../hooks';
 import { useCopyFeedback } from '../hooks/useCopyFeedback';
-import { inferCodeFilename } from '../utils/modelCapabilities';
 import { downloadBlob } from '../utils/download';
 import {
   getArtifactKind,
   shouldCollapseAsArtifact,
   inferArtifactTitle,
   buildArtifactId,
+  resolveArtifactFilename,
 } from '../utils/artifacts';
 import { isRecord } from '../types';
 import 'katex/dist/katex.min.css';
@@ -95,10 +95,10 @@ const ARTIFACT_BADGE_BY_KIND: Record<string, string> = {
   markdown: 'DOC',
 };
 
-const triggerCodeDownload = (codeText: string, lang: string) => {
+const triggerCodeDownload = (codeText: string, lang: string, meta = '') => {
   downloadBlob(
     new Blob([codeText], { type: 'text/plain;charset=utf-8' }),
-    inferCodeFilename(lang)
+    resolveArtifactFilename(lang, meta)
   );
 };
 
@@ -186,7 +186,7 @@ const ArtifactCard = React.memo(({ lang, codeText, meta, blockIndex, isTypingTai
       <div className="flex items-center gap-0.5 shrink-0">
         <button
           type="button"
-          onClick={() => triggerCodeDownload(codeText, lang)}
+          onClick={() => triggerCodeDownload(codeText, lang, meta)}
           title={t('download')}
           aria-label={t('download')}
           className={`${actionBtn} ${isActive ? '' : revealOnHover}`}
@@ -249,7 +249,7 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
 
   const handleCopy = () => void copy(codeText);
 
-  const handleDownload = () => triggerCodeDownload(codeText, lang);
+  const handleDownload = () => triggerCodeDownload(codeText, lang, meta);
   const toggleWrap = () => setWrapped((v) => !v);
 
   const handleOpenPanel = () => {

@@ -8,6 +8,7 @@ import {
   buildHtmlSrcDoc,
   getArtifactPanelBounds,
   clampArtifactPanelWidth,
+  resolveArtifactFilename,
 } from './artifacts';
 
 describe('artifacts utils', () => {
@@ -136,5 +137,12 @@ describe('artifacts utils', () => {
     expect(doc).toContain("http-equiv=\"Content-Security-Policy\"");
     expect(doc).toContain("img-src data: blob:");
     expect(doc).toContain("connect-src 'none'");
+  });
+
+  it('resolves safe download filename from fence meta and falls back by language', () => {
+    expect(resolveArtifactFilename('ts', 'filename="server.ts"')).toBe('server.ts');
+    expect(resolveArtifactFilename('ts', 'filename="../../etc/passwd"')).toBe('passwd');
+    expect(resolveArtifactFilename('ts', 'filename="a:b?c.ts"')).toBe('a_b_c.ts');
+    expect(resolveArtifactFilename('python', '')).toBe('snippet.py');
   });
 });

@@ -30,7 +30,6 @@ import MermaidBlock from './markdown/MermaidBlock';
 import { lowlight } from './markdown/rehypeHighlightLite';
 import { shouldDismissOnEscape } from '../utils/ime';
 import { hasOpenTopLayer } from '../utils/topLayer';
-import { inferCodeFilename } from '../utils/modelCapabilities';
 import { downloadBlob } from '../utils/download';
 import {
   ARTIFACT_PANEL_MIN_WIDTH,
@@ -39,6 +38,7 @@ import {
   buildSvgSrcDoc,
   getArtifactPanelBounds,
   clampArtifactPanelWidth,
+  resolveArtifactFilename,
 } from '../utils/artifacts';
 import type { ArtifactItem } from '../types';
 
@@ -406,9 +406,7 @@ const ArtifactPanel = ({
   const handleCopy = () => void copy(artifact.code || '');
 
   const handleDownload = () => {
-    const filename =
-      artifact.meta?.match(/filename\s*=\s*(?:"([^"]+)"|'([^']+)'|(\S+))/i)?.slice(1).find(Boolean) ||
-      inferCodeFilename(artifact.lang);
+    const filename = resolveArtifactFilename(artifact.lang, artifact.meta);
     downloadBlob(new Blob([artifact.code || ''], { type: 'text/plain;charset=utf-8' }), filename);
   };
 
