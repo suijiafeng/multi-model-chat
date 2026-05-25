@@ -22,6 +22,7 @@ import {
   isSupportedFile,
 } from '../utils/attachments';
 import { isLikelyVisionModel, isLikelyReasoningModel } from '../utils/modelCapabilities';
+import { resolveSummaryTarget } from '../utils/summaryTarget';
 import { isImageGenerationModel, resolveDialect, supportsReasoningEffort } from '../../shared/llmProtocol';
 import { toast } from '../utils/toast';
 import Sidebar from './Sidebar';
@@ -36,7 +37,8 @@ import { Button, Dialog } from './ui';
 import { useArtifactPanel } from './chat/useArtifactPanel';
 import { useFileDrop } from './chat/useFileDrop';
 import { useTheme } from '../contexts/ThemeContext';
-import { createSession, setSessionSystemPrompt } from '../store/db';
+import { createSession, setSessionSystemPrompt, updateSessionTitle } from '../store/db';
+import { APP_NAME } from '../constants';
 import {
   useLlmConfig,
   resolveCurrentModel,
@@ -142,6 +144,10 @@ const ChatInterface = () => {
     saveConfig({ reasoningEffort: nextEffort });
   }, []);
 
+  const handleToggleAutoCompress = useCallback(() => {
+    saveConfig({ autoCompress: !llmConfig.autoCompress });
+  }, [llmConfig.autoCompress]);
+
   const handleSessionTouched = useCallback(() => {
     setSidebarRefreshKey((k) => k + 1);
   }, []);
@@ -215,6 +221,41 @@ const ChatInterface = () => {
     contextStats,
   } = useChat(currentModel, sessionId, handleSessionTouched);
 
+  const handleRenameCurrentSession = useCallback(
+    async (nextTitle: string) => {
+      if (!sessionId) return;
+      const trimmed = nextTitle.trim();
+      if (!trimmed || trimmed === sessionTitle.trim()) return;
+      try {
+        await updateSessionTitle(sessionId, trimmed);
+        setSessionTitle(trimmed);
+        handleSessionTouched();
+      } catch (error: unknown) {
+        console.error('Error renaming session:', error);
+        toast.error(t('actionFailed', { msg: classifyError(error, t).title }));
+      }
+    },
+    [sessionId, sessionTitle, setSessionTitle, handleSessionTouched, t]
+  );
+
+  useEffect(() => {
+    const cleanTitle = sessionId ? sessionTitle.trim() : '';
+    document.title = cleanTitle ? `${cleanTitle} · ${APP_NAME}` : APP_NAME;
+    return () => {
+      document.title = APP_NAME;
+    };
+  }, [sessionId, sessionTitle]);
+
+  useEffect(() => {
+    if (!isStreaming && !isCompressing) return undefined;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isStreaming, isCompressing]);
+
   const handleSystemPromptChange = useCallback(
     (next: string) => {
       setSystemPrompt(next);
@@ -233,6 +274,22 @@ const ChatInterface = () => {
 
   const handleUpdateSummaryText = (editedText: string) => compressContext({ editedText });
   const handleClearSummary = () => compressContext({ editedText: '' });
+  const handleCompressContext = useCallback(
+    (opts: { silent?: boolean; target?: ReturnType<typeof captureChatTarget> } = {}) => {
+      const baseTarget = opts.target || captureChatTarget(currentModel);
+      const resolved = resolveSummaryTarget({
+        currentTarget: baseTarget,
+        usableGroups,
+        flatModels,
+      });
+      return compressContext({
+        silent: opts.silent,
+        target: resolved.target,
+        useLocal: resolved.useLocal,
+      });
+    },
+    [compressContext, currentModel, usableGroups, flatModels]
+  );
 
   const handleBranchFromMessage = useCallback(
     async (messageId: string) => {
@@ -437,7 +494,9 @@ const ChatInterface = () => {
 
         const imagesToSend = pendingImages;
         const filesToSend = pendingFiles;
-        const baseHistory = isNewSession ? [] : toConversation(messages);
+        const baseHistory = isNewSession
+          ? []
+          : toConversation(messages, { stripImages: !isLikelyVisionModel(currentModel) });
         const conversation: ConversationMessage[] = [
           ...baseHistory,
           { role: 'user', content: buildUserContent(text, imagesToSend, filesToSend) },
@@ -455,7 +514,7 @@ const ChatInterface = () => {
           !contextStats?.boundaryMissing &&
           projectedTokens >= budget * (llmConfig.compressThreshold || 0.8)
         ) {
-          const result = await compressContext({ silent: true, target });
+          const result = await handleCompressContext({ silent: true, target });
           if ('cancelled' in result && result.cancelled) return;
           if (activeSessionIdRef.current !== activeSessionId) return;
           compressionOverride = 'next' in result ? result.next ?? null : null;
@@ -499,7 +558,7 @@ const ChatInterface = () => {
       llmConfig.compressThreshold,
       llmConfig.contextTokens,
       canCompress,
-      compressContext,
+      handleCompressContext,
       contextStats,
       modelsLoaded,
       hasUsableModel,
@@ -764,11 +823,11 @@ const ChatInterface = () => {
   const handleCompressAndRetry = useCallback(async () => {
     const expectedId = activeSessionIdRef.current;
     const target = captureChatTarget(currentModel);
-    const result = await compressContext({ target });
+    const result = await handleCompressContext({ target });
     const compressed = 'next' in result ? result.next : undefined;
     if (!compressed || activeSessionIdRef.current !== expectedId) return;
     await regenerate({ target, compressionOverride: compressed });
-  }, [compressContext, regenerate, currentModel]);
+  }, [handleCompressContext, regenerate, currentModel]);
 
   const compressedBoundaryIdx = useMemo(() => {
     if (!compressionState.contextSummary || !compressionState.compressedUntilId) return -1;
@@ -811,6 +870,7 @@ const ChatInterface = () => {
           isSidebarOpen={Boolean(isSidebarOpen)}
           onNewChat={handleNewChat}
           sessionTitle={sessionId ? sessionTitle : ''}
+          onRenameSession={sessionId ? handleRenameCurrentSession : undefined}
           onOpenSettings={() => openSettings('provider')}
           artifactCount={conversationArtifacts.length}
           isArtifactPanelOpen={Boolean(activeArtifact)}
@@ -1010,7 +1070,7 @@ const ChatInterface = () => {
                     boundaryMissing={Boolean(contextStats?.boundaryMissing)}
                     isCompressing={isCompressing}
                     disabled={isStreaming}
-                    onCompressMore={() => void compressContext()}
+                    onCompressMore={() => void handleCompressContext()}
                     onUpdateSummary={handleUpdateSummaryText}
                     onClearSummary={handleClearSummary}
                   />
@@ -1060,7 +1120,7 @@ const ChatInterface = () => {
                         canCompress={canCompress}
                         isCompressing={isCompressing}
                         disabled={isStreaming}
-                        onCompressMore={() => void compressContext()}
+                        onCompressMore={() => void handleCompressContext()}
                         onUpdateSummary={handleUpdateSummaryText}
                         onClearSummary={handleClearSummary}
                       />
@@ -1115,7 +1175,9 @@ const ChatInterface = () => {
               contextStats={contextStats}
               canCompress={canCompress && !contextStats?.boundaryMissing}
               isCompressing={isCompressing}
-              onCompressContext={() => void compressContext()}
+              onCompressContext={() => void handleCompressContext()}
+              autoCompress={Boolean(llmConfig.autoCompress)}
+              onToggleAutoCompress={handleToggleAutoCompress}
               showSystemPrompt={true}
               hasSystemPrompt={Boolean(systemPrompt)}
               onOpenSystemPrompt={() => setIsSystemPromptOpen(true)}

@@ -221,3 +221,36 @@ it('压缩前缀中的失败回复切换成正常版本时也要失效摘要', (
   ];
   expect(shouldInvalidateSummary(messages, 'a', 'b')).toBe(true);
 });
+
+it('压缩边界前含纯生图助手消息时，recentConversation 偏移量不错位', () => {
+  const rawMessages: ChatMessage[] = [
+    makeMsg('u1', true, '画一只橘猫'),
+    makeMsg('a1', false, '', { images: [{ name: 'cat.png', dataUrl: 'data:image/png;base64,AAA' }] }),
+    makeMsg('u2', true, '改成水彩风格'),
+    makeMsg('a2', false, '好的，已按水彩风格调整说明'),
+    makeMsg('u3', true, '接下来写一段文案'),
+    makeMsg('a3', false, '这是配图文案'),
+  ];
+  // toConversation skips pure image-only assistant messages (a1 has empty text)
+  const conversation: ConversationMessage[] = [
+    { role: 'user', content: '画一只橘猫' },
+    { role: 'user', content: '改成水彩风格' },
+    { role: 'assistant', content: '好的，已按水彩风格调整说明' },
+    { role: 'user', content: '接下来写一段文案' },
+    { role: 'assistant', content: '这是配图文案' },
+  ];
+  const stats = composeContextWithSummary({
+    contextSummary: '- 用户先生成橘猫图片并改为水彩风格。',
+    compressedUntilId: 'a2',
+    compressedCount: 4,
+    rawMessages,
+    conversation,
+    maxTokens: 2000,
+    lang: 'zh',
+  });
+  expect(stats.isCompressed).toBe(true);
+  expect(stats.messages.slice(1)).toEqual([
+    { role: 'user', content: '接下来写一段文案' },
+    { role: 'assistant', content: '这是配图文案' },
+  ]);
+});

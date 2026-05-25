@@ -145,10 +145,16 @@ export const HISTORICAL_ATTACHMENT_INLINE_LIMIT = 2000;
 export const buildUserContent = (
   text: string,
   images?: readonly ImageAttachment[],
-  attachments?: readonly FileAttachment[]
+  attachments?: readonly FileAttachment[],
+  { includeImages = true }: { includeImages?: boolean } = {}
 ): string | OpenAiContentPart[] => {
   const fullText = composeTextWithAttachments(text, attachments);
   if (!images?.length) return fullText;
+  if (!includeImages) {
+    const names = images.map((img, idx) => img.name || `image-${idx + 1}`).join(', ');
+    const imgNote = `[此前上传的图片: ${names}（已省略原图以适配纯文本模型）]`;
+    return fullText.trim() ? `${imgNote}\n\n${fullText}` : imgNote;
+  }
   return [
     { type: 'text', text: fullText },
     ...images.map((img): OpenAiContentPart => ({ type: 'image_url', image_url: { url: img.dataUrl } })),

@@ -140,6 +140,34 @@ describe('conversation helpers & stale request guard', () => {
     expect(String(conv[4].content)).toContain(bigText);
   });
 
+  it('strips historical images for non-vision models while preserving attachments and optional latest turn image', () => {
+    const history = [
+      userMsg({
+        id: 'u1',
+        text: '分析截图',
+        images: [{ name: 'arch.png', dataUrl: 'data:image/png;base64,AAA' }],
+        attachments: [{ name: 'app.ts', size: 20, kind: 'text', textContent: 'export const ok = 1;', truncated: false }],
+      }),
+      aiMsg({ id: 'a1', text: '这是分析结果' }),
+      userMsg({
+        id: 'u2',
+        text: '看第二张图',
+        images: [{ name: 'second.png', dataUrl: 'data:image/png;base64,BBB' }],
+      }),
+    ];
+
+    const allStripped = toConversation(history, { stripImages: true });
+    expect(typeof allStripped[0].content).toBe('string');
+    expect(String(allStripped[0].content)).toContain('arch.png');
+    expect(String(allStripped[0].content)).toContain('export const ok = 1;');
+    expect(typeof allStripped[2].content).toBe('string');
+    expect(String(allStripped[2].content)).toContain('second.png');
+
+    const keepLatest = toConversation(history, { stripImages: true, keepLatestUserImages: true });
+    expect(typeof keepLatest[0].content).toBe('string');
+    expect(Array.isArray(keepLatest[2].content)).toBe(true);
+  });
+
   it('detects stale session requests by cancelled, version, or session id', () => {
     expect(
       isStaleSessionRequest({

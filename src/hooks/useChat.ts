@@ -23,6 +23,7 @@ import {
   shouldInvalidateSummary,
 } from '../utils/contextCompression';
 import { buildUserContent } from '../utils/attachments';
+import { isLikelyVisionModel } from '../utils/modelCapabilities';
 import { toast } from '../utils/toast';
 import i18n from '../locales/i18n';
 import { EMPTY_COMPRESSION, readSummary, updateSessionSummary } from './sessionSummary';
@@ -845,7 +846,10 @@ export const useChat = (
         }
 
         await runCompletion({
-          conversation: toConversation(contextMessages),
+          conversation: toConversation(contextMessages, {
+            stripImages: !isLikelyVisionModel(targetModel),
+            keepLatestUserImages: true,
+          }),
           aiMessageId,
           activeSessionId,
           existingTimestamp,
@@ -991,7 +995,9 @@ export const useChat = (
         }
 
         const conversation: ConversationMessage[] = [
-          ...toConversation(messages.slice(0, idx)),
+          ...toConversation(messages.slice(0, idx), {
+            stripImages: !isLikelyVisionModel(currentModel),
+          }),
           { role: 'user', content: buildUserContent(newText, edited.images, edited.attachments) },
         ];
         await runCompletion({
@@ -1021,7 +1027,9 @@ export const useChat = (
       const nextVersions = Array.isArray(last.versions) ? last.versions : null;
       const activeIdx = nextVersions ? getActiveVersionIndex(last) : null;
       await runCompletion({
-        conversation: buildContinueConversation(messages),
+        conversation: buildContinueConversation(messages, undefined, {
+          stripImages: !isLikelyVisionModel(currentModel),
+        }),
         aiMessageId: last.id,
         activeSessionId,
         existingText: last.text,
@@ -1122,6 +1130,27 @@ export const useChat = (
           retryLoadMessages();
           return { cancelled: true };
         }
+        if (silent && !useLocal && editedText === undefined) {
+          try {
+            const fallback = await updateSessionSummary({
+              sessionId: activeSessionId,
+              current: compressionRef.current,
+              loadedMessages: messagesRef.current,
+              target,
+              signal: controller.signal,
+              contextTokens: getConfig().contextTokens,
+              useLocal: true,
+            });
+            if (controller.signal.aborted) return { cancelled: true };
+            if (fallback) {
+              applySummary(fallback.next);
+              toast.info(i18n.t('autoCompressLocalFallback', { n: fallback.addedCount }));
+              return fallback;
+            }
+          } catch {
+            // 兜底摘要也失败时保持原消息并继续，避免阻塞发送
+          }
+        }
         if (!silent) {
           toast.error(
             editedText !== undefined
@@ -1177,7 +1206,9 @@ export const useChat = (
   );
 
   const contextStats = useMemo(() => {
-    const conv = toConversation(messages);
+    const conv = toConversation(messages, {
+      stripImages: !isLikelyVisionModel(currentModel),
+    });
     return composeContextWithSummary({
       systemPrompt,
       contextSummary: activeComp.contextSummary,
@@ -1190,6 +1221,7 @@ export const useChat = (
     });
   }, [
     messages,
+    currentModel,
     systemPrompt,
     activeComp.contextSummary,
     activeComp.compressedUntilId,

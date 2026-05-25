@@ -13,7 +13,6 @@ import {
   ChevronDown,
   Check,
   Minimize2,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
@@ -21,6 +20,7 @@ import { IMAGE_ACCEPT, FILE_ACCEPT, formatFileSize } from '../utils/attachments'
 import { shouldSubmitOnEnter } from '../utils/ime';
 import { isFinePointer, supportsFieldSizing } from '../utils/topLayer';
 import { useComposerMenu } from './chat/useComposerMenu';
+import ContextBudgetMenu from './chat/ContextBudgetMenu';
 import AttachmentPreviewDialog from './AttachmentPreviewDialog';
 import type { ContextWithSummaryStats, FileAttachment, ImageAttachment, ReasoningEffort } from '../types';
 
@@ -64,6 +64,8 @@ export interface ChatInputProps {
   canCompress?: boolean;
   isCompressing?: boolean;
   onCompressContext?: () => void;
+  autoCompress?: boolean;
+  onToggleAutoCompress?: () => void;
   showSystemPrompt?: boolean;
   hasSystemPrompt?: boolean;
   onOpenSystemPrompt?: () => void;
@@ -95,6 +97,8 @@ const ChatInput = ({
   canCompress = false,
   isCompressing = false,
   onCompressContext,
+  autoCompress = false,
+  onToggleAutoCompress,
   showSystemPrompt = false,
   hasSystemPrompt = false,
   onOpenSystemPrompt,
@@ -171,28 +175,6 @@ const ChatInput = ({
   ];
   const currentEffortLabel =
     effortOptions.find((o) => o.value === reasoningEffort)?.label || t('set.effortMedium');
-
-  const showContextIndicator = Boolean(
-    contextStats &&
-      contextStats.totalTokens > 0 &&
-      (contextStats.droppedCount > 0 || contextStats.ratio >= 0.65 || isCompressing)
-  );
-  const isContextWarn = Boolean(
-    contextStats && (contextStats.droppedCount > 0 || contextStats.ratio >= 0.8)
-  );
-  const ringCircumference = 2 * Math.PI * 6.5;
-  const ringProgress = contextStats ? Math.min(1, Math.max(0.08, contextStats.ratio)) : 0;
-  const contextAriaLabel = contextStats
-    ? [
-        t('contextUsage', {
-          used: contextStats.keptTokens.toLocaleString(),
-          budget: contextStats.budget.toLocaleString(),
-        }),
-        contextStats.droppedCount > 0 ? t('contextTrimmed', { n: contextStats.droppedCount }) : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : '';
 
   const composerBox = (
     <form onSubmit={handleSubmit} className="w-full max-w-[720px] mx-auto">
@@ -483,146 +465,20 @@ const ChatInput = ({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              {showContextIndicator && contextStats && (
-                <div>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={(event) => toggleMenu('context', event)}
-                    aria-label={contextAriaLabel}
-                    aria-haspopup="menu"
-                    aria-expanded={isContextMenuOpen}
-                    title={contextAriaLabel}
-                    className={`inline-flex h-8 w-8 max-sm:h-10 max-sm:w-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-out ${classes.focusRing} ${
-                      isContextMenuOpen ? classes.accentSoft : classes.buttonHover
-                    } ${
-                      isContextWarn
-                        ? isDark
-                          ? 'text-[#e2b969]'
-                          : 'text-[#8a5b14]'
-                        : classes.mutedText
-                    }`}
-                  >
-                    {isCompressing ? (
-                      <Loader2 size={15} strokeWidth={1.7} className="animate-spin" />
-                    ) : (
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 18 18"
-                        aria-hidden="true"
-                        className="shrink-0"
-                      >
-                        <circle
-                          cx="9"
-                          cy="9"
-                          r="6.5"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeOpacity="0.22"
-                          strokeWidth="2"
-                        />
-                        <circle
-                          cx="9"
-                          cy="9"
-                          r="6.5"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeDasharray={ringCircumference}
-                          strokeDashoffset={ringCircumference * (1 - ringProgress)}
-                          transform="rotate(-90 9 9)"
-                        />
-                        {contextStats.droppedCount > 0 && (
-                          <circle cx="9" cy="9" r="2" fill="currentColor" />
-                        )}
-                      </svg>
-                    )}
-                  </button>
-                  {isContextMenuOpen && (
-                    <div
-                      ref={panelRef}
-                      role="menu"
-                      tabIndex={-1}
-                      aria-label={t('set.contextBudget')}
-                      className={`fixed z-40 w-64 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-[14px] p-1.5 outline-none ${classes.menu}`}
-                    >
-                      <div className="px-2.5 py-2 space-y-2">
-                        <div className="flex items-baseline justify-between gap-2 text-xs">
-                          <span className={classes.mutedText}>{t('set.contextBudget')}</span>
-                          <span className={`font-mono tabular-nums ${classes.text}`}>
-                            {contextStats.keptTokens.toLocaleString()} / {contextStats.budget.toLocaleString()}
-                          </span>
-                        </div>
-                        <div
-                          aria-hidden="true"
-                          className={`h-1 w-full rounded-full overflow-hidden ${classes.subtle}`}
-                        >
-                          <div
-                            className={`h-full rounded-full transition-[width] duration-200 ${
-                              isContextWarn
-                                ? isDark
-                                  ? 'bg-[#e2b969]'
-                                  : 'bg-[#8a5b14]'
-                                : classes.accentDot
-                            }`}
-                            style={{
-                              width: `${Math.min(100, Math.max(4, Math.round(contextStats.ratio * 100)))}%`,
-                            }}
-                          />
-                        </div>
-                        {contextStats.droppedCount > 0 && (
-                          <p
-                            className={`text-xs leading-5 ${
-                              isDark ? 'text-[#e2b969]' : 'text-[#8a5b14]'
-                            }`}
-                          >
-                            {t('contextTrimmed', { n: contextStats.droppedCount })}
-                          </p>
-                        )}
-                      </div>
-                      {(onCompressContext || onOpenContextSettings) && (
-                        <div className={`border-t pt-1 mt-0.5 ${classes.hairline}`}>
-                          {onCompressContext && (
-                            <button
-                              role="menuitem"
-                              type="button"
-                              disabled={!canCompress || isCompressing || isStreaming}
-                              onClick={() => {
-                                closeMenu();
-                                onCompressContext();
-                              }}
-                              className={`${classes.menuItem} ${classes.focusRing} transition-colors duration-150 ease-out disabled:opacity-40 disabled:cursor-not-allowed ${classes.text} ${classes.buttonHover}`}
-                            >
-                              {isCompressing ? (
-                                <Loader2 size={14} strokeWidth={1.6} className="animate-spin" />
-                              ) : (
-                                <Minimize2 size={14} strokeWidth={1.6} className={classes.mutedText} />
-                              )}
-                              <span>{isCompressing ? t('compressing') : t('compressContext')}</span>
-                            </button>
-                          )}
-                          {onOpenContextSettings && (
-                            <button
-                              role="menuitem"
-                              type="button"
-                              onClick={() => {
-                                closeMenu();
-                                onOpenContextSettings();
-                              }}
-                              className={`${classes.menuItem} ${classes.focusRing} transition-colors duration-150 ease-out ${classes.text} ${classes.buttonHover}`}
-                            >
-                              <SlidersHorizontal size={14} strokeWidth={1.6} className={classes.mutedText} />
-                              <span>{t('set.contextBudget')}</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+              <ContextBudgetMenu
+                contextStats={contextStats}
+                canCompress={canCompress}
+                isCompressing={isCompressing}
+                isStreaming={isStreaming}
+                isOpen={isContextMenuOpen}
+                panelRef={panelRef}
+                onToggle={(event) => toggleMenu('context', event)}
+                onClose={closeMenu}
+                onCompressContext={onCompressContext}
+                autoCompress={autoCompress}
+                onToggleAutoCompress={onToggleAutoCompress}
+                onOpenContextSettings={onOpenContextSettings}
+              />
 
               <button
                 type="submit"

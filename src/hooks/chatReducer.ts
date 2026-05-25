@@ -117,7 +117,15 @@ export const messagesReducer = (state: ChatMessage[], action: MessagesAction): C
 
 export const RECENT_FULL_MEDIA_USER_TURNS = 2;
 
-export const toConversation = (msgs: ChatMessage[] | null | undefined): ConversationMessage[] => {
+export interface ToConversationOptions {
+  stripImages?: boolean;
+  keepLatestUserImages?: boolean;
+}
+
+export const toConversation = (
+  msgs: ChatMessage[] | null | undefined,
+  { stripImages = false, keepLatestUserImages = false }: ToConversationOptions = {}
+): ConversationMessage[] => {
   const valid = (msgs || []).filter((msg) => msg && !msg.isError);
   let totalUserTurns = 0;
   for (const msg of valid) {
@@ -129,10 +137,12 @@ export const toConversation = (msgs: ChatMessage[] | null | undefined): Conversa
       if (!msg.isUser) return { role: 'assistant', content: msg.text };
       seenUserTurns += 1;
       const keepFullMedia = totalUserTurns - seenUserTurns < RECENT_FULL_MEDIA_USER_TURNS;
+      const isLatestUserTurn = seenUserTurns === totalUserTurns;
+      const includeImages = !stripImages || (keepLatestUserImages && isLatestUserTurn);
       return {
         role: 'user',
         content: keepFullMedia
-          ? buildUserContent(msg.text, msg.images, msg.attachments)
+          ? buildUserContent(msg.text, msg.images, msg.attachments, { includeImages })
           : buildHistoricalUserContent(msg.text, msg.images, msg.attachments),
       };
     })
@@ -145,9 +155,10 @@ export const toConversation = (msgs: ChatMessage[] | null | undefined): Conversa
 
 export const buildContinueConversation = (
   msgs: ChatMessage[],
-  continuePrompt: string = i18n.t('continuePrompt')
+  continuePrompt: string = i18n.t('continuePrompt'),
+  options?: ToConversationOptions
 ): ConversationMessage[] => {
-  const conversation = toConversation(msgs);
+  const conversation = toConversation(msgs, options);
   if (conversation.at(-1)?.role === 'assistant' && continuePrompt?.trim()) {
     return [...conversation, { role: 'user', content: continuePrompt.trim() }];
   }

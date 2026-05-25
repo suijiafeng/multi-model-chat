@@ -69,9 +69,28 @@ export const useComposerMenu = (
     };
     position();
     const selected =
-      panel.querySelector<HTMLElement>('[aria-pressed="true"]') ||
-      panel.querySelector<HTMLElement>('button');
+      panel.querySelector<HTMLElement>('[aria-pressed="true"]:not(:disabled), [role="menuitemradio"][aria-checked="true"]:not(:disabled)') ||
+      panel.querySelector<HTMLElement>('button:not(:disabled)');
     (keyboardOpenRef.current ? selected : panel)?.focus({ preventScroll: true });
+    const onMenuKeyDown = (event: KeyboardEvent) => {
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const items = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      if (!items.length) return;
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? items.length - 1
+            : current < 0
+              ? event.key === 'ArrowUp'
+                ? items.length - 1
+                : 0
+              : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+      event.preventDefault();
+      items[next]?.focus({ preventScroll: true });
+    };
+    panel.addEventListener('keydown', onMenuKeyDown);
     const observer = new ResizeObserver(position);
     observer.observe(composer);
     window.addEventListener('resize', position);
@@ -79,6 +98,7 @@ export const useComposerMenu = (
     viewport?.addEventListener('resize', position);
     viewport?.addEventListener('scroll', position);
     return () => {
+      panel.removeEventListener('keydown', onMenuKeyDown);
       observer.disconnect();
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);

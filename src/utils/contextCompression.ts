@@ -248,9 +248,17 @@ export const composeContextWithSummary = ({
     };
   }
 
-  const countNonEmpty = (arr: readonly ChatMessage[]) =>
-    arr.filter((msg) => extractMessagePlainText(msg).trim().length > 0).length;
-  const skippedCount = countNonEmpty(validRaw.slice(0, boundaryIdx + 1));
+  // 与 toConversation 保持一致：纯生图（无文本）的助手消息不会进入 conversation，不能计入偏移量
+  const countConversationEntries = (arr: readonly ChatMessage[]) =>
+    arr.filter((msg) => {
+      if (!msg.isUser) return typeof msg.text === 'string' && msg.text.trim().length > 0;
+      return Boolean(
+        (typeof msg.text === 'string' && msg.text.trim()) ||
+          msg.images?.length ||
+          msg.attachments?.length
+      );
+    }).length;
+  const skippedCount = countConversationEntries(validRaw.slice(0, boundaryIdx + 1));
   const recentConversation = conversation.slice(Math.min(skippedCount, conversation.length));
 
   const systemMessages: ConversationMessage[] = [];
