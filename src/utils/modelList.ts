@@ -36,10 +36,13 @@ export const pickProbeModel = ({
   fallbackModels?: readonly string[];
 } = {}): string => {
   const trimmedSelected = selectedModel.trim();
-  if (trimmedSelected) return trimmedSelected;
+  const cleanEnabled = enabledModels.map((m) => m.trim()).filter(Boolean);
+  if (trimmedSelected && !isImageGenerationModel(trimmedSelected)) return trimmedSelected;
 
-  const firstEnabled = enabledModels.map((m) => m.trim()).find(Boolean);
-  if (firstEnabled) return firstEnabled;
+  const chatEnabled = cleanEnabled.find((m) => !isImageGenerationModel(m));
+  if (chatEnabled) return chatEnabled;
+  if (trimmedSelected) return trimmedSelected;
+  if (cleanEnabled[0]) return cleanEnabled[0];
 
   const fetchedSet = new Set(fetchedIds);
   const matchingFallback = fallbackModels.find((m) => fetchedSet.has(m));

@@ -1,4 +1,4 @@
-import { normalizeCompat } from '../../../shared/llmProtocol';
+import { isImageGenerationModel, normalizeCompat } from '../../../shared/llmProtocol';
 import { testBackendLlmConfig } from '../../apis/llm';
 import { filterChatModels, pickProbeModel } from '../../utils/modelList';
 import { getErrorMessage, getErrorStatus, type LlmProfile } from '../../types';
@@ -152,6 +152,28 @@ export async function runConnectionProbe({
           : t('set.connOkNoModel'),
       fetchedIds,
       fetchSig,
+    };
+  }
+
+  if (isImageGenerationModel(modelToProbe)) {
+    if (listError) {
+      return {
+        state: 'fail',
+        message:
+          adapter.mode === 'direct'
+            ? t('set.connFailedBrowser', { msg: getErrorMessage(listError) })
+            : t('set.connFailed', { msg: getResponseErrorDetail(listError, '') }),
+        fetchedIds,
+        fetchSig,
+      };
+    }
+    const needAutoEnable = !(profile.enabledModels || []).length;
+    return {
+      state: 'ok',
+      message: t('set.imageModelVerified', { model: modelToProbe }),
+      fetchedIds,
+      fetchSig,
+      autoEnableModel: needAutoEnable ? modelToProbe : undefined,
     };
   }
 

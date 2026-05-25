@@ -467,12 +467,12 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
         setTestMessage(t('set.modelsFetched', { n: ids.length }));
       }
     } catch (error: unknown) {
-      if (isHostedMode) {
-        setTestState('fail');
-        setTestMessage(t('set.connFailed', { msg: getErrorMessage(error) }));
-      } else {
-        lastFetchSigRef.current.set(cacheKey, sig);
-      }
+      setTestState('fail');
+      setTestMessage(
+        isHostedMode
+          ? t('set.connFailed', { msg: getErrorMessage(error) })
+          : t('set.connFailedBrowser', { msg: getErrorMessage(error) })
+      );
     } finally {
       setModelsAutoLoading(false);
     }
@@ -753,13 +753,23 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
     !isHostedMode && selected ? PROVIDER_PRESETS.find((p) => p.id === selected.id) : null;
   const providerChips = (isHostedMode ? backendProfiles : profiles).map((profile) => {
     const preset = !isHostedMode ? PROVIDER_PRESETS.find((p) => p.id === profile.id) : null;
-    const isLocalOllama =
-      profile.provider === 'ollama' || profile.id === 'ollama' || profile.id === 'vendor-ollama';
+    const isLocalEndpoint = (() => {
+      if (profile.provider === 'ollama' || profile.id === 'ollama' || profile.id === 'vendor-ollama' || profile.id === 'vendor-lmstudio') {
+        return true;
+      }
+      if (profile.compat?.authType === 'none') return true;
+      try {
+        const host = new URL((profile.apiUrl || '').trim()).hostname.toLowerCase();
+        return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+      } catch {
+        return false;
+      }
+    })();
     return {
       id: profile.id,
       name: preset?.i18nKey ? t(preset.i18nKey) : profile.name || t('set.customProviderDefaultName'),
       hasKey: Boolean(profile.apiKey || profile.hasApiKey),
-      requiresKey: !isLocalOllama,
+      requiresKey: !isLocalEndpoint,
       enabledCount: profile.enabledModels?.length || (isHostedMode && profile.model ? 1 : 0),
       isShared: Boolean(profile.isShared),
     };

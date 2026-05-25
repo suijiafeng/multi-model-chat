@@ -87,6 +87,12 @@ describe('generateTitle', () => {
       expect.any(AbortSignal)
     );
   });
+
+  it('生图模型直接截断兜底，不额外发起一次生图请求', async () => {
+    const res = await generateTitle({ model: 'gpt-image-1', prompt: '在火星弹吉他的橘猫', chat_id: 'c8' });
+    expect(completeMock).not.toHaveBeenCalled();
+    expect(res.data.title).toBe('在火星弹吉他的橘猫');
+  });
 });
 
 describe('长历史压缩和请求路由', () => {

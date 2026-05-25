@@ -1,6 +1,7 @@
 import { providerRegistry } from './providers';
 import i18n from '../locales/i18n';
 import { getConfig, resolveProviderName } from '../store/llmConfig';
+import { isImageGenerationModel } from '../../shared/llmProtocol';
 import {
   buildExtractiveSummary,
   summaryBatches,
@@ -73,6 +74,10 @@ export const generateTitle = async (params: GenerateTitleParams): Promise<Genera
     statusText: 'OK',
     data: { title, chat_id, model },
   });
+
+  if (isImageGenerationModel(model)) {
+    return buildTitleResult(fallbackTitle(prompt));
+  }
 
   try {
     const provider = providerRegistry.getProvider(params.providerName || resolveProviderName());

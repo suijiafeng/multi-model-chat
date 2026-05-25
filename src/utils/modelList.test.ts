@@ -245,6 +245,20 @@ describe('pickProbeModel', () => {
         fetchedIds: ['whisper-1'],
       })
     ).toBe('gpt-5');
+
+    expect(
+      pickProbeModel({
+        selectedModel: 'dall-e-3',
+        enabledModels: ['dall-e-3', 'gpt-5-mini'],
+      })
+    ).toBe('gpt-5-mini');
+
+    expect(
+      pickProbeModel({
+        selectedModel: 'dall-e-3',
+        enabledModels: ['dall-e-3'],
+      })
+    ).toBe('dall-e-3');
   });
 
   it('skips non-chat fetched models and prefers matching fallback', () => {
