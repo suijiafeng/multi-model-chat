@@ -3,6 +3,7 @@ import { USE_LOCAL_DATA } from '../../constants';
 import type { ProviderPreset } from '../../constants/providerPresets';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../hooks';
+import { isMissingRequiredApiKey } from '../../hooks/useAvailableModels';
 import type { LlmProfile } from '../../types';
 import { Button, Input, Popconfirm, SegmentedRadio } from '../ui';
 import CompatSection from './CompatSection';
@@ -106,6 +107,24 @@ const ProviderEditorPane = ({
   const currentProtocol = isAnthropic ? 'anthropic' : isLocalOllama ? 'ollama' : 'custom';
   const isReadOnly = Boolean(profile.readOnly || profile.isShared);
   const fieldsDisabled = disabled || isReadOnly;
+  const hasUrl = Boolean(profile.apiUrl?.trim());
+  const hasModel = Boolean(profile.enabledModels?.length || profile.model?.trim());
+  const missingKey = isMissingRequiredApiKey({
+    apiUrl: profile.apiUrl,
+    hasApiKey: Boolean(profile.hasApiKey && !profile.clearApiKey),
+    apiKey: profile.apiKey,
+    compat: profile.compat,
+    isShared: Boolean(profile.isShared),
+  });
+  const testDisabledHint = disabled
+    ? undefined
+    : !hasUrl
+      ? t('set.fillApiUrlFirst')
+      : missingKey
+        ? t('set.fillApiKeyFirst')
+        : !hasModel
+          ? t('set.selectModelBeforeTest')
+          : undefined;
 
   return (
     <div className="space-y-4">
@@ -197,6 +216,7 @@ const ProviderEditorPane = ({
             )
           }
           modelsLoading={modelsLoading}
+          modelsEmptyHint={missingKey && hasUrl && !isReadOnly ? t('set.fillApiKeyToFetchModels') : undefined}
           onOpenModels={onOpenModels}
           disabled={fieldsDisabled}
         />
@@ -205,12 +225,8 @@ const ProviderEditorPane = ({
           onTest={onTest}
           state={testState}
           message={testMessage}
-          disabled={!profile.apiUrl?.trim() || !(profile.enabledModels?.length || profile.model?.trim()) || disabled}
-          disabledHint={
-            !disabled && profile.apiUrl?.trim() && !(profile.enabledModels?.length || profile.model?.trim())
-              ? t('set.selectModelBeforeTest')
-              : undefined
-          }
+          disabled={!hasUrl || missingKey || !hasModel || disabled}
+          disabledHint={testDisabledHint}
           successCls={successTextCls}
           errorCls={errorTextCls}
         />

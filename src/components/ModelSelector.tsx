@@ -159,14 +159,10 @@ const ModelSelector = React.memo(({ onOpenSettings }: ModelSelectorProps) => {
         aria-haspopup={showUnconfigured ? 'dialog' : 'listbox'}
         aria-expanded={showUnconfigured ? undefined : isOpen}
         title={modelLabel}
-        className={`flex h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2 sm:px-2.5 text-sm font-medium leading-5 disabled:opacity-60 disabled:cursor-wait ${classes.focusRing} ${classes.text} ${classes.buttonHover} ${classes.themeTransition}`}
+        className={`flex h-10 max-w-full items-center gap-1.5 rounded-[8px] px-2 sm:px-2.5 text-sm font-medium leading-5 disabled:opacity-60 disabled:cursor-wait ${classes.focusRing} ${
+          showLoadError ? 'text-[#8a5b14] dark:text-[#e2b969]' : classes.text
+        } ${classes.buttonHover} ${classes.themeTransition}`}
       >
-        {(showUnconfigured || showLoadError) && (
-          <span
-            aria-hidden="true"
-            className="h-2 w-2 rounded-full shrink-0 bg-[#8a5b14] dark:bg-[#e2b969]"
-          />
-        )}
         <span className="min-w-0 text-left">
           <span className={`block truncate ${showLoading || showUnconfigured || showLoadError ? '' : 'font-mono text-code'}`}>
             {displayModel}

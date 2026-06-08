@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Check, Loader2, X } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../hooks';
 import { useDismissable } from '../../hooks/useDismissable';
@@ -56,6 +56,7 @@ export const TagMultiSelect = ({
     open,
     refs: [rootRef],
     onDismiss: () => setOpenState(false),
+    dismissOnFocusOut: true,
   });
 
   useEffect(() => {
@@ -281,7 +282,7 @@ export const TagMultiSelect = ({
                 >
                   <span className="truncate">{entry.label}</span>
                   {selected && (
-                    <span className={`shrink-0 text-xs font-sans ${classes.accentText}`}>✓</span>
+                    <Check size={13} strokeWidth={1.8} className={`shrink-0 ${classes.accentText}`} aria-hidden="true" />
                   )}
                 </li>
               );

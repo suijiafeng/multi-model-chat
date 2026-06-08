@@ -51,6 +51,7 @@ export const PasswordInput = ({
         type="button"
         disabled={disabled}
         aria-label={visible ? t('hidePassword') : t('showPassword')}
+        title={visible ? t('hidePassword') : t('showPassword')}
         onClick={() => setVisible((v) => !v)}
         className={`absolute right-1 max-sm:right-0.5 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-[6px] transition-colors disabled:opacity-40 ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
       >

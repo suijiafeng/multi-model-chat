@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getLocalWorkspaceProfile, getSession } from '../apis/auths';
 import { userStore } from '../store';
@@ -6,7 +6,7 @@ import { handleSessionExpired } from '../utils/session';
 import { writeStorage } from '../utils/storage';
 import { USE_LOCAL_DATA, WEBUI_API_BASE_URL } from '../constants';
 import request from '../apis/config';
-import { getErrorStatus } from '../types';
+import { getErrorStatus, type StoredSessionUser } from '../types';
 
 export * from './useChat';
 export * from './useNetworkStatus';
@@ -26,21 +26,28 @@ export const useLanguage = () => {
   };
 };
 
-const resolveAuthState = (): boolean => {
-  if (USE_LOCAL_DATA) {
-    userStore.setUser(getLocalWorkspaceProfile());
-    return true;
-  }
+const readInitialAuthUser = (): StoredSessionUser | null => {
+  if (USE_LOCAL_DATA) return getLocalWorkspaceProfile();
   const session = getSession();
-  if (session?.id) {
-    userStore.setUser(session);
-    return true;
-  }
-  return false;
+  return session?.id ? session : null;
 };
 
 export const useAuth = () => {
-  const [isLoggedIn] = useState(resolveAuthState);
+  const [initialUser] = useState(readInitialAuthUser);
+  const isLoggedIn = Boolean(initialUser);
+
+  useLayoutEffect(() => {
+    if (!initialUser) return;
+    const current = userStore.userProfile;
+    if (
+      current?.id !== initialUser.id ||
+      current?.name !== initialUser.name ||
+      current?.email !== initialUser.email ||
+      current?.profile_image_url !== initialUser.profile_image_url
+    ) {
+      userStore.setUser(initialUser);
+    }
+  }, [initialUser]);
 
   useEffect(() => {
     if (!USE_LOCAL_DATA && getSession()?.id) {

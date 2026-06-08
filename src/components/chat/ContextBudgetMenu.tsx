@@ -63,7 +63,8 @@ const ContextBudgetMenu = ({
     .filter(Boolean)
     .join(' · ');
 
-  const hasActions = Boolean(onCompressContext || onToggleAutoCompress || onOpenContextSettings);
+  const showCompressAction = Boolean(onCompressContext && (canCompress || isCompressing));
+  const hasActions = Boolean(showCompressAction || onToggleAutoCompress || onOpenContextSettings);
 
   return (
     <div>
@@ -171,11 +172,11 @@ const ContextBudgetMenu = ({
           {hasActions && (
             <>
               <hr aria-hidden="true" className={`my-1 border-0 border-t ${classes.hairline}`} />
-              {onCompressContext && (
+              {showCompressAction && onCompressContext && (
                 <button
                   role="menuitem"
                   type="button"
-                  disabled={!canCompress || isCompressing || isStreaming}
+                  disabled={isCompressing || isStreaming}
                   onClick={() => {
                     onClose();
                     onCompressContext();

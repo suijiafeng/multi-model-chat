@@ -45,12 +45,16 @@ const SystemPromptModal = ({ isOpen, onClose, value, onSave }: SystemPromptModal
       widthClass="max-w-[520px]"
       footer={
         <div className="flex items-center justify-between gap-3">
-          <span className={`text-xs font-mono tabular-nums ${classes.tertiaryText}`}>
-            {t('promptStats', {
-              chars: draft.length,
-              tokens: estimateTokens(draft),
-            })}
-          </span>
+          {draft.length > 0 ? (
+            <span className={`text-xs font-mono tabular-nums ${classes.tertiaryText}`}>
+              {t('promptStats', {
+                chars: draft.length,
+                tokens: estimateTokens(draft),
+              })}
+            </span>
+          ) : (
+            <span />
+          )}
           <div className="flex items-center gap-2">
             <Button onClick={onClose}>{t('cancel')}</Button>
             <Button variant="primary" onClick={handleSave} disabled={!isDirty}>

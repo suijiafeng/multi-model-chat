@@ -103,6 +103,7 @@ const ChatHeader = ({
                     commitRename();
                   } else if (shouldDismissOnEscape(e)) {
                     e.preventDefault();
+                    e.stopPropagation();
                     setRenaming(false);
                     setRenameDraft(sessionTitle);
                   }

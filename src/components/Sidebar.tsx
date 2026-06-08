@@ -31,7 +31,6 @@ const getPlatformHint = (): string => {
 const IS_APPLE = /Mac|iPhone|iPad|iPod|macOS|iOS/i.test(getPlatformHint());
 const SEARCH_SHORTCUT_HINT = IS_APPLE ? '⌘K' : 'Ctrl K';
 const NEW_CHAT_SHORTCUT_HINT = IS_APPLE ? '⌘⇧O' : 'Ctrl⇧O';
-const SETTINGS_SHORTCUT_HINT = IS_APPLE ? '⌘,' : 'Ctrl+,';
 
 const GROUP_LABEL_KEYS: Record<string, string> = {
   pinned: 'groupPinned',
@@ -49,8 +48,6 @@ export interface SidebarProps {
   onNewChat?: () => void;
   onOpenSettings: () => void;
   onSessionRenamed?: (id: string, title: string) => void;
-  providerCount?: number;
-  needsModelSetup?: boolean;
   refreshKey: number;
 }
 
@@ -62,8 +59,6 @@ const Sidebar = ({
   onNewChat,
   onOpenSettings,
   onSessionRenamed,
-  providerCount = 0,
-  needsModelSetup,
   refreshKey,
 }: SidebarProps) => {
   const { classes, isDark, toggleTheme } = useTheme();
@@ -411,14 +406,14 @@ const Sidebar = ({
               >
                 <X size={15} strokeWidth={1.6} />
               </button>
-            ) : (
+            ) : !(sessions !== null && sessions.length === 0) ? (
               <kbd
                 aria-hidden="true"
                 className={`pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 font-mono text-xs sm:block ${classes.tertiaryText}`}
               >
                 {SEARCH_SHORTCUT_HINT}
               </kbd>
-            )}
+            ) : null}
           </div>
         </div>
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-4">
@@ -534,19 +529,12 @@ const Sidebar = ({
             accountLabel={accountLabel}
             isOpen={isUserMenuOpen}
             canSignOut={!USE_LOCAL_DATA}
-            providerCount={providerCount}
-            needsModelSetup={needsModelSetup}
-            settingsShortcutHint={SETTINGS_SHORTCUT_HINT}
             classes={classes}
             t={t}
             userMenuRef={userMenuRef}
             userMenuButtonRef={userMenuButtonRef}
             profileActionRef={profileActionRef}
             onToggle={() => setIsUserMenuOpen((prev) => !prev)}
-            onOpenSettings={() => {
-              if (asDrawer) onClose();
-              onOpenSettings();
-            }}
             onOpenProfile={() => {
               setIsUserMenuOpen(false);
               setIsProfileOpen(true);
@@ -558,6 +546,10 @@ const Sidebar = ({
       <ProfileModal
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}
+        onOpenSettings={() => {
+          if (asDrawer) onClose();
+          onOpenSettings();
+        }}
         sessionCount={sessions?.length}
         onChatsUpdated={() => void loadSessions()}
         onChatsCleared={() => {

@@ -78,7 +78,7 @@ const ChatInterface = () => {
   const currentModel = resolveCurrentModel();
   const thinkEnabled = Boolean(llmConfig.think);
   const reasoningEffort = llmConfig.reasoningEffort || 'medium';
-  const { customGroups, flatModels, activeProfileId, providerCount, loaded: modelsLoaded } = useAvailableModels({
+  const { customGroups, flatModels, activeProfileId, loaded: modelsLoaded } = useAvailableModels({
     providerName,
     config: llmConfig,
     enabled: true,
@@ -870,8 +870,6 @@ const ChatInterface = () => {
         onSessionRenamed={(id, title) => {
           if (id === sessionId) setSessionTitle(title);
         }}
-        providerCount={providerCount}
-        needsModelSetup={needsModelSetup}
         refreshKey={sidebarRefreshKey}
       />
       <div aria-live="polite" role="status" className="sr-only">
@@ -1024,19 +1022,21 @@ const ChatInterface = () => {
                         onOpenContextSettings={() => openSettings('generation')}
                         focusSignal={composerFocusSignal}
                       />
-                      <div className="mt-4 grid w-full max-w-[360px] grid-cols-2 gap-2 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center">
-                        {suggestions.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => handlePromptClick(item)}
-                            className={`inline-flex min-h-10 sm:min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border px-2.5 sm:px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
-                          >
-                            <item.icon size={13} strokeWidth={1.6} className="shrink-0" />
-                            <span className="truncate">{item.title}</span>
-                          </button>
-                        ))}
-                      </div>
+                      {!needsModelSetup && (
+                        <div className="mt-4 grid w-full max-w-[360px] grid-cols-2 gap-2 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center">
+                          {suggestions.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handlePromptClick(item)}
+                              className={`inline-flex min-h-10 sm:min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border px-2.5 sm:px-3 py-1 text-xs transition-colors duration-150 ease-out ${classes.hairline} ${classes.mutedText} ${classes.buttonHover} ${classes.focusRing}`}
+                            >
+                              <item.icon size={13} strokeWidth={1.6} className="shrink-0" />
+                              <span className="truncate">{item.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       {Boolean(systemPrompt.trim()) && (
                         <div className={`mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs ${classes.tertiaryText}`}>
                           <button
@@ -1045,10 +1045,6 @@ const ChatInterface = () => {
                             aria-expanded={sysPreviewOpen}
                             className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors duration-150 ${classes.buttonHover} ${classes.focusRing}`}
                           >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${classes.accentDot}`}
-                              aria-hidden="true"
-                            />
                             <span>{t('systemPromptActive')}</span>
                             <ChevronDown
                               size={12}

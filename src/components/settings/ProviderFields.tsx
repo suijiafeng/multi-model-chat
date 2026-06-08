@@ -48,15 +48,10 @@ export const TestConnection = ({
       >
         {state === 'testing' ? t('set.testing') : t('set.testConnection')}
       </Button>
-      {msg ? (
+      {msg && (
         <p role="status" className={`min-w-0 break-words text-xs ${state === 'ok' ? successCls : errorCls}`}>
           {msg}
         </p>
-      ) : (
-        disabled &&
-        disabledHint && (
-          <p className={`min-w-0 break-words text-xs ${classes.tertiaryText}`}>{disabledHint}</p>
-        )
       )}
     </div>
   );
@@ -70,6 +65,7 @@ export interface ProviderFieldsProps {
   keySavedLabel?: string;
   keyWarning?: ReactNode;
   modelsLoading?: boolean;
+  modelsEmptyHint?: string;
   onOpenModels?: () => void;
   disabled?: boolean;
   readOnly?: boolean;
@@ -83,6 +79,7 @@ export const ProviderFields = ({
   keySavedLabel,
   keyWarning,
   modelsLoading = false,
+  modelsEmptyHint,
   onOpenModels,
   disabled = false,
   readOnly = false,
@@ -185,7 +182,7 @@ export const ProviderFields = ({
             if (open) onOpenModels?.();
           }}
           loading={modelsLoading}
-          notFoundContent={modelsLoading ? t('set.fetchingModels') : undefined}
+          notFoundContent={modelsLoading ? t('set.fetchingModels') : modelsEmptyHint}
           placeholder={t('set.selectModels')}
           disabled={disabled}
         />

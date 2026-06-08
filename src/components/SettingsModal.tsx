@@ -409,6 +409,17 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
       setNotice({ kind: 'warning', text: t('set.fillApiUrlFirst') });
       return;
     }
+    const missingKey = isMissingRequiredApiKey({
+      apiUrl: activeProfile.apiUrl,
+      hasApiKey: Boolean(activeProfile.hasApiKey && !activeProfile.clearApiKey),
+      apiKey: activeProfile.apiKey,
+      compat: activeProfile.compat,
+      isShared: Boolean(activeProfile.isShared),
+    });
+    if (missingKey) {
+      setNotice({ kind: 'warning', text: t('set.fillApiKeyFirst') });
+      return;
+    }
     if (!(activeProfile.enabledModels?.length || activeProfile.model?.trim())) {
       setNotice({ kind: 'warning', text: t('set.selectModelBeforeTest') });
       return;
@@ -453,6 +464,17 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
     if (!activeProfile || activeProfile.readOnly || activeProfile.isShared || (isHostedMode && USE_LOCAL_DATA)) return;
     if (!activeProfile.apiUrl?.trim()) return;
     const apiKey = await resolveAdapterKey(activeProfile);
+    if (
+      isMissingRequiredApiKey({
+        apiUrl: activeProfile.apiUrl,
+        hasApiKey: Boolean(activeProfile.hasApiKey && !activeProfile.clearApiKey),
+        apiKey,
+        compat: activeProfile.compat,
+        isShared: Boolean(activeProfile.isShared),
+      })
+    ) {
+      return;
+    }
     const cacheKey = `${activeAdapter.mode}:${activeProfile.id}`;
     const sig = activeAdapter.getFetchSignature(activeProfile, apiKey);
     if (sig === lastFetchSigRef.current.get(cacheKey)) return;
@@ -793,12 +815,8 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
         footer={
           <div className="flex items-center justify-between gap-3">
             {dirty || !nothingConfigured ? (
-              <span className={`inline-flex items-center gap-2 text-xs ${dirty ? classes.accentText : classes.mutedText}`}>
-                {dirty ? (
-                  <span className="h-2 w-2 rounded-full bg-current" />
-                ) : (
-                  <CheckCircle2 size={13} strokeWidth={1.6} />
-                )}
+              <span className={`inline-flex items-center gap-1.5 text-xs ${dirty ? classes.accentText : classes.mutedText}`}>
+                {!dirty && <CheckCircle2 size={13} strokeWidth={1.6} />}
                 {dirty ? t('set.unsaved') : t('set.saved')}
               </span>
             ) : (

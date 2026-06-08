@@ -456,11 +456,7 @@ const ChatInput = ({
                   title={t('systemPrompt')}
                   className={`relative inline-flex h-10 w-10 sm:h-8 sm:w-auto items-center justify-center gap-1.5 rounded-full sm:px-2.5 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.subtle} ${classes.mutedText} ${classes.buttonHover}`}
                 >
-                  <NotebookPen size={14} strokeWidth={1.6} className="shrink-0 sm:hidden" />
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full shrink-0 max-sm:absolute max-sm:top-2 max-sm:right-2 ${classes.accentDot}`}
-                    aria-hidden="true"
-                  />
+                  <NotebookPen size={14} strokeWidth={1.6} className="shrink-0" />
                   <span className="hidden sm:inline max-w-[96px] truncate">{t('systemPromptShort')}</span>
                 </button>
               )}

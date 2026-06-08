@@ -103,6 +103,7 @@ const SidebarSessionItem = ({
               if (shouldSubmitOnEnter(e)) onCommitRename();
               if (shouldDismissOnEscape(e)) {
                 e.preventDefault();
+                e.stopPropagation();
                 onCancelRename();
               }
             }}
