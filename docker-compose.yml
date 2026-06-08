@@ -57,7 +57,8 @@ services:
         VITE_WEBUI_BASE_URL: '' # 同源：请求发往当前站点，由 nginx 反代到 server
     environment:
       PUBLIC_SCHEME: ${PUBLIC_SCHEME:-http}
-      NGINX_ENVSUBST_FILTER: '^PUBLIC_SCHEME$'
+      API_UPSTREAM: ${API_UPSTREAM:-http://server:3000}
+      NGINX_ENVSUBST_FILTER: '^(PUBLIC_SCHEME|API_UPSTREAM)$'
     ports:
       - '${WEB_HOST:-127.0.0.1}:${WEB_PORT:-8080}:80'
     volumes:

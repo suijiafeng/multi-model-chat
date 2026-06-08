@@ -72,3 +72,47 @@ test('生产实例在监听前拒绝缺失、错误或全零的加密密钥', ()
     assert.match(result.stderr, /ENCRYPTION_KEY/);
   }
 });
+
+test('生产实例支持指定 HOST 绑定与多跳 TRUST_PROXY 配置', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'multi-model-chat-proxy-'));
+  try {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+        const { app, server } = await import(process.env.TEST_SERVER_URL);
+        if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
+        const addr = server.address();
+        const trustProxy = app.get('trust proxy');
+        server.close();
+        console.log(JSON.stringify({ address: typeof addr === 'object' && addr ? addr.address : '', trustProxy }));
+        `,
+      ],
+      {
+        cwd: directory,
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          HOST: '127.0.0.1',
+          PORT: '0',
+          TRUST_PROXY: '2',
+          DB_PATH: path.join(directory, 'test.sqlite'),
+          SESSION_SECRET: 'test-only-session-secret-27e944de',
+          ENCRYPTION_KEY: 'c'.repeat(64),
+          TEST_SERVER_URL: new URL('../src/index.js', import.meta.url).href,
+        },
+        encoding: 'utf8',
+        timeout: 8000,
+      }
+    );
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+    const lines = result.stdout.trim().split('\n');
+    const parsed = JSON.parse(lines.at(-1) || '{}') as { address?: string; trustProxy?: unknown };
+    assert.equal(parsed.address, '127.0.0.1');
+    assert.equal(parsed.trustProxy, 2);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

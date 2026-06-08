@@ -21,6 +21,110 @@ curl -fsS http://localhost:8080/api/v1/health
 - 项目当前适合单实例、受信任的小团队，不建议直接开放公网注册。多加一层代理后，默认限流可能按代理 IP 共享；不要为了绕过共享限流而盲目增加信任代理层数。
 - 模型上游默认走公网 HTTPS。容器内的 `localhost` 是容器自己，不是宿主机。不要为了接本地模型就在多人实例关闭地址限制。
 
+## 前后端分服务器部署（前端反代 `/api/`）
+
+如果你希望前端静态页面与 Node 后端分别跑在两台服务器（例如服务器 A 对外提供 `https://chat.example.com`，服务器 B 专跑后端与 SQLite），推荐由服务器 A 的 Nginx 把 `/api/` 反向代理到服务器 B。对浏览器来说前后端完全同源，无 CORS 和跨站 Cookie 兼容问题。
+
+### 1. 服务器 B（后端）
+
+确保服务器 B 的 `3000` 端口**只对服务器 A 放行**（通过内网 / VPC / WireGuard / 防火墙白名单，不要直接暴露公网）。
+
+在服务器 B 根目录创建 `.env`（可先运行 `bash scripts/init-docker-env.sh` 生成随机密钥），并调整关键项：
+
+```env
+NODE_ENV=production
+PORT=3000
+# 裸机部署可绑定内网网卡 IP（Docker 部署留空，由 docker run -p 绑定内网 IP）
+HOST=10.0.1.20
+# 填写服务器 A 对外访问域名，用于兜底校验 Origin
+CORS_ORIGIN=https://chat.example.com
+# 服务器 A 对外为 HTTPS 时设为 true
+COOKIE_SECURE=true
+# 前端 Nginx -> Express 为 1 跳；如果服务器 B 前还有一层反代则设为 2
+TRUST_PROXY=1
+```
+
+启动后端（二选一）：
+
+```bash
+# 方式 A：Docker 单独构建并启动后端（注意构建上下文必须是仓库根目录以包含 shared/）
+docker build -f server/Dockerfile -t loftroom-server .
+docker run -d --name loftroom-server --restart unless-stopped \
+  --env-file .env \
+  -p 10.0.1.20:3000:3000 \
+  -v loftroom-data:/app/data \
+  loftroom-server
+
+# 方式 B：直接用 Node.js 启动（需同时保留 server/ 与 shared/ 目录）
+npm ci --prefix server
+npm --prefix server run build
+node server/dist/server/src/index.js
+```
+
+### 2. 服务器 A（前端 + Nginx 反代）
+
+前端构建保持同源配置（`VITE_USE_LOCAL_DATA=false`，`VITE_WEBUI_BASE_URL=` 留空）。
+
+**方式 A：Docker 单独运行前端容器**（复用仓库内置的 [nginx.fullstack.conf](../nginx.fullstack.conf)）：
+
+```bash
+docker build -t loftroom-web .
+docker run -d --name loftroom-web --restart unless-stopped \
+  -p 127.0.0.1:8080:80 \
+  -v "$(pwd)/nginx.fullstack.conf:/etc/nginx/templates/default.conf.template:ro" \
+  -e PUBLIC_SCHEME=https \
+  -e API_UPSTREAM=http://10.0.1.20:3000 \
+  -e NGINX_ENVSUBST_FILTER='^(PUBLIC_SCHEME|API_UPSTREAM)$' \
+  loftroom-web
+```
+
+> `API_UPSTREAM` 切勿带末尾斜杠，否则 Nginx 会剥离 `/api/` 前缀导致接口 404；若服务器 A 宿主机前面再挂一层 HTTPS 反代（如 Nginx/Caddy），将它转发到 `127.0.0.1:8080` 并关闭 `/api/` 的流式缓冲即可。
+
+**方式 B：直接部署到宿主机 Nginx**（`npm ci && npm run build` 后把 `dist/` 放到 `/var/www/loftroom`）：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name chat.example.com;
+    # ssl_certificate / ssl_certificate_key 按你的证书路径配置
+
+    client_max_body_size 30m;
+
+    location /api/ {
+        # 注意不要带末尾斜杠，保留 /api/ 前缀
+        proxy_pass http://10.0.1.20:3000;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        # 若上游是服务器 B 的独立 HTTPS 虚拟主机，改为 proxy_set_header Host $proxy_host;（并确保服务器 B 的 CORS_ORIGIN=https://chat.example.com）
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        # 必须关闭缓冲以支持模型 SSE 流式输出
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 300s;
+        proxy_read_timeout 300s;
+    }
+
+    location / {
+        root /var/www/loftroom;
+        index index.html;
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+### 3. 联调验收
+
+```bash
+# 从服务器 A 或公网检查健康接口（应返回 {"ok":true}）
+curl -fsS https://chat.example.com/api/v1/health
+```
+
+在浏览器打开站点完成注册/登录并发送一条流式消息，确认：刷新页面不会掉登录（`COOKIE_SECURE` 与 `X-Forwarded-Proto` 匹配），且回复是逐字流式输出而非等结束后整段弹出（`proxy_buffering off` 生效）。
+
 ## 纯静态部署（无后端模式）
 
 适合个人单机或纯静态站点托管（Nginx / Cloudflare Pages / Vercel / 单容器 Docker），不需要部署 Express 与 SQLite 后端。

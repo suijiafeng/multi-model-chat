@@ -16,8 +16,20 @@ app.disable('x-powered-by');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
-if (process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true') {
-  app.set('trust proxy', 1);
+const parseTrustProxy = (raw: string | undefined): number | null => {
+  const trimmed = raw?.trim().toLowerCase() || '';
+  if (!trimmed || trimmed === '0' || trimmed === 'false') return null;
+  if (trimmed === 'true') return 1;
+  if (/^\d+$/.test(trimmed)) {
+    const hops = Number.parseInt(trimmed, 10);
+    if (hops >= 1 && hops <= 10) return hops;
+  }
+  return null;
+};
+
+const trustProxyHops = parseTrustProxy(process.env.TRUST_PROXY);
+if (trustProxyHops !== null) {
+  app.set('trust proxy', trustProxyHops);
 }
 
 const sessionSecret = process.env.SESSION_SECRET;
@@ -108,10 +120,15 @@ app.use((err: HttpErrorLike, _req: Request, res: Response, next: NextFunction) =
 const rawPort = process.env.PORT?.trim();
 const parsedPort = rawPort ? Number(rawPort) : 3000;
 const port = Number.isFinite(parsedPort) && parsedPort >= 0 ? parsedPort : 3000;
-export const server = app.listen(port, () => {
+const bindHost = process.env.HOST?.trim() || '';
+const onListening = () => {
   const addr = server.address() as AddressInfo | null;
-  console.log(`multi-model-chat server listening on http://localhost:${addr?.port ?? port}`);
-});
+  const displayHost = bindHost || 'localhost';
+  console.log(`multi-model-chat server listening on http://${displayHost}:${addr?.port ?? port}`);
+};
+export const server = bindHost
+  ? app.listen(port, bindHost, onListening)
+  : app.listen(port, onListening);
 
 let shuttingDown = false;
 const shutdown = (signal: string) => {
