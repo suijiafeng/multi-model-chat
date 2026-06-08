@@ -162,6 +162,7 @@
   "contextUsage": "上下文约 {{used}} / {{budget}} tokens",
   "contextTrimmed": "已裁剪较早的 {{n}} 条消息",
   "compressContext": "压缩上下文",
+  "adjustContextBudget": "调整预算",
   "compressing": "压缩中…",
   "compressMore": "继续压缩",
   "compressNothing": "暂无足够的历史轮次可压缩",

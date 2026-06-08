@@ -4,7 +4,10 @@ import { useTheme, type ThemeClasses } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
 import { useAvailableModels } from '../hooks/useAvailableModels';
 import { isLikelyVisionModel, isLikelyReasoningModel, isLikelyImageGenModel } from '../utils/modelCapabilities';
+import { isFinePointer } from '../utils/topLayer';
 import type { LlmConfig, ProviderMode } from '../types';
+
+const SEARCH_INPUT_THRESHOLD = 6;
 
 interface ModelItemProps {
   id: string;
@@ -221,14 +224,16 @@ export const ModelPickerPanel = ({
       : -1;
   const activeOptionId = clampedHighlight >= 0 ? `${listId}-opt-${clampedHighlight}` : undefined;
 
+  const showSearch = totalModelCount >= SEARCH_INPUT_THRESHOLD || Boolean(query);
+
   useEffect(() => {
     if (compact) return;
-    if (totalModelCount > 0 && searchRef.current) {
+    if (showSearch && isFinePointer() && searchRef.current) {
       searchRef.current.focus({ preventScroll: true });
     } else {
       listboxRef.current?.focus({ preventScroll: true });
     }
-  }, [compact, totalModelCount]);
+  }, [compact, showSearch]);
 
   useEffect(() => {
     if (didAutoScrollActiveRef.current || normalizedQuery || totalModelCount === 0) return;
@@ -379,7 +384,7 @@ export const ModelPickerPanel = ({
 
   return (
     <div onKeyDown={handleKeyDown} className="flex flex-col max-h-full min-h-0">
-      {totalModelCount > 0 && (
+      {showSearch && (
         <div className={`border-b p-2 shrink-0 ${classes.hairline}`}>
           <div className="relative">
             <Search

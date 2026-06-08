@@ -13,7 +13,7 @@ vi.mock('./providers', () => ({
   },
 }));
 
-import { captureChatTarget, generateChatCompletion, generateContextSummary, generateTitle } from './chat';
+import { captureChatTarget, cleanGeneratedTitle, generateChatCompletion, generateContextSummary, generateTitle } from './chat';
 import { getConfig, resolveProviderName } from '../store/llmConfig';
 import { providerRegistry } from './providers';
 import { estimateTokens } from '../utils/context';
@@ -92,6 +92,24 @@ describe('generateTitle', () => {
     const res = await generateTitle({ model: 'gpt-image-1', prompt: '在火星弹吉他的橘猫', chat_id: 'c8' });
     expect(completeMock).not.toHaveBeenCalled();
     expect(res.data.title).toBe('在火星弹吉他的橘猫');
+  });
+
+  it('清洗标题中的 Markdown 符号、前缀与多行说明，保留标识符下划线', () => {
+    expect(cleanGeneratedTitle('OpenAI (`gpt-4o`) 生成页面预览')).toBe('OpenAI (gpt-4o) 生成页面预览');
+    expect(cleanGeneratedTitle('**标题：** 「周末旅行计划」\n补充说明')).toBe('周末旅行计划');
+    expect(cleanGeneratedTitle('# 修复 use_chat_hook 的竞态')).toBe('修复 use_chat_hook 的竞态');
+    expect(cleanGeneratedTitle('__加粗标题__')).toBe('加粗标题');
+    expect(cleanGeneratedTitle('标题："API 鉴权排查"')).toBe('API 鉴权排查');
+  });
+
+  it('回退标题跳过纯代码围栏并清洗 Markdown', async () => {
+    completeMock.mockRejectedValue(new Error('timeout'));
+    const res = await generateTitle({
+      model: 'gpt',
+      prompt: '```ts\nconst answer = 42;\n```',
+      chat_id: 'c9',
+    });
+    expect(res.data.title).toBe('const answer = 42;');
   });
 });
 

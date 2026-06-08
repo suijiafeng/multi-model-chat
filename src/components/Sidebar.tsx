@@ -50,6 +50,7 @@ export interface SidebarProps {
   onOpenSettings: () => void;
   onSessionRenamed?: (id: string, title: string) => void;
   providerCount?: number;
+  needsModelSetup?: boolean;
   refreshKey: number;
 }
 
@@ -62,6 +63,7 @@ const Sidebar = ({
   onOpenSettings,
   onSessionRenamed,
   providerCount = 0,
+  needsModelSetup,
   refreshKey,
 }: SidebarProps) => {
   const { classes, isDark, toggleTheme } = useTheme();
@@ -533,6 +535,7 @@ const Sidebar = ({
             isOpen={isUserMenuOpen}
             canSignOut={!USE_LOCAL_DATA}
             providerCount={providerCount}
+            needsModelSetup={needsModelSetup}
             settingsShortcutHint={SETTINGS_SHORTCUT_HINT}
             classes={classes}
             t={t}

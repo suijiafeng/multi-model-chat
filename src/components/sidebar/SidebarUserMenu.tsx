@@ -9,6 +9,7 @@ export interface SidebarUserMenuProps {
   isOpen: boolean;
   canSignOut?: boolean;
   providerCount?: number;
+  needsModelSetup?: boolean;
   settingsShortcutHint?: string;
   classes: ThemeClasses;
   t: (key: string) => string;
@@ -27,6 +28,7 @@ const SidebarUserMenu = ({
   isOpen,
   canSignOut = true,
   providerCount = 0,
+  needsModelSetup,
   settingsShortcutHint = '',
   classes,
   t,
@@ -52,7 +54,7 @@ const SidebarUserMenu = ({
           <Settings size={15} strokeWidth={1.6} className="shrink-0" />
           <span className="truncate">{t('settings')}</span>
         </span>
-        {providerCount === 0 && (
+        {(needsModelSetup ?? providerCount === 0) && (
           <span
             aria-hidden="true"
             className="h-1.5 w-1.5 rounded-full shrink-0 bg-[#8a5b14] dark:bg-[#e2b969]"

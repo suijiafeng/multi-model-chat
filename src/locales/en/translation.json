@@ -162,6 +162,7 @@
   "contextUsage": "Context ~{{used}} / {{budget}} tokens",
   "contextTrimmed": "{{n}} earlier messages trimmed",
   "compressContext": "Compress context",
+  "adjustContextBudget": "Adjust budget",
   "compressing": "Compressing…",
   "compressMore": "Compress more",
   "compressNothing": "Not enough earlier turns to compress yet",

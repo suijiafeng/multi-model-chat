@@ -222,7 +222,7 @@ const ContextBudgetMenu = ({
                   className={`${classes.menuItem} ${classes.focusRing} transition-colors duration-150 ease-out ${classes.text} ${classes.buttonHover}`}
                 >
                   <SlidersHorizontal size={14} strokeWidth={1.6} className={classes.mutedText} />
-                  <span>{t('set.contextBudget')}</span>
+                  <span>{t('adjustContextBudget')}</span>
                 </button>
               )}
             </>

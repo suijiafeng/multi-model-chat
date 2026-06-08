@@ -85,17 +85,22 @@ const ChatInterface = () => {
   });
 
   const isImageGenActive = isImageGenerationModel(currentModel);
-  const showReasoningEffort = useMemo(() => {
-    const activeGroup = customGroups?.find((g) => g.id === activeProfileId);
-    const dialect = resolveDialect({
-      apiUrl: activeGroup?.apiUrl || llmConfig.apiUrl || '',
-      provider: activeGroup?.provider || '',
-      apiFormat: activeGroup?.apiFormat || '',
-      model: currentModel,
-      compat: activeGroup?.compat || {},
-    });
-    return supportsReasoningEffort(dialect.thinkingFormat);
-  }, [customGroups, activeProfileId, llmConfig.apiUrl, currentModel]);
+  const activeGroup = useMemo(
+    () => customGroups?.find((g) => g.id === activeProfileId) || null,
+    [customGroups, activeProfileId]
+  );
+  const activeDialect = useMemo(
+    () =>
+      resolveDialect({
+        apiUrl: activeGroup?.apiUrl || llmConfig.apiUrl || '',
+        provider: activeGroup?.provider || '',
+        apiFormat: activeGroup?.apiFormat || '',
+        model: currentModel,
+        compat: activeGroup?.compat || {},
+      }),
+    [activeGroup, llmConfig.apiUrl, currentModel]
+  );
+  const showReasoningEffort = supportsReasoningEffort(activeDialect.thinkingFormat);
 
   const usableGroups = useMemo(
     () => (customGroups ? customGroups.filter((g) => !g.missingKey) : null),
@@ -110,6 +115,16 @@ const ChatInterface = () => {
   }, [usableGroups, flatModels]);
   const hasUsableModel = usableModelCount > 0;
   const hasAlternativeModel = usableModelCount > 1;
+  const showThinkToggle = useMemo(() => {
+    if (!hasUsableModel || isImageGenActive) return false;
+    if (activeDialect.thinkingFormat !== 'none') return true;
+    if (activeGroup?.compat?.thinkingFormat === 'none') return false;
+    if (activeDialect.id !== 'generic-openai') {
+      return isLikelyReasoningModel(currentModel);
+    }
+    return true;
+  }, [hasUsableModel, isImageGenActive, activeDialect, activeGroup, currentModel]);
+  const needsModelSetup = modelsLoaded && !hasUsableModel;
 
   // 当服务端或自定义配置已加载，但本地缓存的模型名或服务商 ID 已不在可用列表时，自动对齐到激活服务商的首选模型
   useEffect(() => {
@@ -856,6 +871,7 @@ const ChatInterface = () => {
           if (id === sessionId) setSessionTitle(title);
         }}
         providerCount={providerCount}
+        needsModelSetup={needsModelSetup}
         refreshKey={sidebarRefreshKey}
       />
       <div aria-live="polite" role="status" className="sr-only">
@@ -1003,7 +1019,7 @@ const ChatInterface = () => {
                         nonReasoningThinkHint={Boolean(currentModel) && !isLikelyReasoningModel(currentModel)}
                         showReasoningEffort={showReasoningEffort}
                         reasoningEffort={reasoningEffort}
-                        onToggleThink={isImageGenActive ? undefined : handleToggleThink}
+                        onToggleThink={showThinkToggle ? handleToggleThink : undefined}
                         onChangeReasoningEffort={handleChangeReasoningEffort}
                         onOpenContextSettings={() => openSettings('generation')}
                         focusSignal={composerFocusSignal}
@@ -1185,7 +1201,7 @@ const ChatInterface = () => {
               nonReasoningThinkHint={Boolean(currentModel) && !isLikelyReasoningModel(currentModel)}
               showReasoningEffort={showReasoningEffort}
               reasoningEffort={reasoningEffort}
-              onToggleThink={isImageGenActive ? undefined : handleToggleThink}
+              onToggleThink={showThinkToggle ? handleToggleThink : undefined}
               onChangeReasoningEffort={handleChangeReasoningEffort}
               onOpenContextSettings={() => openSettings('generation')}
               focusSignal={composerFocusSignal}

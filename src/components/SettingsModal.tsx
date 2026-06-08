@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../hooks';
+import { isMissingRequiredApiKey } from '../hooks/useAvailableModels';
 import {
   getConfig,
   saveConfig,
@@ -753,23 +754,16 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
     !isHostedMode && selected ? PROVIDER_PRESETS.find((p) => p.id === selected.id) : null;
   const providerChips = (isHostedMode ? backendProfiles : profiles).map((profile) => {
     const preset = !isHostedMode ? PROVIDER_PRESETS.find((p) => p.id === profile.id) : null;
-    const isLocalEndpoint = (() => {
-      if (profile.provider === 'ollama' || profile.id === 'ollama' || profile.id === 'vendor-ollama' || profile.id === 'vendor-lmstudio') {
-        return true;
-      }
-      if (profile.compat?.authType === 'none') return true;
-      try {
-        const host = new URL((profile.apiUrl || '').trim()).hostname.toLowerCase();
-        return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-      } catch {
-        return false;
-      }
-    })();
+    const requiresKey = isMissingRequiredApiKey({
+      apiUrl: profile.apiUrl,
+      compat: profile.compat,
+      isShared: Boolean(profile.isShared),
+    });
     return {
       id: profile.id,
       name: preset?.i18nKey ? t(preset.i18nKey) : profile.name || t('set.customProviderDefaultName'),
-      hasKey: Boolean(profile.apiKey || profile.hasApiKey),
-      requiresKey: !isLocalEndpoint,
+      hasKey: Boolean(profile.apiKey?.trim() || (profile.hasApiKey && !profile.clearApiKey)),
+      requiresKey,
       enabledCount: profile.enabledModels?.length || (isHostedMode && profile.model ? 1 : 0),
       isShared: Boolean(profile.isShared),
     };
@@ -798,14 +792,18 @@ const SettingsModal = ({ isOpen, initialPane = 'provider', onClose }: SettingsMo
         title={t('settings')}
         footer={
           <div className="flex items-center justify-between gap-3">
-            <span className={`inline-flex items-center gap-2 text-xs ${dirty ? classes.accentText : classes.mutedText}`}>
-              {dirty ? (
-                <span className="h-2 w-2 rounded-full bg-current" />
-              ) : (
-                <CheckCircle2 size={13} strokeWidth={1.6} />
-              )}
-              {dirty ? t('set.unsaved') : t('set.saved')}
-            </span>
+            {dirty || !nothingConfigured ? (
+              <span className={`inline-flex items-center gap-2 text-xs ${dirty ? classes.accentText : classes.mutedText}`}>
+                {dirty ? (
+                  <span className="h-2 w-2 rounded-full bg-current" />
+                ) : (
+                  <CheckCircle2 size={13} strokeWidth={1.6} />
+                )}
+                {dirty ? t('set.unsaved') : t('set.saved')}
+              </span>
+            ) : (
+              <span />
+            )}
             <span className="flex items-center gap-2">
               <Button onClick={handleRequestClose} disabled={saving}>
                 {t('cancel')}

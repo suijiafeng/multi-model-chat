@@ -495,6 +495,8 @@ const ChatMessage = React.memo(
                   key={i}
                   type="button"
                   onClick={() => setPreviewImage(img)}
+                  title={t('artifactClickPreview')}
+                  aria-label={img.name ? `${img.name} · ${t('artifactClickPreview')}` : t('artifactClickPreview')}
                   className={`block rounded-[10px] overflow-hidden ${classes.focusRing}`}
                 >
                   <img
@@ -600,6 +602,8 @@ const ChatMessage = React.memo(
                         <button
                           type="button"
                           onClick={() => setPreviewImage(img)}
+                          title={t('artifactClickPreview')}
+                          aria-label={img.name ? `${img.name} · ${t('artifactClickPreview')}` : t('artifactClickPreview')}
                           className={`block ${classes.focusRing}`}
                         >
                           <img

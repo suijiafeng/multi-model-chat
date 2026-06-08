@@ -354,11 +354,11 @@ const ChatInput = ({
                         <span>{t('systemPrompt')}</span>
                       </button>
                     )}
-                    {onCompressContext && (
+                    {onCompressContext && (canCompress || isCompressing) && (
                       <button
                         role="menuitem"
                         type="button"
-                        disabled={!canCompress || isCompressing || isStreaming}
+                        disabled={isCompressing || isStreaming}
                         onClick={() => {
                           closeMenu();
                           onCompressContext();
@@ -366,7 +366,7 @@ const ChatInput = ({
                         className={`${classes.menuItem} ${classes.focusRing} transition-colors duration-150 ease-out disabled:opacity-40 disabled:cursor-not-allowed ${classes.text} ${classes.buttonHover}`}
                       >
                         <Minimize2 size={15} strokeWidth={1.6} className={classes.mutedText} />
-                        <span>{t('compressContext')}</span>
+                        <span>{isCompressing ? t('compressing') : t('compressContext')}</span>
                       </button>
                     )}
                   </div>
@@ -402,7 +402,9 @@ const ChatInput = ({
                         onClick={(event) => toggleMenu('effort', event)}
                         aria-expanded={isEffortMenuOpen}
                         title={t('set.reasoningEffort')}
-                        className={`ml-0.5 inline-flex h-8 max-sm:h-10 items-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${classes.buttonText} ${classes.buttonHover}`}
+                        className={`ml-0.5 inline-flex h-8 max-sm:h-10 items-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-150 ease-out ${classes.focusRing} ${
+                          isEffortMenuOpen ? classes.accentSoft : `${classes.buttonText} ${classes.buttonHover}`
+                        }`}
                       >
                         <span>{currentEffortLabel}</span>
                         <ChevronDown

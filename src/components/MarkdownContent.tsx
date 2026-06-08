@@ -283,16 +283,17 @@ const CodeBlock = React.memo(({ lang, codeText, meta = '', blockIndex = 0, isTyp
               className={`inline-flex ${toolBtn}`}
             >
               <PanelRightOpen size={13} strokeWidth={1.6} />
-              <span className="hidden sm:inline">{t('artifactOpen')}</span>
             </button>
           )}
           <button
             type="button"
             onClick={toggleWrap}
+            aria-pressed={wrapped}
+            title={wrapped ? t('codeNoWrap') : t('codeWrap')}
+            aria-label={wrapped ? t('codeNoWrap') : t('codeWrap')}
             className={`hidden sm:inline-flex ${toolBtn}`}
           >
             <WrapText size={13} strokeWidth={1.6} />
-            <span>{wrapped ? t('codeNoWrap') : t('codeWrap')}</span>
           </button>
           <button
             type="button"

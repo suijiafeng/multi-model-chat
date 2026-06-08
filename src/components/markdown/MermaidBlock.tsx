@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Check, Download, PanelRightOpen } from 'lucide-react';
+import { Copy, Check, Code2, Download, Eye, PanelRightOpen } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useArtifactContext } from '../../contexts/ArtifactContext';
 import { useLanguage } from '../../hooks';
@@ -116,8 +116,30 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
               className={toolBtn}
             >
               <PanelRightOpen size={13} strokeWidth={1.6} />
-              <span className="hidden sm:inline">{t('artifactOpen')}</span>
             </button>
+          )}
+          {!isTyping && !error && svg && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowSource((v) => !v)}
+                aria-pressed={showSource}
+                title={showSource ? t('mermaidChart') : t('mermaidSource')}
+                aria-label={showSource ? t('mermaidChart') : t('mermaidSource')}
+                className={toolBtn}
+              >
+                {showSource ? <Eye size={13} strokeWidth={1.6} /> : <Code2 size={13} strokeWidth={1.6} />}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadSvg}
+                title={t('downloadSvg')}
+                aria-label={t('downloadSvg')}
+                className={toolBtn}
+              >
+                <Download size={13} strokeWidth={1.6} />
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -129,26 +151,6 @@ const MermaidBlock = React.memo(({ code, isTyping, blockIndex = 0, meta = '' }: 
             {copied ? <Check size={13} strokeWidth={1.6} /> : <Copy size={13} strokeWidth={1.6} />}
             <span className="hidden sm:inline">{copied ? t('codeCopied') : t('copy')}</span>
           </button>
-          {!isTyping && !error && svg && (
-            <>
-              <button
-                type="button"
-                onClick={handleDownloadSvg}
-                title={t('downloadSvg')}
-                aria-label={t('downloadSvg')}
-                className={toolBtn}
-              >
-                <Download size={13} strokeWidth={1.6} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSource((v) => !v)}
-                className={toolBtn}
-              >
-                {showSource ? t('mermaidChart') : t('mermaidSource')}
-              </button>
-            </>
-          )}
         </div>
       </div>
       {isTyping || !svg || error || showSource ? (

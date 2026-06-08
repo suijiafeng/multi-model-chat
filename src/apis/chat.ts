@@ -49,7 +49,32 @@ export const generateChatCompletion = async (
   }
 };
 
-const fallbackTitle = (prompt?: string): string => (prompt || '').trim().slice(0, 20) || i18n.t('newChatTitle');
+const stripTitleMarkdown = (text: string): string =>
+  text
+    .replace(/^\s*(?:#{1,6}|>|[-*+])\s+/, '')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/(^|\s)\*([^\s*][^*]*?)\*(?=\s|$)/g, '$1$2')
+    .replace(/`/g, '')
+    .replace(/^["'「『《【“‘]+|["'」』》】”’]+$/g, '')
+    .replace(/^(?:标题|title)\s*[:：]\s*/i, '')
+    .replace(/^["'「『《【“‘]+|["'」』》】”’]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const firstNonEmptyLine = (text: string): string =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !/^(?:`{3,}|~{3,})[\w+-]*$/.test(line)) || '';
+
+export const cleanGeneratedTitle = (raw: string): string =>
+  stripTitleMarkdown(firstNonEmptyLine(raw)).slice(0, 30);
+
+const fallbackTitle = (prompt?: string): string =>
+  stripTitleMarkdown(firstNonEmptyLine(prompt || '')).slice(0, 20) || i18n.t('newChatTitle');
 
 export interface GenerateTitleParams {
   model: string;
@@ -113,10 +138,7 @@ export const generateTitle = async (params: GenerateTitleParams): Promise<Genera
       AbortSignal.timeout(15000)
     );
     if (hadError) return buildTitleResult(fallbackTitle(prompt));
-    const title = titleText
-      .trim()
-      .replace(/^["'「『《【]+|["'」』》】]+$/g, '')
-      .slice(0, 30);
+    const title = cleanGeneratedTitle(titleText);
     return buildTitleResult(title || fallbackTitle(prompt));
   } catch {
     return buildTitleResult(fallbackTitle(prompt));
