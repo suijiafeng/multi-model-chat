@@ -180,9 +180,9 @@ export const TagMultiSelect = ({
           inputRef.current?.focus();
           setOpenState(true);
         }}
-        className={`flex min-h-9 max-sm:min-h-10 w-full flex-wrap items-center gap-1 rounded-[8px] border px-2 py-1 ${
+        className={`flex min-h-9 max-sm:min-h-10 w-full flex-wrap items-center gap-1 rounded-[8px] border px-2 py-1 focus-within:outline focus-within:outline-[1.5px] focus-within:outline-offset-1 focus-within:outline-[color:var(--focus-ring)] ${
           disabled ? 'cursor-not-allowed opacity-50' : 'cursor-text'
-        } ${classes.input} ${classes.themeTransition} ${open ? 'border-[var(--accent)]' : ''} ${className}`}
+        } ${classes.input} ${classes.themeTransition} ${open ? 'border-[var(--focus-ring)]' : ''} ${className}`}
       >
         {value.map((token) => (
           <span

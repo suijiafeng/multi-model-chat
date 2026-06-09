@@ -408,7 +408,7 @@ export const ModelPickerPanel = ({
               placeholder={t('searchModelsPlaceholder')}
               className={`h-9 max-sm:h-10 w-full rounded-[8px] border pl-8 ${
                 query ? 'pr-9' : 'pr-2.5'
-              } text-[16px] sm:text-xs outline-none focus-visible:border-[var(--accent)] ${classes.input} ${
+              } text-[16px] sm:text-xs outline-none focus-visible:border-[var(--focus-ring)] ${classes.input} ${
                 isDark ? 'placeholder:text-[#969085]' : 'placeholder:text-[#666057]'
               }`}
             />

@@ -388,7 +388,7 @@ const ProfileModal = ({
                       }}
                       aria-label={t('nickname')}
                       placeholder={t('Enter Your Full Name')}
-                      className="-ml-2 !h-8 w-[calc(100%+0.5rem)] !border-transparent !bg-transparent !px-2 !text-base font-semibold hover:!border-[var(--border)] focus-visible:!border-[var(--accent)] focus-visible:!bg-[var(--surface-elevated)]"
+                      className="-ml-2 !h-8 w-[calc(100%+0.5rem)] !border-transparent !bg-transparent !px-2 !text-base font-semibold hover:!border-[var(--border)] focus-visible:!border-[var(--border)] focus-visible:!bg-[var(--surface-elevated)]"
                     />
                     {profile?.email && (
                       <div className={`truncate text-xs select-all ${classes.mutedText}`}>

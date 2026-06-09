@@ -516,7 +516,7 @@ const ArtifactPanel = ({
           onDoubleClick={() => onResetWidth?.()}
           onKeyDown={handleResizeKeyDown}
           style={{ touchAction: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
-          className={`group/resize hidden lg:flex absolute inset-y-0 -left-1.5 z-30 w-3 cursor-col-resize items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)]`}
+          className={`group/resize hidden lg:flex absolute inset-y-0 -left-1.5 z-30 w-3 cursor-col-resize items-center justify-center outline-none focus-visible:ring-[1.5px] focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring)]`}
         >
           <span
             aria-hidden="true"
