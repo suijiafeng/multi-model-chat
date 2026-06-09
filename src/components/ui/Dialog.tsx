@@ -174,7 +174,7 @@ const Dialog = ({
               type="button"
               onClick={onClose}
               aria-label={t('close')}
-              className="absolute -top-2 -right-2 z-10 inline-flex h-9 w-9 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-full border border-[rgba(243,239,231,0.18)] bg-[#191816]/85 text-[#f3efe7] hover:bg-[#252320] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ededed]"
+              className="absolute -top-2 -right-2 z-10 inline-flex h-9 w-9 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-full border border-[rgba(243,239,231,0.18)] bg-[#191816]/85 text-[#f3efe7] hover:bg-[#252320] focus-visible:outline focus-visible:outline-[1.5px] focus-visible:outline-offset-1 focus-visible:outline-[color:var(--ink-tertiary-dark)]"
             >
               <X size={16} strokeWidth={1.8} />
             </button>

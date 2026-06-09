@@ -509,7 +509,7 @@ const components: Components = {
         href={safeHref}
         target={safeHref.startsWith('#') ? undefined : '_blank'}
         rel={safeHref.startsWith('#') ? undefined : 'noopener noreferrer'}
-        className="text-[color:var(--accent)] underline decoration-[var(--border)] hover:decoration-current underline-offset-2 break-words rounded-[4px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent)]"
+        className="text-[color:var(--accent)] underline decoration-[var(--border)] hover:decoration-current underline-offset-2 break-words rounded-[4px] focus-visible:outline focus-visible:outline-[1.5px] focus-visible:outline-offset-1 focus-visible:outline-[color:var(--focus-ring)]"
       >
         {children}
       </a>

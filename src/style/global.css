@@ -55,6 +55,7 @@
   --ink-body: var(--ink-body-light);
   --ink-muted: var(--ink-muted-light);
   --ink-tertiary: var(--ink-tertiary-light);
+  --focus-ring: var(--ink-tertiary);
   --accent: var(--accent-light);
   --accent-soft: var(--accent-soft-light);
   --danger: var(--danger-light);
@@ -254,8 +255,8 @@ a {
 
 @layer base {
   :where(button, a, input, textarea, select, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline: 1.5px solid var(--focus-ring);
+    outline-offset: 1px;
   }
 }
 
@@ -699,8 +700,8 @@ html.dark-theme .lr-switch:checked::before {
 }
 
 .lr-switch:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 @media (max-width: 639px) {
@@ -720,8 +721,8 @@ html.dark-theme .lr-switch:checked::before {
 }
 
 .lr-segmented-option:has(:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 button,

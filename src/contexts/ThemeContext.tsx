@@ -183,7 +183,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         hairline: isDark ? 'border-[rgba(243,239,231,0.08)]' : 'border-[rgba(31,29,26,0.08)]',
         divide: isDark ? 'divide-[rgba(243,239,231,0.08)]' : 'divide-[rgba(31,29,26,0.08)]',
         focusRing:
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent)]',
+          'focus-visible:outline focus-visible:outline-[1.5px] focus-visible:outline-offset-1 focus-visible:outline-[color:var(--focus-ring)]',
         iconBtn:
           'inline-flex h-9 w-9 max-sm:h-10 max-sm:w-10 shrink-0 items-center justify-center rounded-[8px]',
         menu: isDark

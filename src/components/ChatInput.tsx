@@ -38,7 +38,7 @@ const RemoveAttachmentButton = ({
     onClick={onClick}
     title={label}
     aria-label={name ? `${label} ${name}` : label}
-    className="absolute -top-1.5 -right-1.5 flex size-10 items-start justify-end rounded-[8px] [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/thumb:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent)]"
+    className="absolute -top-1.5 -right-1.5 flex size-10 items-start justify-end rounded-[8px] [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/thumb:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 ease-out focus-visible:outline focus-visible:outline-[1.5px] focus-visible:outline-offset-1 focus-visible:outline-[color:var(--focus-ring)]"
   >
     <span className="rounded-full bg-[#1f1d1a]/85 dark:bg-[#f3efe7]/90 p-0.5 text-[#f7f5f0] dark:text-[#191816]">
       <X size={12} strokeWidth={1.6} />

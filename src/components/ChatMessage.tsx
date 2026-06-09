@@ -256,7 +256,7 @@ const ChatMessage = React.memo(
         <div className={containerClasses}>
           <div className="flex flex-col items-stretch w-[min(720px,85%)]">
             <div
-              className={`rounded-[16px] border px-3.5 py-2.5 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)] ${classes.border} ${
+              className={`rounded-[16px] border px-3.5 py-2.5 focus-within:outline focus-within:outline-[1.5px] focus-within:outline-offset-1 focus-within:outline-[color:var(--focus-ring)] ${classes.border} ${
                 isDark ? 'bg-[#272521]' : 'bg-[#e9e3d8]'
               }`}
             >
