@@ -1,22 +1,16 @@
 import type { Response } from 'express';
-import { safeFetch, UpstreamUrlError } from '../upstreamUrl.js';
 import {
   buildAnthropicMessagesBody,
   buildImageGenerationBody,
   buildOllamaChatBody,
   buildOpenAiChatBody,
   buildProtocolProbeBody,
-  buildProviderHeaders,
   extractChatModelIdsFromPayload,
   extractGeneratedImages,
   extractLastUserPrompt,
-  fetchJsonWithAdaptiveRetry,
   isAnthropicUpstream,
+  isImageGenerationModel,
   isOllamaNativeUpstream,
-  normalizeAnthropicUrls,
-  normalizeOllamaChatUrl,
-  normalizeOllamaModelsUrl,
-  normalizeOpenAiUrls,
   normalizeCompat,
   redactSecrets,
   type CompatConfig,
@@ -24,72 +18,24 @@ import {
   type ProviderProtocol,
   type SamplingOptions,
 } from '../../../shared/llmProtocol.js';
-import { isRecord, type LlmProfileRecord } from '../types.js';
+import { getErrorMessage, getErrorName, ModelHttpError } from '../llm/errors.js';
+import { requestModel, requestModelList } from '../llm/transport.js';
+import type { LlmProfileRecord } from '../types.js';
+import { UpstreamUrlError } from '../upstreamUrl.js';
 import { forwardStream } from './llmStream.js';
 
-export const getErrorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error ?? '');
-
-export const getErrorName = (error: unknown): string => (error instanceof Error ? error.name : '');
-
-const extractJsonErrorText = (node: unknown): string => {
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const extracted = extractJsonErrorText(item);
-      if (extracted) return extracted;
-    }
-    return '';
-  }
-  if (!isRecord(node)) return '';
-  if (typeof node.error === 'string' && node.error.trim()) {
-    return node.error.trim();
-  }
-  const errObj = isRecord(node.error) ? node.error : null;
-  const message =
-    (typeof errObj?.message === 'string' && errObj.message.trim()) ||
-    (typeof node.message === 'string' && node.message.trim()) ||
-    (typeof node.detail === 'string' && node.detail.trim()) ||
-    '';
-  const pickCode = (...vals: unknown[]): string => {
-    for (const v of vals) {
-      if (typeof v === 'string' && v.trim() && !/^\d+$/.test(v.trim())) return v.trim();
-    }
-    for (const v of vals) {
-      if ((typeof v === 'string' || typeof v === 'number') && String(v).trim()) return String(v).trim();
-    }
-    return '';
-  };
-  const code = pickCode(errObj?.status, errObj?.type, errObj?.code, node.status, node.type, node.code);
-  if (message && code && !message.toLowerCase().includes(code.toLowerCase())) {
-    return `[${code}] ${message}`;
-  }
-  return message || code;
-};
-
-export const readUpstreamError = async (upstream: globalThis.Response, apiKey = ''): Promise<string> => {
-  const raw = (await upstream.text().catch(() => '')).trim();
-  let detail = raw;
-  if (raw.startsWith('{') || raw.startsWith('[')) {
-    try {
-      const json: unknown = JSON.parse(raw);
-      const extracted = extractJsonErrorText(json);
-      if (extracted) detail = extracted;
-    } catch {
-      detail = raw;
-    }
-  } else if (/^<!doctype\s+html|^<html\b/i.test(raw)) {
-    const titleMatch = raw.match(/<title[^>]*>([^<]{1,120})<\/title>/i);
-    detail = titleMatch ? titleMatch[1].trim() : `HTTP ${upstream.status}`;
-  }
-  return redactSecrets(detail.slice(0, 400), apiKey);
+const resolveProtocol = (apiUrl: string, provider: string): ProviderProtocol => {
+  if (isAnthropicUpstream(apiUrl, provider)) return 'anthropic';
+  if (isOllamaNativeUpstream(apiUrl, provider)) return 'ollama';
+  return 'openai';
 };
 
 export const sendUpstreamError = (
   res: Response,
-  status: number,
-  detail: string,
+  { status, message: detail }: ModelHttpError,
   label = '上游返回错误'
 ): void => {
+  // 站内 401 会使浏览器退出登录，上游鉴权失败须单独标识。
   if (status === 401) {
     res.status(502).json({
       code: 'UPSTREAM_AUTH_FAILED',
@@ -101,6 +47,20 @@ export const sendUpstreamError = (
   res.status(status >= 400 ? status : 502).json({ message: `${label} (${status}): ${detail}` });
 };
 
+const sendLookupError = (res: Response, error: unknown, apiKey: string, operation: 'list' | 'probe'): void => {
+  if (error instanceof ModelHttpError) {
+    sendUpstreamError(res, error, operation === 'probe' ? '模型调用失败' : undefined);
+    return;
+  }
+  if (error instanceof UpstreamUrlError) {
+    res.status(400).json({ message: error.message });
+    return;
+  }
+  const label = operation === 'list' ? '无法获取模型列表' : '模型调用失败';
+  const msg = getErrorName(error) === 'TimeoutError' ? '连接超时' : redactSecrets(getErrorMessage(error), apiKey);
+  res.status(502).json({ message: `${label}：${msg}` });
+};
+
 export const fetchUpstreamModels = async (
   apiUrl: string,
   apiKey: string,
@@ -108,39 +68,19 @@ export const fetchUpstreamModels = async (
   provider = '',
   compat: CompatConfig = {}
 ): Promise<void> => {
-  const isAnthropic = isAnthropicUpstream(apiUrl, provider);
-  const isOllama = !isAnthropic && isOllamaNativeUpstream(apiUrl, provider);
-  const url = isAnthropic
-    ? normalizeAnthropicUrls(apiUrl).modelsUrl
-    : isOllama
-    ? normalizeOllamaModelsUrl(apiUrl)
-    : normalizeOpenAiUrls(apiUrl.replace(/\/messages$/i, '')).modelsUrl;
-  const headers = buildProviderHeaders({
-    protocol: isAnthropic ? 'anthropic' : 'openai',
-    apiKey,
-    includeJson: false,
-    compat,
-  });
   try {
-    const upstream = await safeFetch(url, {
-      headers,
+    const upstream = await requestModelList({
+      apiUrl,
+      apiKey,
+      protocol: resolveProtocol(apiUrl, provider),
+      compat,
       signal: AbortSignal.timeout(10000),
     });
-    if (!upstream.ok) {
-      const detail = await readUpstreamError(upstream, apiKey);
-      sendUpstreamError(res, upstream.status, detail);
-      return;
-    }
     const data: unknown = await upstream.json();
     const ids = extractChatModelIdsFromPayload(data);
     res.json({ data: ids.map((id) => ({ id })) });
   } catch (error) {
-    if (error instanceof UpstreamUrlError) {
-      res.status(400).json({ message: error.message });
-      return;
-    }
-    const msg = redactSecrets(getErrorName(error) === 'TimeoutError' ? '连接超时' : getErrorMessage(error), apiKey);
-    res.status(502).json({ message: `无法获取模型列表：${msg}` });
+    sendLookupError(res, error, apiKey, 'list');
   }
 };
 
@@ -154,51 +94,22 @@ export const probeUpstreamModel = async (
   }: { apiUrl: string; apiKey: string; model: string; provider: string; compat?: CompatConfig },
   res: Response
 ): Promise<void> => {
-  const isAnthropic = isAnthropicUpstream(apiUrl, provider);
-  const isOllamaNativeApi = isOllamaNativeUpstream(apiUrl, provider);
-  const protocol: ProviderProtocol = isAnthropic ? 'anthropic' : isOllamaNativeApi ? 'ollama' : 'openai';
-  const url = isAnthropic
-    ? normalizeAnthropicUrls(apiUrl).messagesUrl
-    : isOllamaNativeApi
-    ? normalizeOllamaChatUrl(apiUrl)
-    : normalizeOpenAiUrls(apiUrl).chatUrl;
+  const protocol = resolveProtocol(apiUrl, provider);
   const body = buildProtocolProbeBody({ protocol, apiUrl, provider, model, compat });
-  const headers = buildProviderHeaders({ protocol, apiKey, compat });
-
   const startedAt = Date.now();
   try {
-    const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
-      fetchImpl: safeFetch,
-      url,
-      headers,
-      body,
+    const upstream = await requestModel({
+      apiUrl, apiKey, protocol, compat, body,
       signal: AbortSignal.timeout(30000),
-      protocol,
-      readError: (r) => readUpstreamError(r, apiKey),
-      maxRetries: isOllamaNativeApi ? 2 : 3,
     });
-    if (!upstream || !upstream.ok) {
-      const status = upstream?.status ?? 502;
-      const errDetail = redactSecrets(
-        errorDetail || (upstream ? await readUpstreamError(upstream, apiKey) : 'Upstream request failed'),
-        apiKey
-      );
-      sendUpstreamError(res, status, errDetail, '模型调用失败');
-      return;
-    }
     await upstream.json();
     res.json({ modelOk: true, elapsedMs: Date.now() - startedAt });
   } catch (error) {
-    if (error instanceof UpstreamUrlError) {
-      res.status(400).json({ message: error.message });
-      return;
-    }
-    const msg = redactSecrets(getErrorName(error) === 'TimeoutError' ? '连接超时' : getErrorMessage(error), apiKey);
-    res.status(502).json({ message: `模型调用失败：${msg}` });
+    sendLookupError(res, error, apiKey, 'probe');
   }
 };
 
-export interface ProxyContext {
+interface ProxyContext {
   config: LlmProfileRecord;
   apiKey: string;
   messages: ProtocolMessage[];
@@ -209,98 +120,45 @@ export interface ProxyContext {
   res: Response;
 }
 
-export async function proxyOpenAiCompat({
-  config,
-  apiKey,
-  messages,
-  model,
-  think,
-  options,
-  signal,
-  res,
-}: ProxyContext): Promise<void> {
-  const { chatUrl: url } = normalizeOpenAiUrls(config.api_url);
-  const targetModel = model || config.model;
-  const compat = normalizeCompat(config.compat);
-  const body = buildOpenAiChatBody({
-    apiUrl: config.api_url,
-    provider: config.provider || '',
-    model: targetModel,
-    messages,
-    stream: true,
-    think: Boolean(think),
-    options,
-    compat,
-  });
-  const headers = buildProviderHeaders({ protocol: 'openai', apiKey, compat });
-
-  const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
-    fetchImpl: safeFetch,
-    url,
-    headers,
-    body,
-    signal,
-    protocol: 'openai',
-    readError: (r) => readUpstreamError(r, apiKey),
-  });
-
-  if (!upstream || !upstream.ok || !upstream.body) {
-    const status = upstream?.status ?? 502;
-    const detail = redactSecrets(
-      errorDetail || (upstream ? await readUpstreamError(upstream, apiKey) : 'Upstream request failed'),
-      apiKey
-    );
-    sendUpstreamError(res, status, detail);
-    return;
+export async function proxyChat(context: ProxyContext): Promise<void> {
+  const { config, apiKey, messages, model, think, options, signal, res } = context;
+  const { api_url: apiUrl, provider } = config;
+  const protocol = resolveProtocol(apiUrl, provider);
+  if (protocol === 'openai' && isImageGenerationModel(model.trim() || config.model)) {
+    return proxyImageGeneration(context);
   }
 
-  await forwardStream(upstream, res, apiKey, 'openai');
+  const compat = normalizeCompat(config.compat);
+  const params = { model: model || config.model, messages, stream: true, think, options };
+  const body = protocol === 'anthropic'
+    ? buildAnthropicMessagesBody({ ...params, apiUrl, compat })
+    : protocol === 'ollama'
+    ? buildOllamaChatBody(params)
+    : buildOpenAiChatBody({ ...params, apiUrl, provider, compat });
+
+  const upstream = await requestModel({ apiUrl, apiKey, protocol, compat, body, signal });
+  await forwardStream(upstream, res, apiKey, protocol);
 }
 
-export async function proxyImageGeneration({
-  config,
-  apiKey,
-  messages,
-  model,
-  signal,
-  res,
-}: ProxyContext): Promise<void> {
-  const { imagesUrl: url } = normalizeOpenAiUrls(config.api_url);
-  const targetModel = model || config.model;
+async function proxyImageGeneration({ config, apiKey, messages, model, signal, res }: ProxyContext): Promise<void> {
   const prompt = extractLastUserPrompt(messages);
   if (!prompt) {
     res.status(400).json({ message: '请输入画面描述后再生成图片' });
     return;
   }
-  const compat = normalizeCompat(config.compat);
-  const headers = buildProviderHeaders({ protocol: 'openai', apiKey, compat });
-  const body = buildImageGenerationBody({ model: targetModel, prompt });
-
-  const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
-    fetchImpl: safeFetch,
-    url,
-    headers,
-    body,
-    signal,
+  const upstream = await requestModel({
+    apiUrl: config.api_url,
     protocol: 'openai',
-    readError: (r) => readUpstreamError(r, apiKey),
+    endpoint: 'images',
+    apiKey,
+    compat: config.compat,
+    body: buildImageGenerationBody({ model: model || config.model, prompt }),
+    signal,
   });
-
-  if (!upstream || !upstream.ok) {
-    const status = upstream?.status ?? 502;
-    const detail = redactSecrets(
-      errorDetail || (upstream ? await readUpstreamError(upstream, apiKey) : 'Upstream request failed'),
-      apiKey
-    );
-    sendUpstreamError(res, status, detail);
-    return;
-  }
-
   const payload: unknown = await upstream.json();
   const { images, revisedPrompt } = extractGeneratedImages(payload);
   if (images.length === 0) {
-    sendUpstreamError(res, 502, '上游未返回图片数据');
-    return;
+    throw new ModelHttpError(502, '上游未返回图片数据');
   }
 
   res.writeHead(200, {
@@ -323,96 +181,4 @@ export async function proxyImageGeneration({
   };
   res.write(`data: ${JSON.stringify(frame)}\n\n`);
   res.end('data: [DONE]\n\n');
-}
-
-export async function proxyAnthropicNative({
-  config,
-  apiKey,
-  messages,
-  model,
-  think,
-  options,
-  signal,
-  res,
-}: ProxyContext): Promise<void> {
-  const { messagesUrl: url } = normalizeAnthropicUrls(config.api_url);
-  const targetModel = model || config.model;
-  const compat = normalizeCompat(config.compat);
-  const body = buildAnthropicMessagesBody({
-    apiUrl: config.api_url,
-    model: targetModel,
-    messages,
-    stream: true,
-    think: Boolean(think),
-    options,
-    compat,
-  });
-  const headers = buildProviderHeaders({ protocol: 'anthropic', apiKey, compat });
-
-  const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
-    fetchImpl: safeFetch,
-    url,
-    headers,
-    body,
-    signal,
-    protocol: 'anthropic',
-    readError: (r) => readUpstreamError(r, apiKey),
-  });
-
-  if (!upstream || !upstream.ok || !upstream.body) {
-    const status = upstream?.status ?? 502;
-    const detail = redactSecrets(
-      errorDetail || (upstream ? await readUpstreamError(upstream, apiKey) : 'Upstream request failed'),
-      apiKey
-    );
-    sendUpstreamError(res, status, detail);
-    return;
-  }
-
-  await forwardStream(upstream, res, apiKey, 'anthropic');
-}
-
-export async function proxyOllamaNative({
-  config,
-  apiKey,
-  messages,
-  model,
-  think,
-  options,
-  signal,
-  res,
-}: ProxyContext): Promise<void> {
-  const url = normalizeOllamaChatUrl(config.api_url);
-  const compat = normalizeCompat(config.compat);
-  const headers = buildProviderHeaders({ protocol: 'openai', apiKey, compat });
-  const body = buildOllamaChatBody({
-    model: model || config.model,
-    messages,
-    stream: true,
-    think: Boolean(think),
-    options,
-  });
-
-  const { response: upstream, errorDetail } = await fetchJsonWithAdaptiveRetry({
-    fetchImpl: safeFetch,
-    url,
-    headers,
-    body,
-    signal,
-    protocol: 'ollama',
-    readError: (r) => readUpstreamError(r, apiKey),
-    maxRetries: 2,
-  });
-
-  if (!upstream || !upstream.ok || !upstream.body) {
-    const status = upstream?.status ?? 502;
-    const detail = redactSecrets(
-      errorDetail || (upstream ? await readUpstreamError(upstream, apiKey) : 'Upstream request failed'),
-      apiKey
-    );
-    sendUpstreamError(res, status, detail);
-    return;
-  }
-
-  await forwardStream(upstream, res, apiKey, 'ollama');
 }

@@ -10,13 +10,106 @@ import {
   resolveDialect,
   buildOpenAiChatBody,
   buildAnthropicMessagesBody,
+  buildOllamaChatBody,
   buildProviderThinkParams,
   buildSamplingParams,
   buildProtocolProbeBody,
   adaptRequestBodyOn400,
   fetchJsonWithAdaptiveRetry,
   redactSecrets,
+  type ProtocolMessage,
 } from '../../../shared/llmProtocol';
+
+describe('普通聊天请求兼容基线', () => {
+  it('OpenAI 兼容接口只发送普通多轮消息和采样参数，不透传工具字段', () => {
+    const messages = [
+      { role: 'system', content: '简短回答' },
+      { role: 'user', content: '你好' },
+      { role: 'assistant', content: '你好！', tool_calls: [], tool_call_id: 'unused' },
+      { role: 'user', content: '继续' },
+    ];
+    expect(
+      buildOpenAiChatBody({
+        apiUrl: 'https://gateway.example/v1',
+        model: 'custom-model',
+        messages,
+        options: { temperature: 0, topP: 0.8, maxTokens: 256 },
+      })
+    ).toStrictEqual({
+      model: 'custom-model',
+      messages: [
+        { role: 'system', content: '简短回答' },
+        { role: 'user', content: '你好' },
+        { role: 'assistant', content: '你好！' },
+        { role: 'user', content: '继续' },
+      ],
+      stream: true,
+      temperature: 0,
+      top_p: 0.8,
+      max_tokens: 256,
+    });
+  });
+
+  const imageMessages = (): ProtocolMessage[] => [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: '描述图片' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJDRA==' } },
+      ],
+    },
+  ];
+
+  it('OpenAI 保留图文消息和用量设置，不附加工具定义', () => {
+    expect(
+      buildOpenAiChatBody({ apiUrl: 'https://api.openai.com/v1', model: 'gpt-4o', messages: imageMessages() })
+    ).toStrictEqual({
+      model: 'gpt-4o',
+      messages: imageMessages(),
+      stream: true,
+      stream_options: { include_usage: true },
+    });
+  });
+
+  it('Anthropic 转换图文内容块，不附加工具定义', () => {
+    expect(buildAnthropicMessagesBody({ model: 'claude-sonnet-4-5', messages: imageMessages() })).toStrictEqual({
+      model: 'claude-sonnet-4-5',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: '描述图片' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJDRA==' } },
+          ],
+        },
+      ],
+      stream: true,
+      max_tokens: 4096,
+    });
+  });
+
+  it('Ollama 分离文本和图片数据，不附加工具定义', () => {
+    expect(buildOllamaChatBody({ model: 'llava', messages: imageMessages() })).toStrictEqual({
+      model: 'llava',
+      messages: [{ role: 'user', content: '描述图片', images: ['QUJDRA=='] }],
+      stream: true,
+      think: false,
+    });
+  });
+
+  it.each([
+    { protocol: 'openai' as const, model: 'gpt-4o', limit: { max_tokens: 16 } },
+    { protocol: 'anthropic' as const, model: 'claude-sonnet-4-5', limit: { max_tokens: 16 } },
+    { protocol: 'ollama' as const, model: 'llama3.2', limit: { options: { num_predict: 8 } } },
+  ])('$protocol 连接探测只发送非流式短消息和输出上限', ({ protocol, model, limit }) => {
+    expect(buildProtocolProbeBody({ protocol, model })).toStrictEqual({
+      model,
+      messages: [{ role: 'user', content: 'Hi' }],
+      stream: false,
+      ...limit,
+    });
+  });
+});
 
 describe('compat normalization & declarative dialect resolution', () => {
   it('strips auto/invalid compat entries', () => {
@@ -591,9 +684,7 @@ describe('official vendor dialect fixes & max_tokens clamping', () => {
     expect(normalizeOllamaModelsUrl('http://localhost:11434/v1')).toBe('http://localhost:11434/v1/models');
   });
 
-  it('handles Ollama thinking 400 retry, Ollama probe/chat body, and expanded mainstream vendor dialects', async () => {
-    const { buildOllamaChatBody, resolveDialect } = await import('../../../shared/llmProtocol');
-
+  it('handles Ollama thinking 400 retry, Ollama chat body, and expanded mainstream vendor dialects', () => {
     // Ollama 0.9+ rejects `think` on non-thinking models with message mentioning "thinking"
     const adaptedOllama = adaptRequestBodyOn400(
       { model: 'llama3.2', messages: [{ role: 'user', content: 'hi' }], stream: true, think: false },
@@ -605,14 +696,6 @@ describe('official vendor dialect fixes & max_tokens clamping', () => {
       body: { model: 'llama3.2', messages: [{ role: 'user', content: 'hi' }], stream: true },
       changed: true,
       action: 'drop:think',
-    });
-
-    // Ollama probe omits `think` so non-thinking models pass on the first request
-    expect(buildProtocolProbeBody({ protocol: 'ollama', model: 'llama3.2' })).toEqual({
-      model: 'llama3.2',
-      messages: [{ role: 'user', content: 'Hi' }],
-      stream: false,
-      options: { num_predict: 8 },
     });
 
     expect(

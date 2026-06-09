@@ -11,9 +11,6 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { createRateLimiter, envPositiveInt } from '../middleware/rateLimit.js';
 import { parseUpstreamUrl, UpstreamUrlError } from '../upstreamUrl.js';
 import {
-  isAnthropicUpstream,
-  isImageGenerationModel,
-  isOllamaNativeUpstream,
   isSameOrigin,
   maskApiKey,
   normalizeCompat,
@@ -33,16 +30,8 @@ import {
   toProxyConfigFromShared,
   toPublicInstanceDefaultProfile,
 } from '../sharedLlm.js';
-import {
-  fetchUpstreamModels,
-  getErrorMessage,
-  getErrorName,
-  probeUpstreamModel,
-  proxyAnthropicNative,
-  proxyImageGeneration,
-  proxyOllamaNative,
-  proxyOpenAiCompat,
-} from './llmUpstream.js';
+import { getErrorMessage, getErrorName, ModelHttpError } from '../llm/errors.js';
+import { fetchUpstreamModels, probeUpstreamModel, proxyChat, sendUpstreamError } from './llmUpstream.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -301,17 +290,8 @@ router.post('/chat/completions', chatRateLimiter, asyncHandler(async (req: Reque
     if (!res.writableEnded) upstreamController.abort();
   });
 
-  const targetModel = typeof model === 'string' && model.trim() ? model.trim() : config.model;
-  const proxy = isAnthropicUpstream(config.api_url, config.provider)
-    ? proxyAnthropicNative
-    : isOllamaNativeUpstream(config.api_url, config.provider)
-    ? proxyOllamaNative
-    : isImageGenerationModel(targetModel)
-    ? proxyImageGeneration
-    : proxyOpenAiCompat;
-
   try {
-    await proxy({
+    await proxyChat({
       config,
       apiKey,
       messages,
@@ -324,6 +304,10 @@ router.post('/chat/completions', chatRateLimiter, asyncHandler(async (req: Reque
   } catch (error) {
     if (getErrorName(error) === 'AbortError') return;
     if (!res.headersSent) {
+      if (error instanceof ModelHttpError) {
+        sendUpstreamError(res, error);
+        return;
+      }
       if (error instanceof UpstreamUrlError) {
         res.status(400).json({ message: `模型服务地址不被允许：${error.message}` });
         return;

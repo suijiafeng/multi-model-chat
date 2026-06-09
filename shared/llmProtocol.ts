@@ -1,4 +1,5 @@
 export * from './llmProtocol/types.js';
+export type * from './llmProtocol/toolTypes.js';
 export {
   FORBIDDEN_HEADER_NAMES,
   MAX_CUSTOM_HEADERS,
@@ -24,5 +25,6 @@ export {
 } from './llmProtocol/compat.js';
 export * from './llmProtocol/dialects.js';
 export * from './llmProtocol/builders.js';
+export { buildOpenAiToolChatBody } from './llmProtocol/toolBuilders.js';
 export * from './llmProtocol/retry.js';
 export * from './llmProtocol/modelFilter.js';

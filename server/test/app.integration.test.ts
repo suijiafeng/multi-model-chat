@@ -24,8 +24,10 @@ let server: Server;
 let fakeUpstream: Server;
 let fakeUpstreamPort: number;
 let upstreamMode: 'ok' | 'die' = 'ok';
+let lastOpenAiBody: JsonRecord | null = null;
 let lastAnthropicBody: JsonRecord | null = null;
 let lastOllamaBody: JsonRecord | null = null;
+const strictStreamBodies: JsonRecord[] = [];
 let lastUpstreamHeaders: IncomingHttpHeaders | null = null;
 let lastUpstreamUrl = '';
 
@@ -54,6 +56,12 @@ before(async () => {
         body = JSON.parse(rawBody || '{}') as JsonRecord;
       } catch {
         body = {};
+      }
+      if (pathname === '/v1/images/generations') {
+        const data = body.prompt === '画猫' ? [{ b64_json: 'QUJDRA==', revised_prompt: '一只猫' }] : [];
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ data }));
+        return;
       }
       if (pathname.endsWith('/api/chat')) {
         lastOllamaBody = body;
@@ -162,7 +170,9 @@ before(async () => {
         res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
         return;
       }
+      if (pathname.endsWith('/chat/completions')) lastOpenAiBody = body;
       if (body.model === 'strict-stream-model') {
+        strictStreamBodies.push(body);
         if (body.stream_options !== undefined) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: { message: "Unknown parameter: 'stream_options'" } }));
@@ -184,12 +194,23 @@ before(async () => {
       if (upstreamMode === 'die') {
         setTimeout(() => res.destroy(), 100);
       } else {
+        if ((body.stream_options as JsonRecord | undefined)?.include_usage) {
+          // 正文结束后仍可能收到独立的用量帧。
+          res.write('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n');
+          res.write('data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14}}\n\n');
+        }
         res.write('data: [DONE]\n\n');
         res.end();
       }
     });
   });
-  await new Promise<void>((r) => fakeUpstream.listen(0, r));
+  await new Promise<void>((resolve, reject) => {
+    fakeUpstream.once('error', reject);
+    fakeUpstream.listen(0, () => {
+      fakeUpstream.off('error', reject);
+      resolve();
+    });
+  });
   fakeUpstreamPort = (fakeUpstream.address() as AddressInfo).port;
 
   ({ server } = await import('../src/index.js'));
@@ -206,28 +227,36 @@ after(() => {
 const json = { 'Content-Type': 'application/json' };
 const cookieOf = (res: Response): string => res.headers.get('set-cookie')?.split(';')[0] || '';
 interface SseFrame {
-  choices?: Array<{ delta?: Record<string, string> }>;
+  choices?: Array<{ delta?: { content?: string; reasoning?: string; images?: unknown[] } }>;
   error?: { message?: string };
+  usage?: JsonRecord;
 }
-const streamFrames = (raw: string): SseFrame[] =>
-  raw
-    .split('\n')
-    .filter((line) => line.startsWith('data: ') && line !== 'data: [DONE]')
-    .map((line) => JSON.parse(line.slice(6)) as SseFrame);
-const streamText = (raw: string, field = 'content'): string =>
-  streamFrames(raw)
-    .map((frame) => frame.choices?.[0]?.delta?.[field] || '')
-    .join('');
-const readAll = async (res: Response): Promise<string> => {
-  let raw = '';
-  const rd = res.body!.getReader();
-  const dec = new TextDecoder();
-  for (;;) {
-    const { value, done } = await rd.read();
-    if (done) break;
-    raw += dec.decode(value, { stream: true });
+const readChatStream = async (res: Response, expectedError?: RegExp) => {
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') || '', /^text\/event-stream(?:;|$)/i);
+  const raw = await res.text();
+  assert.match(raw, /\r?\n\r?\n$/, 'SSE 结束事件必须以空行结束');
+  const data = raw
+    .split(/\r?\n\r?\n/)
+    .filter((event) => event.startsWith('data:'))
+    .map((event) => event.slice(5).trim());
+  assert.equal(data.pop(), '[DONE]', '最后一条 SSE 数据必须是 [DONE]');
+  assert.ok(!data.includes('[DONE]'), 'SSE 只能收尾一次');
+  const frames = data.map((line) => JSON.parse(line) as SseFrame);
+  const errors = frames.filter((frame) => frame.error);
+  assert.equal(errors.length, expectedError ? 1 : 0, '检查 SSE 错误帧数量');
+  if (expectedError) {
+    assert.equal(frames.at(-1), errors[0], '错误帧后只能发送 [DONE]');
+    assert.match(errors[0].error?.message || '', expectedError);
   }
-  return raw;
+  const text = (field: 'content' | 'reasoning') => frames.map((frame) => frame.choices?.[0]?.delta?.[field] || '').join('');
+  return {
+    raw,
+    images: frames.flatMap((frame) => frame.choices?.[0]?.delta?.images ?? []),
+    content: text('content'),
+    reasoning: text('reasoning'),
+    usage: frames.find((frame) => frame.usage)?.usage,
+  };
 };
 const asJson = async <T = JsonRecord>(res: Response): Promise<T> => (await res.json()) as T;
 
@@ -541,16 +570,13 @@ test('对话代理：正常流式透传；上游中断时补发错误块与 [DON
     });
 
   upstreamMode = 'ok';
-  let raw = await readAll(await ask());
-  assert.ok(raw.includes('你好，') && raw.includes('世界'), '内容透传');
-  assert.ok(raw.includes('data: [DONE]'), '正常收尾');
-  assert.ok(!raw.includes('sk-x'), '流内不得出现密钥');
+  const normal = await readChatStream(await ask());
+  assert.equal(normal.content, '你好，世界', '内容透传');
+  assert.ok(!normal.raw.includes('sk-x'), '流内不得出现密钥');
 
   upstreamMode = 'die';
-  raw = await readAll(await ask());
-  assert.ok(raw.includes('你好，'), '已收内容保留');
-  assert.ok(raw.includes('上游连接中断'), '补发错误块');
-  assert.ok(raw.includes('data: [DONE]'), '补发 [DONE]');
+  const interrupted = await readChatStream(await ask(), /上游连接中断/);
+  assert.equal(interrupted.content, '你好，世界', '已收内容保留');
 
   const apiUrl = `http://localhost:${fakeUpstreamPort}/v1`;
   const probe = await fetch(`${base}/llm/models/test`, {
@@ -563,6 +589,37 @@ test('对话代理：正常流式透传；上游中断时补发错误块与 [DON
 
   const health = await fetch(`${base.replace('/api/v1', '')}/api/v1/health`);
   assert.equal((await asJson<{ ok: boolean }>(health)).ok, true, '服务进程仍存活');
+});
+
+test('生图模型经聊天接口返回图片 SSE，上游未返回图片时保留 502 JSON 错误', async () => {
+  const signup = await fetch(`${base}/auths/signup`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ name: 'image', email: 'image@e.com', password: 'secret1' }),
+  });
+  const headers = { ...json, Cookie: cookieOf(signup) };
+  const profile = { id: 'image', apiUrl: `http://localhost:${fakeUpstreamPort}/v1`, model: 'gpt-image-1' };
+  const saved = await fetch(`${base}/llm/profiles`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ profiles: [profile] }),
+  });
+  assert.equal(saved.status, 200);
+  const generate = (content: string) =>
+    fetch(`${base}/llm/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ profileId: profile.id, messages: [{ role: 'user', content }] }),
+    });
+
+  const stream = await readChatStream(await generate('画猫'));
+  assert.equal(lastUpstreamUrl, '/v1/images/generations');
+  assert.equal(stream.content, '一只猫');
+  assert.deepEqual(stream.images, [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJDRA==' } }]);
+
+  const empty = await generate('空结果');
+  assert.equal(empty.status, 502);
+  assert.deepEqual(await empty.json(), { message: '上游返回错误 (502): 上游未返回图片数据' });
 });
 
 test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
@@ -630,6 +687,7 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
           apiUrl,
           apiKey: '',
           clearApiKey: true,
+          compat: { streamUsage: true },
           models: ['fake-a'],
           enabledModels: ['fake-a'],
           model: 'fake-a',
@@ -668,15 +726,18 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
       ],
     }),
   });
-  const raw = await readAll(streamRes);
-  assert.ok(raw.includes('想一想'));
-  assert.ok(raw.includes('Claude 回复'));
-  assert.ok(raw.includes('"prompt_tokens":12'));
-  assert.ok(raw.includes('"completion_tokens":7'));
-  assert.ok(raw.includes('data: [DONE]'));
-  const antMsgs = lastAnthropicBody?.messages as Array<{ content: string }> | undefined;
-  assert.equal(antMsgs?.length, 1);
-  assert.equal(antMsgs?.[0]?.content, 'hi\n\nagain');
+  const anthropic = await readChatStream(streamRes);
+  assert.equal(anthropic.reasoning, '想一想');
+  assert.equal(anthropic.content, 'Claude 回复');
+  assert.deepEqual(anthropic.usage, { prompt_tokens: 12, completion_tokens: 7, total_tokens: 19 });
+  assert.deepEqual(lastAnthropicBody, {
+    model: 'claude-sonnet-4-5',
+    stream: true,
+    system: 'Be brief',
+    messages: [{ role: 'user', content: 'hi\n\nagain' }],
+    thinking: { type: 'enabled', budget_tokens: 4096 },
+    max_tokens: 5120,
+  });
 
   await fetch(`${base}/llm/chat/completions`, {
     method: 'POST',
@@ -688,9 +749,14 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
       options: { temperature: 0.4, topP: 0.9 },
       messages: [{ role: 'user', content: 'hi' }],
     }),
-  }).then(readAll);
-  assert.equal(lastAnthropicBody?.temperature, 0.4);
-  assert.equal(lastAnthropicBody?.top_p, undefined);
+  }).then(readChatStream);
+  assert.deepEqual(lastAnthropicBody, {
+    model: 'claude-sonnet-4-5',
+    stream: true,
+    messages: [{ role: 'user', content: 'hi' }],
+    temperature: 0.4,
+    max_tokens: 4096,
+  });
 
   const openaiRes = await fetch(`${base}/llm/chat/completions`, {
     method: 'POST',
@@ -698,11 +764,22 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
     body: JSON.stringify({
       profileId: 'p-openai',
       model: 'fake-a',
+      options: { temperature: 0, topP: 0.9, maxTokens: 128 },
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  const rawOpenai = await readAll(openaiRes);
-  assert.ok(rawOpenai.includes('你好，'));
+  assert.deepEqual(lastOpenAiBody, {
+    model: 'fake-a',
+    stream: true,
+    stream_options: { include_usage: true },
+    messages: [{ role: 'user', content: 'hi' }],
+    temperature: 0,
+    top_p: 0.9,
+    max_tokens: 128,
+  });
+  const openai = await readChatStream(openaiRes);
+  assert.equal(openai.content, '你好，世界');
+  assert.deepEqual(openai.usage, { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 });
 
   await fetch(`${base}/llm/profiles`, {
     method: 'PUT',
@@ -729,6 +806,7 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
       profileId: 'p-ollama',
       model: 'qwen3',
       think: true,
+      options: { temperature: 0.3, topP: 0.8, maxTokens: 512 },
       messages: [
         {
           role: 'user',
@@ -740,15 +818,17 @@ test('多服务商 Profiles 与 Anthropic 原生代理', async () => {
       ],
     }),
   });
-  const rawOllama = await readAll(ollamaRes);
-  const olMsgs = lastOllamaBody?.messages as Array<{ content: string; images?: string[] }> | undefined;
-  assert.equal(olMsgs?.[0]?.content, '看图');
-  assert.deepEqual(olMsgs?.[0]?.images, ['QUJDRA==']);
-  assert.ok(rawOllama.includes('ollama想'));
-  assert.ok(rawOllama.includes('Ollama回复'));
-  assert.ok(rawOllama.includes('"prompt_tokens":15'));
-  assert.ok(rawOllama.includes('"completion_tokens":9'));
-  assert.ok(rawOllama.includes('data: [DONE]'));
+  const ollama = await readChatStream(ollamaRes);
+  assert.deepEqual(lastOllamaBody, {
+    model: 'qwen3',
+    stream: true,
+    think: true,
+    messages: [{ role: 'user', content: '看图', images: ['QUJDRA=='] }],
+    options: { temperature: 0.3, top_p: 0.8, num_predict: 512 },
+  });
+  assert.equal(ollama.reasoning, 'ollama想');
+  assert.equal(ollama.content, 'Ollama回复');
+  assert.deepEqual(ollama.usage, { prompt_tokens: 15, completion_tokens: 9, total_tokens: 24 });
 });
 
 test('云端会话 CRUD、全文搜索、JSON 导入与账号隔离', async () => {
@@ -918,8 +998,7 @@ test('大体积备份导入/带图消息/LLM 代理放行，auth 保持 100kb �
       messages: [{ role: 'user', content: bigText }],
     }),
   });
-  assert.equal(llmBigRes.status, 200);
-  assert.ok((await readAll(llmBigRes)).includes('data: [DONE]'));
+  await readChatStream(llmBigRes);
 
   for (const m of [
     { id: 'e2', isUser: false, text: 'reply 1', timestamp: '2025-12-01T00:00:01.000Z' },
@@ -998,6 +1077,7 @@ test('compat 持久化与对话流式代理 HTTP 400 自适应重试', async () 
   );
   assert.deepEqual(got.profiles[0].compat, { streamUsage: true, tokenLimitParam: 'max_tokens' });
 
+  strictStreamBodies.length = 0;
   upstreamMode = 'ok';
   const streamRes = await fetch(`${base}/llm/chat/completions`, {
     method: 'POST',
@@ -1005,13 +1085,24 @@ test('compat 持久化与对话流式代理 HTTP 400 自适应重试', async () 
     body: JSON.stringify({
       profileId: 'p-compat',
       model: 'strict-stream-model',
-      options: { maxTokens: 256 },
+      options: { maxTokens: 256, temperature: 0.2, topP: 0.9 },
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  assert.equal(streamRes.status, 200);
-  const raw = await readAll(streamRes);
-  assert.ok(raw.includes('你好，') && raw.includes('data: [DONE]'));
+  const common = {
+    model: 'strict-stream-model',
+    messages: [{ role: 'user', content: 'hi' }],
+    stream: true,
+    temperature: 0.2,
+    top_p: 0.9,
+  };
+  assert.deepEqual(strictStreamBodies, [
+    { ...common, stream_options: { include_usage: true }, max_tokens: 256 },
+    { ...common, max_tokens: 256 },
+    { ...common, max_completion_tokens: 256 },
+  ]);
+  const stream = await readChatStream(streamRes);
+  assert.equal(stream.content, '你好，世界');
 });
 
 test('自定义鉴权头、额外请求头过滤与 URL 查询参数保留', async () => {
@@ -1084,7 +1175,7 @@ test('自定义鉴权头、额外请求头过滤与 URL 查询参数保留', asy
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  await readAll(azureRes);
+  await readChatStream(azureRes);
   assert.equal(lastUpstreamUrl, '/openai/deployments/demo/chat/completions?api-version=2024-10-21');
   assert.equal(lastUpstreamHeaders?.['api-key'], 'az-secret-9999');
   assert.equal(lastUpstreamHeaders?.authorization, undefined);
@@ -1101,7 +1192,7 @@ test('自定义鉴权头、额外请求头过滤与 URL 查询参数保留', asy
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  await readAll(customRes);
+  await readChatStream(customRes);
   assert.equal(lastUpstreamHeaders?.['x-gateway-token'], 'gw-token-8888');
   assert.equal(lastUpstreamHeaders?.authorization, undefined);
 });
@@ -1367,15 +1458,10 @@ test('安全加固：跨源测试拒绝复用旧密钥、错误回显脱敏、�
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  assert.equal(deltaLeakRes.status, 200);
-  const deltaLeakRaw = await readAll(deltaLeakRes);
+  const { raw: deltaLeakRaw, content } = await readChatStream(deltaLeakRes, /upstream failed.*\[REDACTED\]/);
   assert.ok(!deltaLeakRaw.includes('sk-leak-test-9876543210'), '普通 SSE 行不得回显明文 apiKey');
   assert.ok(!deltaLeakRaw.includes('sk-other-secret-999999'), 'event: error 块中无 "error" 键的数据行也必须脱敏');
-  assert.ok(deltaLeakRaw.includes('[REDACTED]'));
-  assert.ok(deltaLeakRaw.includes('normal line'));
-  assert.equal(streamText(deltaLeakRaw), 'echoed [REDACTED] oknormal line and [REDACTED] works');
-  assert.match(streamFrames(deltaLeakRaw).at(-1)?.error?.message || '', /upstream failed/);
-  assert.equal(deltaLeakRaw.match(/data: \[DONE\]/g)?.length, 1);
+  assert.equal(content, 'echoed [REDACTED] oknormal line and [REDACTED] works');
   assert.ok(!deltaLeakRaw.includes('should-not-emit'));
 
   const dupProfileRes = await fetch(`${base}/llm/profiles`, {
@@ -1433,12 +1519,8 @@ test('安全加固：跨源测试拒绝复用旧密钥、错误回显脱敏、�
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  assert.equal(olErrRes.status, 200);
-  const olErrRaw = await readAll(olErrRes);
-  assert.ok(olErrRaw.includes('"error"'), 'Ollama chunk.error 应转为 SSE error 事件');
+  const { raw: olErrRaw } = await readChatStream(olErrRes, /model crashed.*\[REDACTED\]/);
   assert.ok(!olErrRaw.includes('sk-ollama-secret-998877'), 'Ollama SSE error 必须脱敏密钥');
-  assert.ok(olErrRaw.includes('[REDACTED]'));
-  assert.ok(olErrRaw.includes('data: [DONE]'));
   assert.ok(!olErrRaw.includes('should-not-emit'), '遇到 chunk.error 后不得继续输出后续内容');
 
   const multiSave = await fetch(`${base}/llm/profiles`, {
@@ -1499,10 +1581,10 @@ test('安全加固：跨源测试拒绝复用旧密钥、错误回显脱敏、�
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  const olEchoRaw = await readAll(olEchoRes);
-  assert.equal(streamText(olEchoRaw, 'reasoning'), '[REDACTED]');
-  assert.ok(!olEchoRaw.includes('sk-ollama-secret-998877'));
-  assert.ok(olEchoRaw.includes('[REDACTED]'));
+  const olEcho = await readChatStream(olEchoRes);
+  assert.equal(olEcho.reasoning, '[REDACTED]');
+  assert.equal(olEcho.content, 'leak [REDACTED] end');
+  assert.ok(!olEcho.raw.includes('sk-ollama-secret-998877'));
 
   const antErrRes = await fetch(`${base}/llm/chat/completions`, {
     method: 'POST',
@@ -1513,10 +1595,8 @@ test('安全加固：跨源测试拒绝复用旧密钥、错误回显脱敏、�
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  const antErrRaw = await readAll(antErrRes);
-  assert.ok(antErrRaw.includes('ant boom'));
+  const { raw: antErrRaw } = await readChatStream(antErrRes, /ant boom.*\[REDACTED\]/);
   assert.ok(!antErrRaw.includes('sk-ant-secret-445566'));
-  assert.ok(antErrRaw.includes('data: [DONE]'));
   assert.ok(!antErrRaw.includes('ant-should-not-emit'));
 
   const antEchoRes = await fetch(`${base}/llm/chat/completions`, {
@@ -1528,10 +1608,9 @@ test('安全加固：跨源测试拒绝复用旧密钥、错误回显脱敏、�
       messages: [{ role: 'user', content: 'hi' }],
     }),
   });
-  const antEchoRaw = await readAll(antEchoRes);
-  assert.equal(streamText(antEchoRaw), 'split [REDACTED] leaked [REDACTED] ok');
-  assert.ok(!antEchoRaw.includes('sk-ant-secret-445566'));
-  assert.ok(antEchoRaw.includes('[REDACTED]'));
+  const antEcho = await readChatStream(antEchoRes);
+  assert.equal(antEcho.content, 'split [REDACTED] leaked [REDACTED] ok');
+  assert.ok(!antEcho.raw.includes('sk-ant-secret-445566'));
 });
 
 test('摘要仅接受当前版本和同会话边界，修改已压缩历史时与消息同步失效', async () => {
